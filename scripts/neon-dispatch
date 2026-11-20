@@ -43,7 +43,7 @@ fi
 LOG="${SNAP}/neon-$(date -u +%Y%m%dT%H%M%SZ).log"
 read -r -a FLAGS <<<"${NEON_FLAGS:---dangerously-skip-permissions}"
 set +e
-agy -p --model "${NEON_MODEL:-gemini-4-neon-medium}" "${FLAGS[@]}" --print-timeout 0 "$PROMPT" >"$LOG" 2>&1
+agy --model "${NEON_MODEL:-gemini-4-neon-medium}" "${FLAGS[@]}" --print-timeout 0 -p "$PROMPT" >"$LOG" 2>&1
 rc=$?
 set -e
 echo "Neon log: ${LOG} (agy exit ${rc})"
