@@ -32,6 +32,6 @@ created_at = "2026-11-20T01:36:53Z"
 [[items.tasks]]
 id = "TASK-0034"
 title = "README: global inference.toml (TASK-0005)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-20T18:52:32Z"
