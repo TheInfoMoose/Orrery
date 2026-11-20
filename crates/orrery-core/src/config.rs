@@ -743,6 +743,7 @@ pub struct ProjectProfile {
 }
 
 const DEFAULT_ROLE_IDS: [&str; 3] = ["orchestrator", "coder", "validator"];
+const RESERVED_ROLE_IDS: [&str; 2] = ["__orrery_hooks", "__orrery_gate"];
 
 impl ProjectProfile {
     pub fn from_project(cfg: &ProjectConfig, roles: &[RoleConfig]) -> Self {
@@ -873,6 +874,12 @@ impl RoleConfig {
             return Err(Error::Validation {
                 field: "role_id".to_string(),
                 message: "role_id must not be empty".to_string(),
+            });
+        }
+        if RESERVED_ROLE_IDS.contains(&self.role_id.as_str()) {
+            return Err(Error::Validation {
+                field: "role_id".to_string(),
+                message: format!("role_id '{}' is reserved for the engine", self.role_id),
             });
         }
         if self.display_name.trim().is_empty() {
@@ -5019,6 +5026,69 @@ max_context_tokens = 1024
         .unwrap();
         assert!(role.skills.is_empty());
         assert!(!toml::to_string(&role).unwrap().contains("skills"));
+    }
+
+    #[test]
+    fn role_validate_rejects_reserved_ids() {
+        for id in ["__orrery_hooks", "__orrery_gate"] {
+            let role = RoleConfig {
+                role_id: id.to_string(),
+                display_name: "Reserved".to_string(),
+                kind: RoleKind::Implementer,
+                rules_file: "reserved.md".to_string(),
+                allowed_mcp_tools: Vec::new(),
+                skills: Vec::new(),
+            };
+            match role.validate() {
+                Err(Error::Validation { field, message }) => {
+                    assert_eq!(field, "role_id");
+                    assert_eq!(
+                        message,
+                        format!("role_id '{id}' is reserved for the engine")
+                    );
+                }
+                other => panic!("expected reserved role_id Validation error, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn save_and_load_reject_reserved_role_id() {
+        let proj_tmp = tempfile::TempDir::new().unwrap();
+        let xdg_tmp = tempfile::TempDir::new().unwrap();
+        let store = ConfigStore::new(proj_tmp.path(), Some(xdg_tmp.path().to_path_buf())).unwrap();
+        store.init_project("reserved-roles").unwrap();
+        let role = RoleConfig {
+            role_id: "__orrery_gate".to_string(),
+            display_name: "Gate".to_string(),
+            kind: RoleKind::Implementer,
+            rules_file: "gate.md".to_string(),
+            allowed_mcp_tools: Vec::new(),
+            skills: Vec::new(),
+        };
+        assert!(matches!(
+            store.save_role(&role, "# Gate\n"),
+            Err(Error::Validation { .. })
+        ));
+        let roles_dir = store.orrery_dir().join("roles");
+        assert!(!roles_dir.join("__orrery_gate.toml").exists());
+
+        std::fs::create_dir_all(&roles_dir).unwrap();
+        std::fs::write(
+            roles_dir.join("__orrery_gate.toml"),
+            toml::to_string(&role).unwrap(),
+        )
+        .unwrap();
+        match store.load_roles() {
+            Err(Error::Validation { field, message }) => {
+                assert_eq!(field, "role_id");
+                assert_eq!(
+                    message,
+                    "role_id '__orrery_gate' is reserved for the engine"
+                );
+            }
+            other => panic!("expected reserved role_id Validation error on load, got {other:?}"),
+        }
     }
 
     #[test]
