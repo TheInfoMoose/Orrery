@@ -14,7 +14,9 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Forbidden paths:** `ORRERY_TECHNICAL_SPECIFICATION.md:STEPPED_IMPLEMENTATION_PLAN.pre-2026-11-13.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (124). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`
+
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (129). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Claude** writes each phase: full step blocks to the zero-judgment bar, with PRE_GATEs that carry each step's dependency. It reviews the phase once at the end. It never builds or tests code in this repo.
@@ -23,7 +25,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal:** _set when the next phase is planned._
+**Phase goal (Phase Q, frozen until the phase review):** close four parked Lows as the first phased-workflow phase: the README documents the global `inference.toml` (TASK-0005), reserved role ids are rejected on validate, save and load (BUG-0005), selecting the stage header resets the slot scroll (BUG-0011), and operator decisions no longer go through `unreachable!()` (TASK-0004). Step 125 first updates the step-heading count. Done when all five steps are committed by Hydrogen; no user step. Design: spec §9.22 (`ORRERY_TECHNICAL_SPECIFICATION.md:1687-1708`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -33,6 +35,11 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
+| 1 | **STEP 125** | `/goal` | Step-heading count for Phase Q | `crates/orrery-core/src/plan.rs` | — |
+| 2 | **STEP 126** | `/goal` | README: global `inference.toml` (TASK-0005) | `README.md` | — |
+| 3 | **STEP 127** | `/goal` | Reject reserved role ids (BUG-0005) | `crates/orrery-core/src/config.rs` | — |
+| 4 | **STEP 128** | `/goal` | Stage header resets `slot_scroll` (BUG-0011) | `crates/orrery-tui/src/app.rs` | — |
+| 5 | **STEP 129** | `/goal` | Operator decisions without `unreachable!()` (TASK-0004) | `crates/orrery-tui/src/bridge.rs` | — |
 
 ### Completed
 
@@ -6457,6 +6464,331 @@ S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.21.2 ' $S && grep -q 'fn
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'names skills found only in this project' crates/orrery-cli/src/commands.rs && grep -q 'profile save` warns' README.md && test "$(cargo test -p orrery-cli --bin orrery --locked -- --list 2>/dev/null | grep -cE '^commands::tests::profile_save_warns_on_project_only_skills: test$')" -eq 1
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+---
+
+## Phase Q — parked Lows, first phased-workflow phase (Steps 125–129)
+
+**Phase goal (frozen until the phase review):** see the roadmap header. Design: spec §9.22 (`ORRERY_TECHNICAL_SPECIFICATION.md:1687-1708`).
+
+- First phase run by Gemini Hydrogen (orchestrator, validator, commits) and Gemini Neon (coder) under the phased workflow. Claude reviews once at the end.
+- Step 125 must land first: adding five headings breaks `acceptance_fixture_counts_plan_steps` until it does, so every later PRE_GATE checks for its change and runs the workspace tests. Steps 126–129 don't depend on each other.
+- Every block meets the zero-judgment bar: literal before → after code, test bodies as code, POST_GATE greps the same literals.
+- Line numbers in a block are HEAD's, before any item of that block is applied. Each item also names a unique anchor line; when an earlier item has shifted the lines, find the anchor.
+
+### STEP 125: Step-Heading Count for Phase Q
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 125: acceptance_fixture_counts_plan_steps expects the 129 step headings this plan now has
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1690-1691 (§9.22.1; binding)
+  - crates/orrery-core/src/plan.rs:525-535 (`acceptance_fixture_counts_plan_steps`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Only the two lines below change; every other assert in the test stays as it is.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.22.1 ' $S && test "$(grep -c '^### STEP ' STEPPED_IMPLEMENTATION_PLAN.md)" -eq 129 && grep -q 'assert_eq!(plan.steps.len(), 124);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+1. plan.rs:532 — `        assert_eq!(plan.steps.len(), 124);` → `        assert_eq!(plan.steps.len(), 129);`
+2. plan.rs:534 — `        assert_eq!(numbers, (1..=124).collect::<Vec<_>>());` → `        assert_eq!(numbers, (1..=129).collect::<Vec<_>>());`
+3. No new tests. The existing test is the check.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'assert_eq!(plan.steps.len(), 129);' crates/orrery-core/src/plan.rs && grep -q 'assert_eq!(numbers, (1..=129).collect::<Vec<_>>());' crates/orrery-core/src/plan.rs && ! grep -qE '\b124\)' crates/orrery-core/src/plan.rs
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 126: README Documents the Global inference.toml
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 126: the README's global catalog tree lists inference.toml, and a bullet says what it holds and how project entries override it
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - README.md
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1693-1695 (§9.22.2; binding)
+  - README.md:103-127 ("Project layout" tree and the `project.toml` bullet)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. No other README line changes.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.22.2 ' $S && grep -q 'assert_eq!(plan.steps.len(), 129);' crates/orrery-core/src/plan.rs && ! grep -q '^├── inference.toml ' README.md && cargo test --workspace --locked >/dev/null 2>&1
+
+[MUTATION_SPEC]
+1. README.md:110 — in the **global** tree (the first `~/.config/orrery/` block; the project tree's `├── agents/<agent_id>.toml` at README.md:118 is not touched), after the line `├── agents/<agent_id>.toml` and before `└── mcp/servers.toml`, insert:
+   `├── inference.toml                # [[inference]] servers shared by every project`
+2. README.md:127 — after the bullet that starts ``- `project.toml`: Workflow stages,``, insert this bullet as the next line:
+   ``- `~/.config/orrery/inference.toml`: `[[inference]]` server entries shared by every project. A project's `[[inference]]` entry with the same `inference_id` overrides the global one.``
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -qE '^├── inference\.toml +# \[\[inference\]\] servers shared by every project$' README.md && grep -q '^- `~/.config/orrery/inference.toml`: `\[\[inference\]\]` server entries shared by every project\.' README.md && test "$(grep -n -A1 '^├── agents/<agent_id>.toml$' README.md | grep -c 'inference.toml')" -eq 1
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 127: Reject Reserved Role Ids
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 127: RoleConfig::validate rejects role_id __orrery_hooks and __orrery_gate, so save_role and the role loader reject them too
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/config.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1697-1700 (§9.22.3; binding)
+  - crates/orrery-core/src/config.rs:745 (`DEFAULT_ROLE_IDS`), 870-877 (`RoleConfig::validate`), 2238-2240 (`save_role`), 2731-2746 (`read_single_role`), 4783-4787 (test store setup), 5024-5038 (`role_skills_round_trip_and_validate`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. `engine.rs` is not touched. `validate_config_file_id`, `save_role` and `read_single_role` are unchanged.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.22.3 ' $S && grep -q 'assert_eq!(plan.steps.len(), 129);' crates/orrery-core/src/plan.rs && ! grep -q 'RESERVED_ROLE_IDS' crates/orrery-core/src/config.rs && cargo test --workspace --locked >/dev/null 2>&1
+
+[MUTATION_SPEC]
+1. config.rs:745 — after the line `const DEFAULT_ROLE_IDS: [&str; 3] = ["orchestrator", "coder", "validator"];` insert:
+   const RESERVED_ROLE_IDS: [&str; 2] = ["__orrery_hooks", "__orrery_gate"];
+2. config.rs `RoleConfig::validate` — directly after the block that returns `message: "role_id must not be empty".to_string(),` (ends config.rs:877, `        }`), insert:
+        if RESERVED_ROLE_IDS.contains(&self.role_id.as_str()) {
+            return Err(Error::Validation {
+                field: "role_id".to_string(),
+                message: format!("role_id '{}' is reserved for the engine", self.role_id),
+            });
+        }
+3. Tests in config.rs `mod tests`, inserted directly before the `#[test]` line above `fn role_skills_round_trip_and_validate()`:
+    #[test]
+    fn role_validate_rejects_reserved_ids() {
+        for id in ["__orrery_hooks", "__orrery_gate"] {
+            let role = RoleConfig {
+                role_id: id.to_string(),
+                display_name: "Reserved".to_string(),
+                kind: RoleKind::Implementer,
+                rules_file: "reserved.md".to_string(),
+                allowed_mcp_tools: Vec::new(),
+                skills: Vec::new(),
+            };
+            match role.validate() {
+                Err(Error::Validation { field, message }) => {
+                    assert_eq!(field, "role_id");
+                    assert_eq!(message, format!("role_id '{id}' is reserved for the engine"));
+                }
+                other => panic!("expected reserved role_id Validation error, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn save_and_load_reject_reserved_role_id() {
+        let proj_tmp = tempfile::TempDir::new().unwrap();
+        let xdg_tmp = tempfile::TempDir::new().unwrap();
+        let store = ConfigStore::new(proj_tmp.path(), Some(xdg_tmp.path().to_path_buf())).unwrap();
+        store.init_project("reserved-roles").unwrap();
+        let role = RoleConfig {
+            role_id: "__orrery_gate".to_string(),
+            display_name: "Gate".to_string(),
+            kind: RoleKind::Implementer,
+            rules_file: "gate.md".to_string(),
+            allowed_mcp_tools: Vec::new(),
+            skills: Vec::new(),
+        };
+        assert!(matches!(
+            store.save_role(&role, "# Gate\n"),
+            Err(Error::Validation { .. })
+        ));
+        let roles_dir = store.orrery_dir().join("roles");
+        assert!(!roles_dir.join("__orrery_gate.toml").exists());
+
+        std::fs::create_dir_all(&roles_dir).unwrap();
+        std::fs::write(
+            roles_dir.join("__orrery_gate.toml"),
+            toml::to_string(&role).unwrap(),
+        )
+        .unwrap();
+        match store.load_roles() {
+            Err(Error::Validation { field, message }) => {
+                assert_eq!(field, "role_id");
+                assert_eq!(message, "role_id '__orrery_gate' is reserved for the engine");
+            }
+            other => panic!("expected reserved role_id Validation error on load, got {other:?}"),
+        }
+    }
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q '^const RESERVED_ROLE_IDS: \[&str; 2\] = \["__orrery_hooks", "__orrery_gate"\];$' crates/orrery-core/src/config.rs && grep -q 'if RESERVED_ROLE_IDS.contains(&self.role_id.as_str()) {' crates/orrery-core/src/config.rs && grep -q "is reserved for the engine" crates/orrery-core/src/config.rs && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -cE '^config::tests::(role_validate_rejects_reserved_ids|save_and_load_reject_reserved_role_id): test$')" -eq 2
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 128: Stage Header Resets the Slot Scroll
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 128: selecting the stage header row (slot_selected == 0) resets slot_scroll to 0, both on Up in the stage canvas and in keep_selection_visible
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/app.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1702-1704 (§9.22.4; binding)
+  - crates/orrery-tui/src/app.rs:802-808 (`KeyCode::Up` arm of `handle_stage_canvas_key`), 1002-1012 (slot branch of `keep_selection_visible`), 1259 (`make_app`), 2084-2141 (`keep_selection_visible_scrolls_slots_and_stages`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. The `Left`, `Right`, `Down` and `Delete` arms, and the `slot_selected > 0` branch of `keep_selection_visible`, are unchanged.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.22.4 ' $S && grep -q 'assert_eq!(plan.steps.len(), 129);' crates/orrery-core/src/plan.rs && grep -q 'if self.slot_selected > 0 && self.slot_selected - 1 < self.slot_scroll {' crates/orrery-tui/src/app.rs && cargo test --workspace --locked >/dev/null 2>&1
+
+[MUTATION_SPEC]
+1. app.rs:804-806 (`KeyCode::Up` arm) — before:
+                if self.slot_selected > 0 && self.slot_selected - 1 < self.slot_scroll {
+                    self.slot_scroll = self.slot_selected - 1;
+                }
+   after:
+                if self.slot_selected == 0 {
+                    self.slot_scroll = 0;
+                } else if self.slot_selected - 1 < self.slot_scroll {
+                    self.slot_scroll = self.slot_selected - 1;
+                }
+2. app.rs:1012 — the closing `        }` of `if self.slot_selected > 0 {` in `keep_selection_visible` (the line before the fn's closing `    }`) becomes:
+        } else {
+            self.slot_scroll = 0;
+        }
+3. Tests in app.rs `mod tests`, inserted directly before the `#[test]` line above `fn keep_selection_visible_scrolls_steps()`:
+    #[test]
+    fn keep_selection_visible_resets_slot_scroll_on_header() {
+        let mut app = make_app();
+        for i in 0..8 {
+            app.config.assign_agent(1, format!("coder_{i}")).unwrap();
+        }
+        app.stage_selected = 1;
+        app.slot_scroll = 5;
+        app.slot_selected = 0;
+        let regions = UiLayoutRegions::compute(
+            ratatui::layout::Rect::new(0, 0, 80, 24),
+            app.config.stages.len(),
+            app.stage_scroll,
+            app.slot_scroll,
+        );
+        app.keep_selection_visible(&regions);
+        assert_eq!(app.slot_scroll, 0);
+    }
+
+    #[test]
+    fn stage_canvas_up_to_header_resets_slot_scroll() {
+        let mut app = make_app();
+        for i in 0..4 {
+            app.config.assign_agent(1, format!("coder_{i}")).unwrap();
+        }
+        app.stage_selected = 1;
+        app.slot_selected = 1;
+        app.slot_scroll = 3;
+        let actions = app.handle_stage_canvas_key(KeyCode::Up);
+        assert!(actions.is_empty());
+        assert_eq!(app.slot_selected, 0);
+        assert_eq!(app.slot_scroll, 0);
+    }
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && ! grep -q 'if self.slot_selected > 0 && self.slot_selected - 1 < self.slot_scroll {' crates/orrery-tui/src/app.rs && grep -q '} else if self.slot_selected - 1 < self.slot_scroll {' crates/orrery-tui/src/app.rs && test "$(grep -c 'self.slot_scroll = 0;' crates/orrery-tui/src/app.rs)" -ge 2 && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^app::tests::(keep_selection_visible_resets_slot_scroll_on_header|stage_canvas_up_to_header_resets_slot_scroll): test$')" -eq 2
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 129: Operator Decisions Without unreachable!()
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 129: EngineController::handle sends Approve and Reject through a new private apply_operator_decision, with separate match arms, so bridge.rs non-test code has no unreachable!()
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/bridge.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1706-1708 (§9.22.5; binding)
+  - crates/orrery-tui/src/bridge.rs:244-246 (`has_running_task`), 369 (`handle`), 431-473 (the combined `Approve | Reject` arm), 1253-1254 (`approve_reaches_operator_channel`), 1356-1363 (controller test setup), 1403-1435 (full-channel Approve/Reject tests)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Every other `handle` arm is unchanged. The moved body keeps its statements, messages and order exactly.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.22.5 ' $S && grep -q 'assert_eq!(plan.steps.len(), 129);' crates/orrery-core/src/plan.rs && grep -q 'AppAction::Approve | AppAction::Reject(_) => {' crates/orrery-tui/src/bridge.rs && cargo test --workspace --locked >/dev/null 2>&1
+
+[MUTATION_SPEC]
+1. bridge.rs — new private method in `impl EngineController`, inserted directly before `    pub async fn handle(&mut self, action: &AppAction, app: &mut App) -> Result<()> {` (bridge.rs:369):
+    fn apply_operator_decision(&mut self, decision: OperatorDecision, app: &mut App) -> Result<()> {
+        <bridge.rs:439-472 moved here unchanged: from `if self.has_running_task() {` through the closing `}` of its `else` branch, de-indented by 8 spaces>
+        Ok(())
+    }
+   The moved `return Ok(());` lines stay as they are.
+2. bridge.rs:431-473 — the whole `AppAction::Approve | AppAction::Reject(_) => { ... }` arm is replaced by:
+            AppAction::Approve => {
+                self.apply_operator_decision(OperatorDecision::Approve, app)?;
+            }
+            AppAction::Reject(feedback) => {
+                self.apply_operator_decision(
+                    OperatorDecision::Reject {
+                        feedback: feedback.clone(),
+                    },
+                    app,
+                )?;
+            }
+3. Test in bridge.rs `mod tests`, inserted directly before the `#[tokio::test]` line above `async fn approve_reaches_operator_channel()`:
+    #[tokio::test]
+    async fn reject_reaches_operator_channel_with_feedback() {
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        let driver = Arc::new(MockAgentDriver::new());
+        let mut controller = EngineController::new(
+            store,
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver) as _))),
+        );
+        let (op_tx, mut op_rx) = mpsc::channel(1);
+        controller.operator_tx = Some(op_tx);
+        controller.task = Some(tokio::spawn(std::future::pending::<
+            std::result::Result<RunOutcome, String>,
+        >()));
+        app.awaiting_operator = true;
+        controller
+            .handle(&AppAction::Reject("needs work".into()), &mut app)
+            .await
+            .expect("reject while running");
+        assert_eq!(
+            op_rx.try_recv().expect("decision sent"),
+            OperatorDecision::Reject {
+                feedback: "needs work".into()
+            }
+        );
+        assert!(!app.awaiting_operator);
+        if let Some(t) = controller.task.take() {
+            t.abort();
+        }
+    }
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && ! grep -q 'unreachable!' crates/orrery-tui/src/bridge.rs && ! grep -q 'AppAction::Approve | AppAction::Reject(_)' crates/orrery-tui/src/bridge.rs && grep -q 'fn apply_operator_decision(&mut self, decision: OperatorDecision, app: &mut App) -> Result<()> {' crates/orrery-tui/src/bridge.rs && test "$(grep -c 'self.apply_operator_decision(' crates/orrery-tui/src/bridge.rs)" -eq 2 && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^bridge::tests::reject_reaches_operator_channel_with_feedback: test$')" -eq 1
 
 [HALT_INVARIANT]
 Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.

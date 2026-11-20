@@ -1683,3 +1683,26 @@ Two findings from Phase O's validation and LOOP-2: a hand-edited checkpoint whos
 #### 9.21.2 Profiles and project-only skills (Step 124) (adds to §9.19.10 `profile save`)
 - `orrery profile save <NAME>`: after saving, collect the skill names in the profile's `role_skills` whose `catalog_entries()` entry has `kind == Skill` and `source == Project` (found only in this project), sorted and de-duplicated. If any, write one line to stderr: `warning: profile '<NAME>' names skills found only in this project: <a>, <b>; copy them to the global skills directory or into each new project's .orrery/skills/`. The exit code stays 0.
 - README "Global profiles": one sentence that skills named in `role_skills` must be in the global skills directory or copied into the new project's `.orrery/skills/`, and that `profile save` warns about skills found only in the source project.
+
+### 9.22 Phase Q: parked Lows, first phased-workflow phase (Steps 125–129)
+Four Low findings from the Phase G audit, picked by the operator on 2026-11-20 as the pilot of the phased workflow (Claude plans; Gemini Hydrogen orchestrates and commits; Gemini Neon codes): the README omits the global `inference.toml` (TASK-0005), reserved role ids load and save (BUG-0005), the stage canvas keeps a stale `slot_scroll` on the header row (BUG-0011), and `EngineController::handle` has a non-test `unreachable!()` (TASK-0004). Step 125 first updates the step-heading acceptance test for the five new headings.
+
+#### 9.22.1 Step-heading count (Step 125) (adds to §9.2)
+- plan.rs `acceptance_fixture_counts_plan_steps`: `plan.steps.len()` is `129` and the step numbers are `(1..=129)`. Nothing else in the test changes.
+
+#### 9.22.2 Global inference catalog in the README (Step 126) (TASK-0005)
+- README "Project layout", global tree: a line `├── inference.toml                # [[inference]] servers shared by every project` between `├── agents/<agent_id>.toml` and `└── mcp/servers.toml`.
+- README, directly after the `project.toml` bullet: ``- `~/.config/orrery/inference.toml`: `[[inference]]` server entries shared by every project. A project's `[[inference]]` entry with the same `inference_id` overrides the global one.``
+
+#### 9.22.3 Reserved role ids (Step 127) (BUG-0005) (adds to §9.0 "Reserved role ids")
+- config.rs: `const RESERVED_ROLE_IDS: [&str; 2] = ["__orrery_hooks", "__orrery_gate"];` on the line after `DEFAULT_ROLE_IDS`.
+- `RoleConfig::validate`: directly after the empty-`role_id` check, a `role_id` in `RESERVED_ROLE_IDS` → `Error::Validation { field: "role_id", message: "role_id '<id>' is reserved for the engine" }`.
+- `ConfigStore::save_role` and the role loader (`read_single_role`) already call `validate`, so both reject a reserved id with that error. The engine's own `__orrery_hooks` / `__orrery_gate` roles are built in code and never validated, so they are unaffected.
+
+#### 9.22.4 Stage canvas header resets the slot scroll (Step 128) (BUG-0011)
+- app.rs `handle_stage_canvas_key`, `KeyCode::Up`: after `slot_selected` is decremented, `slot_selected == 0` sets `slot_scroll = 0`; otherwise the existing rule applies (`slot_selected - 1 < slot_scroll` sets `slot_scroll = slot_selected - 1`).
+- `App::keep_selection_visible`: when `slot_selected == 0`, `slot_scroll = 0`. The `slot_selected > 0` branch is unchanged.
+
+#### 9.22.5 Operator decisions without `unreachable!()` (Step 129) (TASK-0004)
+- bridge.rs `EngineController::handle`: `AppAction::Approve` and `AppAction::Reject(feedback)` are separate match arms. Each builds its `OperatorDecision` (`Approve`, or `Reject { feedback: feedback.clone() }`) and calls a new private `fn apply_operator_decision(&mut self, decision: OperatorDecision, app: &mut App) -> Result<()>`, followed by `?`.
+- `apply_operator_decision`'s body is the old combined arm's body after the `let decision = ...;` binding, unchanged, ending in `Ok(())`. bridge.rs non-test code has no `unreachable!()`.
