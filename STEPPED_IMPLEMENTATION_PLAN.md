@@ -25,7 +25,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase Q, frozen until the phase review):** close four parked Lows as the first phased-workflow phase: the README documents the global `inference.toml` (TASK-0005), reserved role ids are rejected on validate, save and load (BUG-0005), selecting the stage header resets the slot scroll (BUG-0011), and operator decisions no longer go through `unreachable!()` (TASK-0004). Step 125 first updates the step-heading count. Done when all five steps are committed by Hydrogen; no user step. Design: spec §9.22 (`ORRERY_TECHNICAL_SPECIFICATION.md:1687-1708`).
+**Phase goal:** _set when the next phase is planned. Phase Q (Steps 125–129) completed 2026-11-20._
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -35,11 +35,6 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 125** | `/goal` | Step-heading count for Phase Q | `crates/orrery-core/src/plan.rs` | — |
-| 2 | **STEP 126** | `/goal` | README: global `inference.toml` (TASK-0005) | `README.md` | — |
-| 3 | **STEP 127** | `/goal` | Reject reserved role ids (BUG-0005) | `crates/orrery-core/src/config.rs` | — |
-| 4 | **STEP 128** | `/goal` | Stage header resets `slot_scroll` (BUG-0011) | `crates/orrery-tui/src/app.rs` | — |
-| 5 | **STEP 129** | `/goal` | Operator decisions without `unreachable!()` (TASK-0004) | `crates/orrery-tui/src/bridge.rs` | — |
 
 ### Completed
 
@@ -175,6 +170,11 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 124** | **COMPLETED** (2026-11-20, validate-step PASS) | `/goal` | `profile save` warns on project-only skills (BUG-0020) | `crates/orrery-cli/src/commands.rs`, `README.md` |
 | **[USER] CI-1** | **COMPLETED** (2026-11-20, `gates` green on push runs, latest 44732110786 for `8ec8e74`; the `pull_request` trigger not yet exercised) | — | First CI run on GitHub | — |
 | **[USER] LIVE-3** | **COMPLETED** (2026-11-20, run by Claude in `~/scratch/orrery-live3b`: step 3 Passed with a `.tracker/`-only commit; step 4 validator summary began `LIVE3.`; the rerun's commit hook then failed on "no changes", parked) | — | Fresh `init` passes on local 27B; skill reaches prompt | scratch repo |
+| **STEP 125** | **COMPLETED** (2026-11-20, phased: Hydrogen `check` PASS, commit `a9b2752`; Claude phase review PASS) | `/goal` | Step-heading count for Phase Q | `crates/orrery-core/src/plan.rs` |
+| **STEP 126** | **COMPLETED** (2026-11-20, phased: Hydrogen `check` PASS, commit `329023e`; Claude phase review PASS) | `/goal` | README: global `inference.toml` (TASK-0005) | `README.md` |
+| **STEP 127** | **COMPLETED** (2026-11-20, phased: Hydrogen `check` PASS, commit `402df18`; Claude phase review PASS) | `/goal` | Reject reserved role ids (BUG-0005) | `crates/orrery-core/src/config.rs` |
+| **STEP 128** | **COMPLETED** (2026-11-20, phased: Hydrogen `check` PASS, commit `68cc301`; Claude phase review PASS) | `/goal` | Stage header resets `slot_scroll` (BUG-0011) | `crates/orrery-tui/src/app.rs` |
+| **STEP 129** | **COMPLETED** (2026-11-20, phased: Hydrogen `check` PASS, commit `e598fa7`; Claude phase review PASS) | `/goal` | Operator decisions without `unreachable!()` (TASK-0004) | `crates/orrery-tui/src/bridge.rs` |
 
 ### Future phases
 
