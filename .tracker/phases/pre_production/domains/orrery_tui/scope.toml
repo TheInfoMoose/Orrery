@@ -66,7 +66,7 @@ created_at = "2026-11-20T01:36:53Z"
 [[items.tasks]]
 id = "TASK-0036"
 title = "Stage header resets slot_scroll (BUG-0011)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-20T18:52:32Z"
 
