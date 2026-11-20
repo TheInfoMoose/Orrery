@@ -40,7 +40,7 @@ created_at = "2026-11-19T01:58:11Z"
 [[items.bugs]]
 id = "BUG-0005"
 title = "Reject reserved role IDs (F60-3)"
-status = "pending"
+status = "open"
 severity = "low"
 created_at = "2026-11-19T01:58:11Z"
 

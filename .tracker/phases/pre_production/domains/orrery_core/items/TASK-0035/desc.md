@@ -5,6 +5,7 @@ Imported from roadmap step `STEP 127`: Reject reserved role ids (BUG-0005)
 - Roadmap order: 3
 - Target files:
   - `crates/orrery-core/src/config.rs`
+Advances: BUG-0005
 
 ## Reproduction Steps
 1. Inspect `crates/orrery-core`.

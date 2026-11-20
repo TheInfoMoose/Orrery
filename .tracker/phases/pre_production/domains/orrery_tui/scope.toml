@@ -24,7 +24,7 @@ created_at = "2026-11-19T01:58:11Z"
 [[items.bugs]]
 id = "BUG-0011"
 title = "Reset slot_scroll when the stage header is selected (F63-7)"
-status = "pending"
+status = "open"
 severity = "low"
 created_at = "2026-11-19T01:58:11Z"
 
@@ -45,7 +45,7 @@ created_at = "2026-11-19T01:58:11Z"
 [[items.tasks]]
 id = "TASK-0004"
 title = "Remove unreachable!() from EngineController::handle (F63-10)"
-status = "pending"
+status = "open"
 severity = "low"
 created_at = "2026-11-19T01:58:11Z"
 

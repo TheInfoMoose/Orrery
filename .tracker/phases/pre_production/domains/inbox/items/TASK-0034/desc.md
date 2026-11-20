@@ -5,6 +5,7 @@ Imported from roadmap step `STEP 126`: README: global inference.toml (TASK-0005)
 - Roadmap order: 2
 - Target files:
   - `README.md`
+Advances: TASK-0005
 
 ## Reproduction Steps
 1. Inspect `.tracker`.
