@@ -1,6 +1,6 @@
 # Orrery — Stepped Implementation Plan
 
-This plan builds Orrery one Argon step at a time: `orrery-core` (Steps 1–26), `orrery-tui` (27–32) and `orrery-cli` (33–37), then the Phase D follow-up (38–51), Phase E (52–57), Phase F (58), the Phase G audit (59–64), Phase H fixes (65–76), Phase I tidy-ups (77–79), Phase J secret-handling fixes (80–83), Phase K (84–87), Phase L configured tool arguments (88–92), Phase M role protocol and skills (93–99) Phase N config safety and global profiles (100–110) Phase O phase queue, step IDs and completed steps (111–122) and Phase P follow-ups (123–124). `ORRERY_TECHNICAL_SPECIFICATION.md` (the spec) is the design. Each step block below says which spec lines it implements, which files it may touch, which tests it must add, and the exact shell lines that gate it.
+This plan builds Orrery one step block at a time: `orrery-core` (Steps 1–26), `orrery-tui` (27–32) and `orrery-cli` (33–37), then the Phase D follow-up (38–51), Phase E (52–57), Phase F (58), the Phase G audit (59–64), Phase H fixes (65–76), Phase I tidy-ups (77–79), Phase J secret-handling fixes (80–83), Phase K (84–87), Phase L configured tool arguments (88–92), Phase M role protocol and skills (93–99) Phase N config safety and global profiles (100–110) Phase O phase queue, step IDs and completed steps (111–122) and Phase P follow-ups (123–124). `ORRERY_TECHNICAL_SPECIFICATION.md` (the spec) is the design. Each step block below says which spec lines it implements, which files it may touch, which tests it must add, and the exact shell lines that gate it.
 
 Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line gates, `ALLOWED_FILES` / `READ_ONLY_REFS` / `FORBIDDEN_SCOPE`, a fixed `HALT_INVARIANT`). Step numbers, scopes and test names are unchanged from the 2026-11-12 plan. The old text is kept in `STEPPED_IMPLEMENTATION_PLAN.pre-2026-11-13.md`.
 
@@ -8,16 +8,26 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 ## Step Execution Roadmap
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. A step moves to **Completed** only after its `POST_GATE` exits 0. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (124). Never add, remove or renumber a step heading without updating that test and the spec in the same change.
+**Workflow:** phased
 
-**Who runs what:**
-- **Gemini** runs one step from its Argon block **in this file**, found by its heading (`### STEP <N>:`). It never works from a pasted copy. If a pasted prompt and this file disagree, this file wins and Gemini says so in its report instead of halting. Gemini never edits this file or the spec.
-- **Claude** writes and refreshes the blocks, checks each finished step's diff against its `MUTATION_SPEC`, and moves the row to **Completed**. Around each handoff Claude runs `scripts/validate-step.sh start <N>` (runs the step's `PRE_GATE`, then snapshots the tree) and, after Gemini reports, `scripts/validate-step.sh check <N>` (fails on a commit, an edit to this file, any change outside `ALLOWED_FILES`, or a failing `POST_GATE`). Claude commits each step after `check` passes. Gemini never commits.
-- **The operator** runs `sudo`, installs host packages and tools, and runs the live-backend tests.
+**Base gate:** `cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked`
 
-**Tracking (2026-11-18):** side findings become **pending neb items** (`neb status <ID> pending`) in this repo's `.tracker/`, not entries in a Parked list. The operator reviews `neb list --status pending` once at phase end. Every Up Next step has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
+**Forbidden paths:** `ORRERY_TECHNICAL_SPECIFICATION.md:STEPPED_IMPLEMENTATION_PLAN.pre-2026-11-13.md`
 
-**Orrery (2026-11-18):** steps can also run through Orrery (`.orrery/`, Agents mode, `orrery run --step <ID>`): the `hybrid:step_start` hook does `neb start` + `validate-step.sh start`, `agy-impl` executes the Argon block, `claude-val` reads the diff, and the `hybrid:step_check` gate runs `validate-step.sh check` on the host. Failures go back to the implementer automatically, up to 2 retries. Claude still reads the diff, commits and moves the row. See the `orrery-setup` skill.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (124). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+
+**Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
+- **Claude** writes each phase: full step blocks to the zero-judgment bar, with PRE_GATEs that carry each step's dependency. It reviews the phase once at the end. It never builds or tests code in this repo.
+- **Gemini Hydrogen** (`hydrogen-orchestrator` skill) runs the phase. For each step it runs `neb start`, then `scripts/phased-step.sh start`, dispatches Neon, then `scripts/phased-step.sh check`, reads the diff, and commits with `scripts/phased-step.sh commit`. A failure is either corrected, amended (`.phased/amendments/`, bounded by the script) or deferred (`scripts/phased-step.sh defer`: the attempt is saved and the tree restored). Nothing failing is committed.
+- **Gemini Neon** (`neon-coder` skill) executes one step from its step block **in this file**, found by its heading (`### STEP <N>:`). It never commits, never edits this file, and never edits the forbidden paths. It files bugs and scope lapses as **pending** neb items.
+- **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
+- **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
+
+**Phase goal:** _set when the next phase is planned._
+
+**Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
+
+**Orrery:** `.orrery/` still has the hybrid `cloud-cli` profile wired. Don't `orrery run` phased steps until it's switched to `gemini-phased` (`orrery-setup` → `references/phased-profile.md`). Until then, phases run on the desktop path.
 
 ### Up Next
 
@@ -158,6 +168,16 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 124** | **COMPLETED** (2026-11-20, validate-step PASS) | `/goal` | `profile save` warns on project-only skills (BUG-0020) | `crates/orrery-cli/src/commands.rs`, `README.md` |
 | **[USER] CI-1** | **COMPLETED** (2026-11-20, `gates` green on push runs, latest 44732110786 for `8ec8e74`; the `pull_request` trigger not yet exercised) | — | First CI run on GitHub | — |
 | **[USER] LIVE-3** | **COMPLETED** (2026-11-20, run by Claude in `~/scratch/orrery-live3b`: step 3 Passed with a `.tracker/`-only commit; step 4 validator summary began `LIVE3.`; the rerun's commit hook then failed on "no changes", parked) | — | Fresh `init` passes on local 27B; skill reaches prompt | scratch repo |
+
+### Future phases
+
+Outlines only (goal + step titles). Full step blocks are written at the phase review before each phase starts.
+
+_None yet: the first phased phase is planned from `neb list --status pending`._
+
+### Open Questions
+
+_None yet._
 
 ---
 
