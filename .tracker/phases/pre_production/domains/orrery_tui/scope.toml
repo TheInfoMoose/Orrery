@@ -42,6 +42,13 @@ status = "pending"
 severity = "low"
 created_at = "2026-11-19T01:58:11Z"
 
+[[items.features]]
+id = "FEAT-0005"
+title = "Render CLI agent stream-json as readable, wrapped Live Stream lines"
+status = "open"
+severity = "medium"
+created_at = "2026-11-20T22:03:17Z"
+
 [[items.tasks]]
 id = "TASK-0004"
 title = "Remove unreachable!() from EngineController::handle (F63-10)"
@@ -76,3 +83,17 @@ title = "Operator decisions without unreachable!() (TASK-0004)"
 status = "closed"
 severity = "medium"
 created_at = "2026-11-20T18:52:32Z"
+
+[[items.tasks]]
+id = "TASK-0039"
+title = "Deferred step status"
+status = "open"
+severity = "medium"
+created_at = "2026-11-20T22:51:03Z"
+
+[[items.tasks]]
+id = "TASK-0045"
+title = "TUI Defer action (d)"
+status = "open"
+severity = "medium"
+created_at = "2026-11-20T22:51:03Z"

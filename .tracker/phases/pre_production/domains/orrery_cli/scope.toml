@@ -116,3 +116,10 @@ title = "profile save warns on project-only skills (BUG-0020)"
 status = "closed"
 severity = "medium"
 created_at = "2026-11-20T11:40:29Z"
+
+[[items.tasks]]
+id = "TASK-0044"
+title = "orrery defer --reason"
+status = "open"
+severity = "medium"
+created_at = "2026-11-20T22:51:03Z"

@@ -1706,3 +1706,56 @@ Four Low findings from the Phase G audit, picked by the operator on 2026-11-20 a
 #### 9.22.5 Operator decisions without `unreachable!()` (Step 129) (TASK-0004)
 - bridge.rs `EngineController::handle`: `AppAction::Approve` and `AppAction::Reject(feedback)` are separate match arms. Each builds its `OperatorDecision` (`Approve`, or `Reject { feedback: feedback.clone() }`) and calls a new private `fn apply_operator_decision(&mut self, decision: OperatorDecision, app: &mut App) -> Result<()>`, followed by `?`.
 - `apply_operator_decision`'s body is the old combined arm's body after the `let decision = ...;` binding, unchanged, ending in `Ok(())`. bridge.rs non-test code has no `unreachable!()`.
+
+### 9.23 Phase R: native defer (Steps 130–138)
+A run can set a step aside and move on. Today an operator can only Approve or Reject, and both retry the same step, so the phased workflow fakes a skip from outside (`phased-orrery-run`). This phase adds a third decision, `Defer`, a hook that runs when a step is deferred, two policies that defer without an operator, and a limit that stops a run after too many deferrals. With it, a phased phase runs in Loop mode (`cycle_count = 0`) from the TUI: deferred steps are skipped, dependents are deferred by their start hook, and the run stops at the limit. Decided with the operator on 2026-11-20 (Phase R planning). BUG-0021 is fixed in the hook tools, not here (§9.23.9).
+
+#### 9.23.1 Step-heading count (Step 130) (adds to §9.2)
+- plan.rs `acceptance_fixture_counts_plan_steps`: `plan.steps.len()` is `138` and the step numbers are `(1..=138)`.
+
+#### 9.23.2 `Deferred` step status (Step 131) (adds to §9.3 checkpoint)
+- `StepStatus::Deferred`: a step set aside by `Defer`. `pick_next_step_index` never picks it, because it isn't `Pending`.
+- `WorkflowCheckpoint` gains `#[serde(default)] pub steps_deferred_this_run: usize`, reset with `steps_passed_this_run`. Old checkpoints load with 0.
+- `reconcile`: an unchanged `Deferred` step stays `Deferred`. An edited one becomes `Pending`, so a step re-planned at phase review runs again. Both paths: `reconcile_by_id` and `reconcile_positional`. An edited `Passed` step still fails with "step edited", as today.
+- `reset_from` already resets every status to `Pending`, and `mark_passed` already accepts any status; tests pin both for `Deferred`.
+- TUI steps panel: `[»]`, muted style. `orrery status`: `[Deferred]`.
+
+#### 9.23.3 Hook event, policy and limit (Step 132) (adds to §9.11 hooks, §9.19 config)
+- `HookEvent::StepDefer`: event name `"step_defer"`, config `hooks.on_step_defer`, CLI `orrery hook set defer <SERVER:TOOL>`. Its args' `orrery` object adds `"defer_reason": "<reason>"`.
+- `ProjectConfig.on_retries_exhausted: RetriesExhausted { AwaitOperator, Defer }`, `#[serde(default)]` → `AwaitOperator` (today's behavior). `orrery config set on_retries_exhausted Defer`. Profiles carry it.
+- `limits.max_deferred_steps: usize`, default `0` = no limit. `orrery config set limits.max_deferred_steps <n>`.
+
+#### 9.23.4 Run outcomes (Step 133) (adds to §9.11 `RunOutcome`)
+- `RunOutcome::Deferred { step_number: usize, reason: String }`: the run's step was deferred (Run mode).
+- `RunOutcome::DeferLimitReached { deferred: usize, limit: usize }`: a Loop run stopped because `steps_deferred_this_run > max_deferred_steps`.
+- CLI exit codes: `Deferred` → `4` (prints `Step <n> deferred: <reason>`); `DeferLimitReached` → `3` (prints `Stopped: <deferred> steps deferred (limit <limit>).`). Others are unchanged.
+- TUI: `Deferred` → `RunStatus::Idle` with status message `Step <n> deferred: <reason>`; `DeferLimitReached` → `RunStatus::Idle` with `Stopped: <deferred> steps deferred (limit <limit>).`
+
+#### 9.23.5 The `Defer` decision and `defer_step` (Step 134) (adds to §9.11 operator decisions)
+- `OperatorDecision::Defer { reason: String }`. It's valid in every awaiting context (pass check, step-pass hook, halt or escalation, user step).
+- `apply_operator_decision` returns `Result<Applied>`, with private `enum Applied { Resolved(AwaitResolution), Defer(String) }`. Approve and Reject arms wrap today's results in `Resolved`. `Defer { reason }` → `Applied::Defer(reason)`.
+- Private `async fn defer_step(&self, state, step_state, reason) -> Result<AwaitResolution>`:
+  1. runs the `StepDefer` hook (agent steps only) with `defer_reason`;
+  2. if the hook's `on_failure = Halt` and it failed: set the step `AwaitingOperator` with reason `hook step_defer failed`, save, emit `AwaitingOperator` and `RunFinished(AwaitingOperator)`, and return `HaltRun(AwaitingOperator { .. })`. It doesn't wait inline, and never recurses into `enter_awaiting_operator`;
+  3. otherwise (success, or `Warn`): set the step `Deferred`, `steps_deferred_this_run += 1`, clear `awaiting_reason`, `operator_decision` and `active_stage_index`, emit `StepStatusChanged { Deferred }` and a `SystemNotice` `STEP <id> deferred: <reason>`, save, and return `HaltRun(RunOutcome::Deferred { step_number, reason })`.
+- All five `apply_operator_decision` callers turn `Applied::Defer(reason)` into `self.defer_step(..).await?`: `enter_awaiting_operator`, the AwaitingOperator resume branch, the two InProgress-restart branches and the user-step path.
+
+#### 9.23.6 Deferring without an operator, Loop continuation and the limit (Step 135)
+- Retries exhausted: with `on_retries_exhausted = Defer`, the `retry_count > max_step_retries` branch calls `defer_step(.., "max step retries (<n>) exhausted")` instead of `enter_awaiting_operator`.
+- `HookFailure::Defer` (TOML `"Defer"`, CLI `--on-failure defer`): valid **only** on `hooks.on_step_start`. On any other hook, config validation fails with `Error::Validation { field: "hooks.<field>.on_failure", message: "Defer is only valid for on_step_start" }`. (It's added here, not in Step 132, because `run_hook`'s private `HookOutcome::Defer(String)` would otherwise sit unread and fail clippy.)
+- `run_hook`: a failing hook with `on_failure = Defer` returns `HookOutcome::Defer("hook <event> failed: <output>")`. From `on_step_start` → `defer_step(.., reason)`.
+- `Engine::run` emits `RunFinished` for `Deferred` (Run mode) and `DeferLimitReached`; `defer_step` never emits it, since in Loop mode the run continues.
+- `Engine::run`: in Loop mode, `RunOutcome::Deferred` doesn't end the run. If `max_deferred_steps > 0` and `steps_deferred_this_run > max_deferred_steps` → return `DeferLimitReached`. Otherwise run the step loop again, without resetting the per-run counters. In Run mode `Deferred` is returned as is.
+- In Loop mode, `NoPendingSteps` becomes `Completed { steps_passed }` when this run passed or deferred at least one step.
+
+#### 9.23.7 CLI (Step 136) (adds to §7)
+- `orrery defer --reason <TEXT>`: like `reject`. It records `OperatorDecision::Defer` for the step awaiting the operator (same checks and messages as `approve` / `reject`), then the operator runs `orrery resume`. An empty `--reason` is rejected.
+
+#### 9.23.8 TUI (Step 137) (adds to §9.13 keys)
+- Key `d`, while a step awaits the operator (`approve_visible()`), opens `Modal::DeferReason { input }`: the same text entry as `Modal::RejectFeedback`, titled ` Defer Step ` with the prompt `Enter the reason to defer (Enter to submit, Esc to cancel):`. Enter with a non-empty reason closes it and returns `AppAction::Defer(reason)`; Enter with an empty reason does nothing; Esc closes it. No footer button: the footer's indexed buttons stay as they are.
+- The bridge sends `AppAction::Defer(reason)` as `OperatorDecision::Defer { reason }` through its `apply_operator_decision`, like Approve and Reject.
+- `[»]` for `Deferred` (§9.23.2). README keys table: one row for `d`.
+
+#### 9.23.9 README (Step 138) and BUG-0021
+- README: "Operator decisions" adds `defer`, the `on_step_defer` hook, `on_failure = "Defer"` (start hook only), `on_retries_exhausted`, `limits.max_deferred_steps`, and exit code 4.
+- README "Hook and gate arguments": a commit hook on `on_step_pass` must treat "nothing new to commit" as success, because a rerun after `orrery reset` can pass with no new changes (BUG-0021). Orrery doesn't special-case it. The phased gate's `phased:step_commit` already does; for `neb:git_commit_documented`, see Nebulous BUG-0004.

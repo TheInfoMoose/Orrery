@@ -1,0 +1,16 @@
+## Problem Description
+Imported from roadmap step `STEP 132`: Defer hook event, retries policy, defer limit
+- Step ID: `STEP 132`
+- Command: `/goal`
+- Roadmap order: 3
+- Target files:
+  - `crates/orrery-core/src/config.rs`
+  - `crates/orrery-core/src/engine.rs`
+  - `crates/orrery-cli/src/args.rs`
+
+## Reproduction Steps
+1. Inspect `crates/orrery-core`.
+2. Run tests to verify behavior.
+
+## Fix Log & Agent Notes
+- Target scope path: `crates/orrery-core`

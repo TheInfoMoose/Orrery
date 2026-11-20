@@ -16,7 +16,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (129). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (138). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Claude** writes each phase: full step blocks to the zero-judgment bar, with PRE_GATEs that carry each step's dependency. It reviews the phase once at the end. It never builds or tests code in this repo.
@@ -25,7 +25,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal:** _set when the next phase is planned. Phase Q (Steps 125–129) completed 2026-11-20._
+**Phase goal (Phase R, frozen until the phase review):** a run can set a step aside and move on. `OperatorDecision::Defer` (CLI `orrery defer`, TUI `d`), `on_retries_exhausted = Defer` and a start hook with `on_failure = Defer` mark the step `Deferred` after the `on_step_defer` hook runs; Loop mode continues past deferrals and stops at `limits.max_deferred_steps`. Done when Steps 130–138 are committed and the Phase R review passes; then the phased Orrery profile switches to Loop mode and `phased-orrery-run` is deleted. Design: spec §9.23 (`ORRERY_TECHNICAL_SPECIFICATION.md:1710-1761`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -35,6 +35,15 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
+| 1 | **STEP 130** | `/goal` | Step-heading count for Phase R | `crates/orrery-core/src/plan.rs` | — |
+| 2 | **STEP 131** | `/goal` | `Deferred` step status | `crates/orrery-core/src/checkpoint.rs`, `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` | — |
+| 3 | **STEP 132** | `/goal` | Defer hook event, retries policy, defer limit | `crates/orrery-core/src/config.rs`, `crates/orrery-core/src/engine.rs`, `crates/orrery-cli/src/args.rs` | — |
+| 4 | **STEP 133** | `/goal` | `Deferred` / `DeferLimitReached` run outcomes | `crates/orrery-core/src/engine.rs`, `crates/orrery-cli/src/commands.rs`, `crates/orrery-tui/src/app.rs` | — |
+| 5 | **STEP 134** | `/boost` | Defer decision and `defer_step` | `crates/orrery-core/src/checkpoint.rs`, `crates/orrery-core/src/engine.rs` | — |
+| 6 | **STEP 135** | `/boost` | Defer without an operator, Loop continuation, limit | `crates/orrery-core/src/config.rs`, `crates/orrery-core/src/engine.rs`, `crates/orrery-cli/src/args.rs` | — |
+| 7 | **STEP 136** | `/goal` | `orrery defer --reason` | `crates/orrery-cli/src/args.rs`, `crates/orrery-cli/src/commands.rs` | — |
+| 8 | **STEP 137** | `/goal` | TUI Defer action (`d`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/bridge.rs`, `crates/orrery-cli/src/commands.rs` (test helper) | — |
+| 9 | **STEP 138** | `/goal` | README documents defer | `README.md` | — |
 
 ### Completed
 
@@ -180,7 +189,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 Outlines only (goal + step titles). Full step blocks are written at the phase review before each phase starts.
 
-_None yet: the first phased phase is planned from `neb list --status pending`._
+- **Phase S: readable Live Stream (FEAT-0005).** Decode agy and Claude Code stream-json into plain lines (assistant text, one short line per tool call, a one-line result), keep the raw lines per agent under `logs/raw/<run_id>/<agent_id>.jsonl`, and wrap the Live Stream panel to its width with scrolling by wrapped line. Outline only.
 
 ### Open Questions
 
@@ -6789,6 +6798,1168 @@ S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.22.5 ' $S && grep -q 'as
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && ! grep -q 'unreachable!' crates/orrery-tui/src/bridge.rs && ! grep -q 'AppAction::Approve | AppAction::Reject(_)' crates/orrery-tui/src/bridge.rs && grep -q 'fn apply_operator_decision(&mut self, decision: OperatorDecision, app: &mut App) -> Result<()> {' crates/orrery-tui/src/bridge.rs && test "$(grep -c 'self.apply_operator_decision(' crates/orrery-tui/src/bridge.rs)" -eq 2 && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^bridge::tests::reject_reaches_operator_channel_with_feedback: test$')" -eq 1
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+---
+
+## Phase R — native defer (Steps 130–138)
+
+**Phase goal (frozen until the phase review):** see the roadmap header. Design: spec §9.23 (`ORRERY_TECHNICAL_SPECIFICATION.md:1710-1761`).
+
+- Runs on the **desktop path** (Hydrogen in agy), not through Orrery: it changes the engine Orrery would run itself with.
+- Step 130 must land first (nine new headings break `acceptance_fixture_counts_plan_steps` until it does). 131, 132 and 133 are independent. 134 needs all three; 135 and 136 need 134; 137 needs 134 and 136 (the TUI/CLI parity test); 138 needs 135–137. Each PRE_GATE checks exactly that.
+- Line numbers are as of this plan's commit. Earlier Phase R steps shift them, so every item also names a unique anchor line: when the lines have moved, find the anchor.
+- `BASE` below is the plan header's Base gate. Code steps add `cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80`, as Steps 123–129 did.
+
+### STEP 130: Step-Heading Count for Phase R
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 130: acceptance_fixture_counts_plan_steps expects the 138 step headings this plan now has
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1713-1714 (§9.23.1; binding)
+  - crates/orrery-core/src/plan.rs:525-535 (`acceptance_fixture_counts_plan_steps`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Only the two lines below change.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.23.1 ' $S && test "$(grep -c '^### STEP ' STEPPED_IMPLEMENTATION_PLAN.md)" -eq 138 && grep -q 'assert_eq!(plan.steps.len(), 129);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+1. plan.rs:532 — `        assert_eq!(plan.steps.len(), 129);` → `        assert_eq!(plan.steps.len(), 138);`
+2. plan.rs:534 — `        assert_eq!(numbers, (1..=129).collect::<Vec<_>>());` → `        assert_eq!(numbers, (1..=138).collect::<Vec<_>>());`
+3. No new tests. The existing test is the check.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'assert_eq!(plan.steps.len(), 138);' crates/orrery-core/src/plan.rs && grep -q 'assert_eq!(numbers, (1..=138).collect::<Vec<_>>());' crates/orrery-core/src/plan.rs && ! grep -qE '\b129\)' crates/orrery-core/src/plan.rs
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 131: Deferred Step Status
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 131: StepStatus::Deferred and WorkflowCheckpoint.steps_deferred_this_run exist; an edited Deferred step reconciles to Pending; the TUI shows [»] and clears awaiting on a Deferred status
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/checkpoint.rs
+  - crates/orrery-tui/src/app.rs
+  - crates/orrery-tui/src/widgets.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1716-1721 (§9.23.2; binding)
+  - crates/orrery-core/src/checkpoint.rs:229-235 (`StepStatus`), 277-300 (`WorkflowCheckpoint`), 312-350 (`new`), 379-448 (`reconcile_positional`), 450-535 (`reconcile_by_id`), 539-600 (`mark_passed`, `reset_from`), 1101-1107 (`three_step_plan`), 1269 (`reconcile_unchanged`)
+  - crates/orrery-tui/src/app.rs:273-293 (`StepStatusChanged` arm), 1687 (`approve_visible_whenever_awaiting`)
+  - crates/orrery-tui/src/widgets.rs:262-285 (`step_status_badge`, `step_status_style`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. `mark_passed`, `reset_from` and the engine are unchanged (they already handle any status). An edited `Passed` step still errors in both reconcile paths.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.23.2 ' $S && grep -q 'assert_eq!(plan.steps.len(), 138);' crates/orrery-core/src/plan.rs && ! grep -q 'StepStatus::Deferred' crates/orrery-core/src/checkpoint.rs && cargo test --workspace --locked >/dev/null 2>&1
+
+[MUTATION_SPEC]
+1. checkpoint.rs:234 `pub enum StepStatus` — after the line `    Failed,` insert `    Deferred,` (the enum becomes Pending, InProgress, Passed, AwaitingOperator, Failed, Deferred).
+2. checkpoint.rs:289 — after `    pub steps_passed_this_run: usize,` insert:
+    #[serde(default)]
+    pub steps_deferred_this_run: usize,
+3. checkpoint.rs:336 `WorkflowCheckpoint::new` — after `            steps_passed_this_run: 0,` insert `            steps_deferred_this_run: 0,`
+4. checkpoint.rs:400 `reconcile_positional` — directly after `                changed_steps.push(i);` (the one inside `if self.step_hashes[i] != plan.steps[i].sha256_hex {`) insert:
+                if status == StepStatus::Deferred {
+                    self.step_statuses[i] = StepStatus::Pending;
+                }
+5. checkpoint.rs:501 `reconcile_by_id` — `                new_statuses.push(status);` (the line right after the `if old_hash != step.sha256_hex { ... }` block) becomes:
+                if old_hash != step.sha256_hex && status == StepStatus::Deferred {
+                    new_statuses.push(StepStatus::Pending);
+                } else {
+                    new_statuses.push(status);
+                }
+6. app.rs:290 `EngineEvent::StepStatusChanged` match — between the `StepStatus::Passed => { ... }` arm and `StepStatus::Pending => {}` insert:
+                    StepStatus::Deferred => {
+                        self.awaiting_operator = false;
+                    }
+7. widgets.rs:268 `step_status_badge` — after `        StepStatus::Failed => "[!]",` insert `        StepStatus::Deferred => "[»]",`
+8. widgets.rs:274 `step_status_style` — `        StepStatus::Pending => muted().bg(bg),` → `        StepStatus::Pending | StepStatus::Deferred => muted().bg(bg),`
+9. Tests in checkpoint.rs `mod tests`, inserted directly before the `#[test]` line above `fn reconcile_unchanged()`:
+    #[test]
+    fn deferred_step_round_trips_and_old_checkpoints_default_counter() {
+        let plan = three_step_plan();
+        let mut cp = WorkflowCheckpoint::new(&plan);
+        assert_eq!(cp.steps_deferred_this_run, 0);
+        cp.step_statuses[1] = StepStatus::Deferred;
+        cp.steps_deferred_this_run = 1;
+        let text = toml::to_string(&cp).unwrap();
+        let back: WorkflowCheckpoint = toml::from_str(&text).unwrap();
+        assert_eq!(back.step_statuses[1], StepStatus::Deferred);
+        assert_eq!(back.steps_deferred_this_run, 1);
+        let without_counter: String = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("steps_deferred_this_run"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let old: WorkflowCheckpoint = toml::from_str(&without_counter).unwrap();
+        assert_eq!(old.steps_deferred_this_run, 0);
+    }
+
+    #[test]
+    fn edited_deferred_step_becomes_pending() {
+        let plan = three_step_plan();
+        let edited = ImplementationPlan::parse(
+            "## Step 1: alpha\nbody one\n## Step 2: beta\nedited body two\n## Step 3: gamma\nbody three\n",
+            "## Step ",
+        )
+        .unwrap();
+
+        let mut by_id = WorkflowCheckpoint::new(&plan);
+        by_id.step_statuses[1] = StepStatus::Deferred;
+        by_id.step_statuses[2] = StepStatus::Deferred;
+        by_id.reconcile(&edited).unwrap();
+        assert_eq!(
+            by_id.step_statuses,
+            vec![StepStatus::Pending, StepStatus::Pending, StepStatus::Deferred]
+        );
+
+        let mut legacy = WorkflowCheckpoint::new(&plan);
+        legacy.step_ids.clear();
+        legacy.step_statuses[1] = StepStatus::Deferred;
+        legacy.step_statuses[2] = StepStatus::Deferred;
+        legacy.reconcile(&edited).unwrap();
+        assert_eq!(
+            legacy.step_statuses,
+            vec![StepStatus::Pending, StepStatus::Pending, StepStatus::Deferred]
+        );
+    }
+
+    #[test]
+    fn deferred_step_resets_and_marks_passed() {
+        let plan = three_step_plan();
+        let mut cp = WorkflowCheckpoint::new(&plan);
+        cp.step_statuses[1] = StepStatus::Deferred;
+        cp.reset_from(2).unwrap();
+        assert_eq!(cp.step_statuses[1], StepStatus::Pending);
+        cp.step_statuses[2] = StepStatus::Deferred;
+        cp.mark_passed(2, "validated on the host").unwrap();
+        assert_eq!(cp.step_statuses[2], StepStatus::Passed);
+    }
+10. Test in app.rs `mod tests`, inserted directly before the `#[test]` line above `fn approve_visible_whenever_awaiting()`:
+    #[test]
+    fn deferred_status_change_clears_awaiting() {
+        let mut app = make_app();
+        app.awaiting_operator = true;
+        app.apply_engine_event(&EngineEvent::StepStatusChanged {
+            step_number: 1,
+            status: StepStatus::Deferred,
+        });
+        assert!(!app.awaiting_operator);
+    }
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -qE '^    Deferred,$' crates/orrery-core/src/checkpoint.rs && grep -q 'pub steps_deferred_this_run: usize,' crates/orrery-core/src/checkpoint.rs && grep -q 'if old_hash != step.sha256_hex && status == StepStatus::Deferred {' crates/orrery-core/src/checkpoint.rs && grep -q 'StepStatus::Deferred => "\[»\]",' crates/orrery-tui/src/widgets.rs && grep -q 'StepStatus::Pending | StepStatus::Deferred => muted().bg(bg),' crates/orrery-tui/src/widgets.rs && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -cE '^checkpoint::tests::(deferred_step_round_trips_and_old_checkpoints_default_counter|edited_deferred_step_becomes_pending|deferred_step_resets_and_marks_passed): test$')" -eq 3 && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^app::tests::deferred_status_change_clears_awaiting: test$')" -eq 1
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 132: Defer Hook Event, Retries Policy and Defer Limit
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 132: hooks.on_step_defer (HookEvent::StepDefer), ProjectConfig.on_retries_exhausted (RetriesExhausted) and limits.max_deferred_steps exist, are settable, round-trip through TOML and profiles, and the hook role allows the defer tool
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/config.rs
+  - crates/orrery-core/src/engine.rs
+  - crates/orrery-cli/src/args.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1723-1726 (§9.23.3; binding)
+  - crates/orrery-core/src/config.rs:46-52 (`HookEvent`), 80-142 (`HooksConfig`), 157-179 (`RuntimeLimits`), 226-261 (`ProjectConfig`, `SETTABLE_KEYS`), 264-295 (`default_template`), 651-712 (`set_field`), 718-805 (`ProjectProfile`), 5095 (`role_skills_round_trip_and_validate`), 5218-5222 (`set_field_known_keys`)
+  - crates/orrery-core/src/engine.rs:250-268 (`hook_event_name`, `build_hook_role`), 1393-1398 (hook field names), 2084-2089 (hook server list)
+  - crates/orrery-cli/src/args.rs:419-436 (`HookEventArg`), 975-986 (enum conversion asserts)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. `HookFailure` and `HookOutcome` are unchanged here (Step 135 adds Defer to both). No engine behavior changes: the new hook is never run until Step 134.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.23.3 ' $S && grep -q 'assert_eq!(plan.steps.len(), 138);' crates/orrery-core/src/plan.rs && ! grep -q 'StepDefer' crates/orrery-core/src/config.rs && cargo test --workspace --locked >/dev/null 2>&1
+
+[MUTATION_SPEC]
+1. config.rs:51 `pub enum HookEvent` — after `    Halt,` (inside `HookEvent`, not `HookFailure`) insert `    StepDefer,`
+2. config.rs:90 `HooksConfig` — after `    pub on_halt: Option<HookConfig>,` insert:
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_step_defer: Option<HookConfig>,
+3. config.rs:98 `HooksConfig::is_empty` — `            && self.on_halt.is_none()` → two lines:
+            && self.on_halt.is_none()
+            && self.on_step_defer.is_none()
+4. config.rs `HooksConfig::get` / `set` / `clear` — add one arm after each `HookEvent::Halt => ...` arm:
+   get: `            HookEvent::StepDefer => self.on_step_defer.as_ref(),`
+   set: `            HookEvent::StepDefer => self.on_step_defer = Some(hook),`
+   clear: `            HookEvent::StepDefer => self.on_step_defer = None,`
+5. config.rs:138-140 `HooksConfig::validate` — after the block `if let Some(hook) = &self.on_halt { hook.validate("hooks.on_halt.tool")?; }` insert:
+        if let Some(hook) = &self.on_step_defer {
+            hook.validate("hooks.on_step_defer.tool")?;
+        }
+6. config.rs — directly before the `#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]` line above `pub struct ProjectConfig {`, insert:
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RetriesExhausted {
+    #[default]
+    AwaitOperator,
+    Defer,
+}
+
+fn is_default_retries_exhausted(value: &RetriesExhausted) -> bool {
+    *value == RetriesExhausted::AwaitOperator
+}
+
+7. config.rs:237 `ProjectConfig` — after `    pub validation_mode: ValidationMode,` (the `ProjectConfig` field, not the `ProjectProfile` `Option`) insert:
+    #[serde(default, skip_serializing_if = "is_default_retries_exhausted")]
+    pub on_retries_exhausted: RetriesExhausted,
+8. config.rs:274 `ProjectConfig::default_template` — after `            validation_mode: ValidationMode::Auto,` insert `            on_retries_exhausted: RetriesExhausted::AwaitOperator,`
+9. config.rs `RuntimeLimits` — after `    pub live_stream_max_files: usize,` insert `    pub max_deferred_steps: usize,`; in `impl Default for RuntimeLimits`, after `            live_stream_max_files: 3,` insert `            max_deferred_steps: 0,`. No validation (0 means no limit).
+10. config.rs:251 — `pub const SETTABLE_KEYS: [&str; 9] = [` → `pub const SETTABLE_KEYS: [&str; 11] = [`; after `    "max_concurrent_agents",` insert `    "on_retries_exhausted",`; after `    "limits.live_stream_max_files",` insert `    "limits.max_deferred_steps",`
+11. config.rs `set_field` — after the `"max_concurrent_agents" => { ... }` arm insert:
+            "on_retries_exhausted" => {
+                self.on_retries_exhausted = match value {
+                    "await-operator" | "AwaitOperator" => RetriesExhausted::AwaitOperator,
+                    "defer" | "Defer" => RetriesExhausted::Defer,
+                    _ => {
+                        return Err(Error::Validation {
+                            field: "on_retries_exhausted".to_string(),
+                            message: format!("expected await-operator or defer, got '{value}'"),
+                        });
+                    }
+                };
+            }
+   and after the `"limits.live_stream_max_files" => { ... }` arm insert:
+            "limits.max_deferred_steps" => {
+                self.limits.max_deferred_steps =
+                    value.parse::<usize>().map_err(|_| bad_int(key))?;
+            }
+12. config.rs `ProjectProfile` — after `    pub validation_mode: Option<ValidationMode>,` insert:
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_retries_exhausted: Option<RetriesExhausted>,
+   `ProjectProfile::from_project`: after `            validation_mode: Some(cfg.validation_mode),` insert `            on_retries_exhausted: Some(cfg.on_retries_exhausted),`
+   `ProjectProfile::apply`: after the block `if let Some(v) = self.validation_mode { cfg.validation_mode = v; }` insert:
+        if let Some(v) = self.on_retries_exhausted {
+            cfg.on_retries_exhausted = v;
+        }
+13. engine.rs:254 `hook_event_name` — after `        HookEvent::Halt => "halt",` insert `        HookEvent::StepDefer => "step_defer",`
+14. engine.rs:1397 `run_hook` field names — after `            HookEvent::Halt => "hooks.on_halt.tool",` insert `            HookEvent::StepDefer => "hooks.on_step_defer.tool",`
+15. engine.rs:263 `build_hook_role` — after `        &hooks.on_halt,` insert `        &hooks.on_step_defer,`. engine.rs:2088 (hook server list) — after `        &project.hooks.on_halt,` insert `        &project.hooks.on_step_defer,`
+16. args.rs:424 `pub enum HookEventArg` — after `    Halt,` insert `    Defer,`; in `impl From<HookEventArg> for HookEvent`, after `            HookEventArg::Halt => Self::Halt,` insert `            HookEventArg::Defer => Self::StepDefer,`
+17. Tests:
+   - config.rs `set_field_known_keys`: `        assert_eq!(SETTABLE_KEYS.len(), 9);` → `        assert_eq!(SETTABLE_KEYS.len(), 11);`
+   - args.rs: after `        assert_eq!(HookEvent::from(HookEventArg::Halt), HookEvent::Halt);` insert `        assert_eq!(HookEvent::from(HookEventArg::Defer), HookEvent::StepDefer);`
+   - config.rs `mod tests`, inserted directly before the `#[test]` line above `fn role_skills_round_trip_and_validate()`:
+    #[test]
+    fn defer_hook_policy_and_limit_round_trip() {
+        let mut cfg = ProjectConfig::default_template("t");
+        assert_eq!(cfg.on_retries_exhausted, RetriesExhausted::AwaitOperator);
+        assert_eq!(cfg.limits.max_deferred_steps, 0);
+        assert!(!toml::to_string(&cfg).unwrap().contains("on_retries_exhausted"));
+
+        cfg.set_field("on_retries_exhausted", "defer").unwrap();
+        cfg.set_field("limits.max_deferred_steps", "2").unwrap();
+        cfg.hooks.set(
+            HookEvent::StepDefer,
+            HookConfig {
+                tool: "phased:step_defer".to_string(),
+                on_failure: HookFailure::Halt,
+                args: Default::default(),
+            },
+        );
+        let text = toml::to_string(&cfg).unwrap();
+        let back: ProjectConfig = toml::from_str(&text).unwrap();
+        assert_eq!(back.on_retries_exhausted, RetriesExhausted::Defer);
+        assert_eq!(back.limits.max_deferred_steps, 2);
+        assert_eq!(
+            back.hooks.get(HookEvent::StepDefer).map(|h| h.tool.as_str()),
+            Some("phased:step_defer")
+        );
+        assert!(back.hooks.validate().is_ok());
+
+        assert!(matches!(
+            cfg.set_field("on_retries_exhausted", "skip"),
+            Err(Error::Validation { .. })
+        ));
+        let profile = ProjectProfile::from_project(&cfg, &[]);
+        assert_eq!(profile.on_retries_exhausted, Some(RetriesExhausted::Defer));
+        let mut fresh = ProjectConfig::default_template("u");
+        profile.apply(&mut fresh);
+        assert_eq!(fresh.on_retries_exhausted, RetriesExhausted::Defer);
+    }
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -qE '^    StepDefer,$' crates/orrery-core/src/config.rs && grep -q 'pub on_step_defer: Option<HookConfig>,' crates/orrery-core/src/config.rs && grep -q 'pub enum RetriesExhausted {' crates/orrery-core/src/config.rs && grep -q 'pub on_retries_exhausted: RetriesExhausted,' crates/orrery-core/src/config.rs && grep -q 'pub max_deferred_steps: usize,' crates/orrery-core/src/config.rs && grep -q '"limits.max_deferred_steps",' crates/orrery-core/src/config.rs && grep -q 'HookEvent::StepDefer => "step_defer",' crates/orrery-core/src/engine.rs && grep -q '&hooks.on_step_defer,' crates/orrery-core/src/engine.rs && grep -q '&project.hooks.on_step_defer,' crates/orrery-core/src/engine.rs && grep -q 'HookEventArg::Defer => Self::StepDefer,' crates/orrery-cli/src/args.rs && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -cE '^config::tests::defer_hook_policy_and_limit_round_trip: test$')" -eq 1
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 133: Deferred and DeferLimitReached Run Outcomes
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 133: RunOutcome gains Deferred and DeferLimitReached; the CLI maps them to exit codes 4 and 3 with one-line messages, and the TUI shows them as idle with a status message
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/engine.rs
+  - crates/orrery-cli/src/commands.rs
+  - crates/orrery-tui/src/app.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1728-1732 (§9.23.4; binding)
+  - crates/orrery-core/src/engine.rs:78-84 (`RunOutcome`)
+  - crates/orrery-cli/src/commands.rs:991-1012 (run outcome → exit code)
+  - crates/orrery-tui/src/app.rs:310-328 (`EngineEvent::RunFinished` arm), 1687 (`approve_visible_whenever_awaiting`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. The engine never returns the new outcomes yet (Steps 134–135 do). Existing outcomes' exit codes and messages are unchanged.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.23.4 ' $S && grep -q 'assert_eq!(plan.steps.len(), 138);' crates/orrery-core/src/plan.rs && ! grep -q 'DeferLimitReached' crates/orrery-core/src/engine.rs && cargo test --workspace --locked >/dev/null 2>&1
+
+[MUTATION_SPEC]
+1. engine.rs:83 `pub enum RunOutcome` — after `    Interrupted,` insert:
+    Deferred { step_number: usize, reason: String },
+    DeferLimitReached { deferred: usize, limit: usize },
+2. commands.rs:1011 — after `        RunOutcome::Interrupted => Ok(130),` insert:
+        RunOutcome::Deferred {
+            step_number,
+            reason,
+        } => {
+            write_stdout_line(
+                ctx,
+                &format!("Step {step_number} deferred: {}", engine.redact(&reason)),
+            )?;
+            Ok(4)
+        }
+        RunOutcome::DeferLimitReached { deferred, limit } => {
+            write_stdout_line(
+                ctx,
+                &format!("Stopped: {deferred} steps deferred (limit {limit})."),
+            )?;
+            Ok(3)
+        }
+3. app.rs:324 `EngineEvent::RunFinished(outcome) => match outcome {` — after the `RunOutcome::Interrupted => { ... }` arm insert:
+                RunOutcome::Deferred {
+                    step_number,
+                    reason,
+                } => {
+                    self.status = RunStatus::Idle;
+                    self.awaiting_operator = false;
+                    self.status_message = Some(format!("Step {step_number} deferred: {reason}"));
+                }
+                RunOutcome::DeferLimitReached { deferred, limit } => {
+                    self.status = RunStatus::Idle;
+                    self.awaiting_operator = false;
+                    self.status_message =
+                        Some(format!("Stopped: {deferred} steps deferred (limit {limit})."));
+                }
+4. Test in app.rs `mod tests`, inserted directly before the `#[test]` line above `fn approve_visible_whenever_awaiting()`:
+    #[test]
+    fn run_finished_deferred_sets_message() {
+        let mut app = make_app();
+        app.awaiting_operator = true;
+        app.apply_engine_event(&EngineEvent::RunFinished(RunOutcome::Deferred {
+            step_number: 2,
+            reason: "park it".to_string(),
+        }));
+        assert_eq!(app.status, RunStatus::Idle);
+        assert!(!app.awaiting_operator);
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("Step 2 deferred: park it")
+        );
+
+        app.apply_engine_event(&EngineEvent::RunFinished(RunOutcome::DeferLimitReached {
+            deferred: 3,
+            limit: 2,
+        }));
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("Stopped: 3 steps deferred (limit 2).")
+        );
+    }
+   (The CLI arms are exercised end to end in Step 136.)
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'Deferred { step_number: usize, reason: String },' crates/orrery-core/src/engine.rs && grep -q 'DeferLimitReached { deferred: usize, limit: usize },' crates/orrery-core/src/engine.rs && grep -q '"Step {step_number} deferred: {}"' crates/orrery-cli/src/commands.rs && grep -q 'Ok(4)' crates/orrery-cli/src/commands.rs && grep -q 'Stopped: {deferred} steps deferred (limit {limit}).' crates/orrery-tui/src/app.rs && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^app::tests::run_finished_deferred_sets_message: test$')" -eq 1
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 134: The Defer Decision and defer_step
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 134: OperatorDecision::Defer { reason } sets the awaiting step aside through a new defer_step: it runs on_step_defer with orrery.defer_reason, marks the step Deferred and returns RunOutcome::Deferred, or awaits the operator if that hook halts
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/checkpoint.rs
+  - crates/orrery-core/src/engine.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1734-1741 (§9.23.5; binding)
+  - crates/orrery-core/src/checkpoint.rs:248-252 (`OperatorDecision`)
+  - crates/orrery-core/src/engine.rs:231-241 (`AwaitResolution`, `HookOutcome`), 310-320 (`race_cancel!`), 360-368 (`run`), 449-576 (step loop: AwaitingOperator resume, InProgress restart, fresh start), 1118-1176 (`run_user_step` decision), 1177-1230 (`enter_awaiting_operator`), 1232-1304 (`apply_operator_decision`), 1379-1481 (`run_hook`), 5853-5945 (`step_pass_hook_halt_approve_reruns_hook_only`: the test pattern)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. No change to the Approve and Reject behavior in any context. No Loop-mode continuation or policies (Step 135). `enter_awaiting_operator` keeps its signature.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.23.5 ' $S && grep -q 'assert_eq!(plan.steps.len(), 138);' crates/orrery-core/src/plan.rs && grep -qE '^    Deferred,$' crates/orrery-core/src/checkpoint.rs && grep -q 'HookEvent::StepDefer => "step_defer",' crates/orrery-core/src/engine.rs && grep -q 'DeferLimitReached { deferred: usize, limit: usize },' crates/orrery-core/src/engine.rs && ! grep -q 'fn defer_step(' crates/orrery-core/src/engine.rs && cargo test --workspace --locked >/dev/null 2>&1
+
+[MUTATION_SPEC]
+1. checkpoint.rs:251 `pub enum OperatorDecision` — after `    Reject { feedback: String },` insert `    Defer { reason: String },`
+2. engine.rs:235 — directly after the closing `}` of `enum AwaitResolution { PassStep, ContinueOrchestrator, HaltRun(RunOutcome) }` insert a blank line and:
+enum Applied {
+    Resolved(AwaitResolution),
+    Defer(String),
+}
+3. engine.rs:1232-1304 `apply_operator_decision`:
+   a. Its return type `) -> Result<AwaitResolution> {` (the one closing `apply_operator_decision`'s parameter list, after `decision: OperatorDecision,`) → `) -> Result<Applied> {`.
+   b. Directly after `        match (context, decision) {` insert the first arm:
+            (_, OperatorDecision::Defer { reason }) => Ok(Applied::Defer(reason)),
+   c. Rule: every other `Ok(AwaitResolution::<X>)` in this function becomes `Ok(Applied::Resolved(AwaitResolution::<X>))`. There are exactly 5: `PassStep`, `HaltRun(outcome)`, and `ContinueOrchestrator` three times. Nothing else in the function changes.
+4. engine.rs:1379-1384 — `run_hook` becomes a wrapper and the body moves to `run_hook_with`. Replace the signature block
+    async fn run_hook(
+        &self,
+        state: &mut WorkflowCheckpoint,
+        step: &PlanStep,
+        event: HookEvent,
+    ) -> Result<HookOutcome> {
+   with
+    async fn run_hook(
+        &self,
+        state: &mut WorkflowCheckpoint,
+        step: &PlanStep,
+        event: HookEvent,
+    ) -> Result<HookOutcome> {
+        self.run_hook_with(state, step, event, serde_json::Map::new())
+            .await
+    }
+
+    async fn run_hook_with(
+        &self,
+        state: &mut WorkflowCheckpoint,
+        step: &PlanStep,
+        event: HookEvent,
+        extra: serde_json::Map<String, serde_json::Value>,
+    ) -> Result<HookOutcome> {
+   and in the (now `run_hook_with`) body, directly after the `if let Some(item) = &step.item_id && let Some(obj) = orrery.as_object_mut() { obj.insert("item_id"...); }` block, insert:
+        if let Some(obj) = orrery.as_object_mut() {
+            obj.extend(extra);
+        }
+5. engine.rs — new private method, inserted directly before `    fn apply_operator_decision(`:
+    async fn defer_step(
+        &self,
+        state: &mut WorkflowCheckpoint,
+        step_state: &mut StepRunState,
+        reason: String,
+    ) -> Result<RunOutcome> {
+        let step = &self.ctx.plan.steps[step_state.step_idx];
+        if step.kind == StepKind::Agent {
+            let mut extra = serde_json::Map::new();
+            extra.insert("defer_reason".to_string(), serde_json::json!(reason));
+            if let HookOutcome::Halt(hook_reason) = self
+                .run_hook_with(state, step, HookEvent::StepDefer, extra)
+                .await?
+            {
+                state.phase = EnginePhase::AwaitingOperator;
+                state.step_statuses[step_state.step_idx] = StepStatus::AwaitingOperator;
+                state.active_stage_index = None;
+                state.awaiting_reason = Some(hook_reason.clone());
+                self.ctx.checkpoints.save_state(state)?;
+                self.emit_event(EngineEvent::StepStatusChanged {
+                    step_number: step_state.step_number,
+                    status: StepStatus::AwaitingOperator,
+                });
+                self.emit_event(EngineEvent::AwaitingOperator {
+                    step_number: step_state.step_number,
+                    reason: hook_reason.clone(),
+                });
+                let outcome = RunOutcome::AwaitingOperator {
+                    step_number: step_state.step_number,
+                    reason: hook_reason,
+                };
+                self.emit_event(EngineEvent::RunFinished(outcome.clone()));
+                return Ok(outcome);
+            }
+        }
+
+        state.step_statuses[step_state.step_idx] = StepStatus::Deferred;
+        state.steps_deferred_this_run += 1;
+        state.phase = EnginePhase::Idle;
+        state.active_stage_index = None;
+        state.awaiting_reason = None;
+        state.operator_decision = None;
+        state.retry_count = 0;
+        state.round = 0;
+        self.ctx.checkpoints.save_state(state)?;
+        self.emit_event(EngineEvent::StepStatusChanged {
+            step_number: step_state.step_number,
+            status: StepStatus::Deferred,
+        });
+        self.ctx.stream.emit(StreamEvent {
+            timestamp: Timestamp::now(),
+            step_number: Some(step_state.step_number),
+            stage_index: None,
+            agent_id: None,
+            kind: StreamEventKind::SystemNotice,
+            text: format!("STEP {} deferred: {reason}", step.id),
+        })?;
+        Ok(RunOutcome::Deferred {
+            step_number: step_state.step_number,
+            reason,
+        })
+    }
+6. The five `apply_operator_decision` callers (literal replacements):
+   a. engine.rs:472-476 (AwaitingOperator resume) — the arm
+                    Some(decision) => {
+                        self.apply_operator_decision(&mut state, &mut resumed, context, decision)?
+                    }
+      becomes
+                    Some(decision) => {
+                        match self.apply_operator_decision(&mut state, &mut resumed, context, decision)? {
+                            Applied::Resolved(resolution) => resolution,
+                            Applied::Defer(reason) => {
+                                return race_cancel!(
+                                    self,
+                                    cancel,
+                                    state,
+                                    step_idx,
+                                    step,
+                                    self.defer_step(&mut state, &mut resumed, reason)
+                                );
+                            }
+                        }
+                    }
+   b. engine.rs:539-546 (InProgress restart) — the block
+                if let Some(decision) = state.operator_decision.take() {
+                    let _ = self.apply_operator_decision(
+                        &mut state,
+                        &mut resumed,
+                        AwaitingContext::HaltOrEscalation,
+                        decision,
+                    )?;
+                }
+      becomes
+                if let Some(decision) = state.operator_decision.take()
+                    && let Applied::Defer(reason) = self.apply_operator_decision(
+                        &mut state,
+                        &mut resumed,
+                        AwaitingContext::HaltOrEscalation,
+                        decision,
+                    )?
+                {
+                    return race_cancel!(
+                        self,
+                        cancel,
+                        state,
+                        step_idx,
+                        step,
+                        self.defer_step(&mut state, &mut resumed, reason)
+                    );
+                }
+   c. engine.rs:568-575 (fresh start) — the same replacement as 6b with `fresh` in place of `resumed` (both in the `apply_operator_decision` call and the `defer_step` call).
+   d. engine.rs:1139-1147 (`run_user_step`) — the expression
+            self.apply_operator_decision(
+                state,
+                &mut step_state,
+                AwaitingContext::UserStep,
+                decision,
+            )?
+      becomes
+            match self.apply_operator_decision(
+                state,
+                &mut step_state,
+                AwaitingContext::UserStep,
+                decision,
+            )? {
+                Applied::Resolved(resolution) => resolution,
+                Applied::Defer(reason) => {
+                    return Ok(Some(self.defer_step(state, &mut step_state, reason).await?));
+                }
+            }
+   e. engine.rs:1229 (`enter_awaiting_operator`, last line) — `        self.apply_operator_decision(state, step_state, context, decision)` becomes
+        match self.apply_operator_decision(state, step_state, context, decision)? {
+            Applied::Resolved(resolution) => Ok(resolution),
+            Applied::Defer(reason) => Ok(AwaitResolution::HaltRun(
+                self.defer_step(state, step_state, reason).await?,
+            )),
+        }
+7. engine.rs:361 `run` — directly after `        let result = self.run_steps(opts, cancel).await;` insert:
+        if let Ok(outcome @ RunOutcome::Deferred { .. }) = &result {
+            self.emit_event(EngineEvent::RunFinished(outcome.clone()));
+        }
+8. Tests in engine.rs `mod tests`, inserted directly before the `#[tokio::test]` line above `async fn step_pass_hook_halt_approve_reruns_hook_only()`. Both start with the same Run 1 as that test (on_step_pass `git:commit` failing with `isError: true`, `script_passing_step(&mock1, "orch", "imp", "val")`, `wait_for_operator: false` → `AwaitingOperator { step_number: 1, .. }`), then store `OperatorDecision::Defer { reason: "park it".to_string() }` in the checkpoint exactly as that test stores `Approve`, and run again with a fresh `test_context` and `attach_mock_driver` and no scripts:
+   - `defer_decision_defers_step_and_runs_defer_hook`: Run 2 sets `ctx2.project.hooks.on_step_defer = Some(HookConfig { tool: "git:park".to_string(), on_failure: HookFailure::Halt, args: Default::default() })` and registers `MockMcpTransport::new("git").with_tool("park", serde_json::json!({ "content": [{ "type": "text", "text": "parked" }] }))` as `transport2`. Asserts:
+        assert_eq!(
+            outcome2,
+            RunOutcome::Deferred {
+                step_number: 1,
+                reason: "park it".to_string(),
+            }
+        );
+        assert!(mock2.invocations().is_empty());
+        let calls = transport2.calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, "park");
+        assert_eq!(calls[0].1["orrery"]["defer_reason"], "park it");
+        assert_eq!(calls[0].1["orrery"]["event"], "step_defer");
+        let final_state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(final_state.step_statuses[0], StepStatus::Deferred);
+        assert_eq!(final_state.steps_deferred_this_run, 1);
+        assert!(final_state.operator_decision.is_none());
+        assert!(final_state.awaiting_reason.is_none());
+   - `defer_hook_halt_awaits_operator`: the same, but the `park` tool returns `serde_json::json!({ "isError": true, "content": [{ "type": "text", "text": "restore failed" }] })`. Asserts:
+        assert_eq!(
+            outcome2,
+            RunOutcome::AwaitingOperator {
+                step_number: 1,
+                reason: "hook step_defer failed".to_string(),
+            }
+        );
+        let final_state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(final_state.step_statuses[0], StepStatus::AwaitingOperator);
+        assert_eq!(final_state.steps_deferred_this_run, 0);
+        assert_eq!(
+            final_state.awaiting_reason.as_deref(),
+            Some("hook step_defer failed")
+        );
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'Defer { reason: String },' crates/orrery-core/src/checkpoint.rs && grep -q 'async fn defer_step(' crates/orrery-core/src/engine.rs && grep -q 'async fn run_hook_with(' crates/orrery-core/src/engine.rs && grep -q 'obj.extend(extra);' crates/orrery-core/src/engine.rs && grep -q '(_, OperatorDecision::Defer { reason }) => Ok(Applied::Defer(reason)),' crates/orrery-core/src/engine.rs && test "$(grep -c 'Ok(Applied::Resolved(AwaitResolution::' crates/orrery-core/src/engine.rs)" -eq 5 && test "$(grep -c 'Applied::Defer(reason)' crates/orrery-core/src/engine.rs)" -ge 6 && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -cE '^engine::tests::(defer_decision_defers_step_and_runs_defer_hook|defer_hook_halt_awaits_operator): test$')" -eq 2
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 135: Defer Without an Operator, Loop Continuation and the Limit
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 135: on_retries_exhausted = Defer and a start hook with on_failure = Defer defer the step; Loop mode keeps running after a deferral and stops with DeferLimitReached past limits.max_deferred_steps
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/config.rs
+  - crates/orrery-core/src/engine.rs
+  - crates/orrery-cli/src/args.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1743-1749 (§9.23.6; binding)
+  - crates/orrery-core/src/config.rs:54-59 (`HookFailure`), 128-142 (`HooksConfig::validate`)
+  - crates/orrery-core/src/engine.rs:14-18 (`use crate::config`), 237-241 (`HookOutcome`), 360-430 (`run`, `run_steps` start), 576-601 (start hook), 716-741 (retries exhausted), 1462-1480 (`run_hook_with` failure match), 3300-3344 (`retries_exhausted_awaits_operator`)
+  - crates/orrery-cli/src/args.rs:438-452 (`HookFailureArg`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Run mode behavior is unchanged apart from the new policies. Escalations and protocol violations still await the operator. Pass, retry, halt and defer hook calls (`if let HookOutcome::Halt`) are unchanged.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.23.6 ' $S && grep -q 'assert_eq!(plan.steps.len(), 138);' crates/orrery-core/src/plan.rs && grep -q 'async fn defer_step(' crates/orrery-core/src/engine.rs && grep -q 'pub enum RetriesExhausted {' crates/orrery-core/src/config.rs && ! grep -q 'HookOutcome::Defer' crates/orrery-core/src/engine.rs && cargo test --workspace --locked >/dev/null 2>&1
+
+[MUTATION_SPEC]
+1. config.rs:58 `pub enum HookFailure` — after `    Warn,` insert `    Defer,`
+2. config.rs `HooksConfig::validate` — directly before its final `        Ok(())`, insert:
+        for (field, hook) in [
+            ("hooks.on_step_pass.on_failure", &self.on_step_pass),
+            ("hooks.on_step_retry.on_failure", &self.on_step_retry),
+            ("hooks.on_halt.on_failure", &self.on_halt),
+            ("hooks.on_step_defer.on_failure", &self.on_step_defer),
+        ] {
+            if let Some(hook) = hook
+                && hook.on_failure == HookFailure::Defer
+            {
+                return Err(Error::Validation {
+                    field: field.to_string(),
+                    message: "Defer is only valid for on_step_start".to_string(),
+                });
+            }
+        }
+3. args.rs:442 `pub enum HookFailureArg` — after `    Warn,` insert `    Defer,`; in `impl From<HookFailureArg> for HookFailure`, after `            HookFailureArg::Warn => Self::Warn,` insert `            HookFailureArg::Defer => Self::Defer,`
+4. engine.rs:15-16 `use crate::config::{ ... }` — add `RetriesExhausted` to the list (rustfmt orders it).
+5. engine.rs:240 `enum HookOutcome` — after `    Halt(String),` insert `    Defer(String),`
+6. engine.rs `run_hook_with`, the `match hook_cfg.on_failure {` — after the `HookFailure::Warn => { ... }` arm insert:
+            HookFailure::Defer => Ok(HookOutcome::Defer(if output.is_empty() {
+                format!("hook {event_str} failed")
+            } else {
+                format!("hook {event_str} failed: {output}")
+            })),
+7. engine.rs:576-601 (start hook) — replace the whole `if let HookOutcome::Halt(reason) = race_cancel!( ... self.run_hook(&mut state, step, HookEvent::StepStart) )? { match race_cancel!( ... enter_awaiting_operator ... )? { ... } }` statement with:
+                match race_cancel!(
+                    self,
+                    cancel,
+                    state,
+                    step_idx,
+                    step,
+                    self.run_hook(&mut state, step, HookEvent::StepStart)
+                )? {
+                    HookOutcome::Halt(reason) => {
+                        match race_cancel!(
+                            self,
+                            cancel,
+                            state,
+                            step_idx,
+                            step,
+                            self.enter_awaiting_operator(
+                                &mut state,
+                                &mut fresh,
+                                reason,
+                                AwaitingContext::HaltOrEscalation,
+                                opts.wait_for_operator,
+                            )
+                        )? {
+                            AwaitResolution::ContinueOrchestrator | AwaitResolution::PassStep => {}
+                            AwaitResolution::HaltRun(outcome) => return Ok(outcome),
+                        }
+                    }
+                    HookOutcome::Defer(reason) => {
+                        return race_cancel!(
+                            self,
+                            cancel,
+                            state,
+                            step_idx,
+                            step,
+                            self.defer_step(&mut state, &mut fresh, reason)
+                        );
+                    }
+                    HookOutcome::Skipped | HookOutcome::Completed => {}
+                }
+8. engine.rs:718-722 (retries exhausted) — directly after the statement `let reason = format!("max step retries ({}) exhausted", self.ctx.project.max_step_retries);` and before its `match race_cancel!(`, insert:
+                                if self.ctx.project.on_retries_exhausted == RetriesExhausted::Defer {
+                                    return race_cancel!(
+                                        self,
+                                        cancel,
+                                        state,
+                                        step_idx,
+                                        step,
+                                        self.defer_step(&mut state, &mut step_state, reason)
+                                    );
+                                }
+9. engine.rs:360-368 — replace the whole `pub async fn run(...)` (including the Step 134 `RunFinished` lines) with:
+    pub async fn run(&self, opts: RunOptions, cancel: CancellationToken) -> Result<RunOutcome> {
+        let result = self.run_with_deferrals(opts, cancel).await;
+        if let Ok(
+            outcome @ (RunOutcome::Deferred { .. } | RunOutcome::DeferLimitReached { .. }),
+        ) = &result
+        {
+            self.emit_event(EngineEvent::RunFinished(outcome.clone()));
+        }
+        if let Err(err) = self.ctx.resources.shutdown().await {
+            self.ctx.stream.emit(StreamEvent::notice(format!(
+                "inference shutdown failed: {err}"
+            )))?;
+        }
+        result
+    }
+
+    async fn run_with_deferrals(
+        &self,
+        opts: RunOptions,
+        cancel: CancellationToken,
+    ) -> Result<RunOutcome> {
+        let mode = opts.mode.unwrap_or(self.ctx.project.execution_mode);
+        let limit = self.ctx.project.limits.max_deferred_steps;
+        let mut opts = opts;
+        let mut first_pass = true;
+        loop {
+            let outcome = self
+                .run_steps(opts.clone(), cancel.clone(), first_pass)
+                .await?;
+            if !matches!(outcome, RunOutcome::Deferred { .. }) || mode != ExecutionMode::Loop {
+                return Ok(outcome);
+            }
+            let deferred = self
+                .ctx
+                .checkpoints
+                .load_state()?
+                .map_or(0, |s| s.steps_deferred_this_run);
+            if limit > 0 && deferred > limit {
+                return Ok(RunOutcome::DeferLimitReached { deferred, limit });
+            }
+            opts.start_step = None;
+            first_pass = false;
+        }
+    }
+10. engine.rs:370 — `    async fn run_steps(&self, opts: RunOptions, cancel: CancellationToken) -> Result<RunOutcome> {` becomes:
+    async fn run_steps(
+        &self,
+        opts: RunOptions,
+        cancel: CancellationToken,
+        first_pass: bool,
+    ) -> Result<RunOutcome> {
+11. engine.rs:405-411 — the block `if !state.step_statuses.iter().any(|s| matches!(s, StepStatus::InProgress | StepStatus::AwaitingOperator)) { state.steps_passed_this_run = 0; }` becomes:
+        if first_pass
+            && !state
+                .step_statuses
+                .iter()
+                .any(|s| matches!(s, StepStatus::InProgress | StepStatus::AwaitingOperator))
+        {
+            state.steps_passed_this_run = 0;
+            state.steps_deferred_this_run = 0;
+        }
+12. engine.rs:418 — `                let outcome = if state.steps_passed_this_run == 0 {` → `                let outcome = if state.steps_passed_this_run == 0 && state.steps_deferred_this_run == 0 {`
+13. Tests:
+   - args.rs: after `        assert_eq!(HookFailure::from(HookFailureArg::Warn), HookFailure::Warn);` insert `        assert_eq!(HookFailure::from(HookFailureArg::Defer), HookFailure::Defer);`
+   - config.rs `mod tests`, directly before the `#[test]` line above `fn role_skills_round_trip_and_validate()`:
+    #[test]
+    fn defer_on_failure_only_valid_for_step_start() {
+        let hook = |on_failure| HookConfig {
+            tool: "phased:step_start".to_string(),
+            on_failure,
+            args: Default::default(),
+        };
+        let mut hooks = HooksConfig::default();
+        hooks.set(HookEvent::StepStart, hook(HookFailure::Defer));
+        assert!(hooks.validate().is_ok());
+        hooks.set(HookEvent::StepPass, hook(HookFailure::Defer));
+        match hooks.validate() {
+            Err(Error::Validation { field, message }) => {
+                assert_eq!(field, "hooks.on_step_pass.on_failure");
+                assert_eq!(message, "Defer is only valid for on_step_start");
+            }
+            other => panic!("expected Validation error, got {other:?}"),
+        }
+    }
+   - engine.rs `mod tests`, directly before the `#[tokio::test]` line above `async fn retries_exhausted_awaits_operator()`:
+     a. `retries_exhausted_defer_policy_defers_step`: exactly `retries_exhausted_awaits_operator`'s setup and scripts, plus `ctx.project.on_retries_exhausted = RetriesExhausted::Defer;` after `ctx.project.max_step_retries = 1;`. Asserts:
+        assert_eq!(
+            outcome,
+            RunOutcome::Deferred {
+                step_number: 1,
+                reason: "max step retries (1) exhausted".to_string(),
+            }
+        );
+        let state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(state.step_statuses[0], StepStatus::Deferred);
+        assert_eq!(state.steps_deferred_this_run, 1);
+     b. `start_hook_defer_failure_defers_step`: `test_context` with the same three stages; `ctx.project.hooks.on_step_start = Some(HookConfig { tool: "git:check".to_string(), on_failure: HookFailure::Defer, args: Default::default() })`; a `McpGatekeeper` registering `MockMcpTransport::new("git").with_tool("check", serde_json::json!({ "isError": true, "content": [{ "type": "text", "text": "PRE_GATE failed" }] }))`; `attach_mock_driver` with no scripts; `run(RunOptions::default(), CancellationToken::new())`. Asserts:
+        assert_eq!(
+            outcome,
+            RunOutcome::Deferred {
+                step_number: 1,
+                reason: "hook step_start failed: PRE_GATE failed".to_string(),
+            }
+        );
+        assert!(mock.invocations().is_empty());
+        let state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(state.step_statuses[0], StepStatus::Deferred);
+     c. `loop_mode_defers_each_step_and_completes`: as (b), but `run(RunOptions { mode: Some(ExecutionMode::Loop), ..Default::default() }, CancellationToken::new())`. Asserts:
+        assert_eq!(outcome, RunOutcome::Completed { steps_passed: 0 });
+        let state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(
+            state.step_statuses,
+            vec![StepStatus::Deferred, StepStatus::Deferred, StepStatus::Deferred]
+        );
+        assert_eq!(state.steps_deferred_this_run, 3);
+     d. `loop_mode_stops_at_defer_limit`: as (c), plus `ctx.project.limits.max_deferred_steps = 1;`. Asserts:
+        assert_eq!(
+            outcome,
+            RunOutcome::DeferLimitReached {
+                deferred: 2,
+                limit: 1,
+            }
+        );
+        let state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(
+            state.step_statuses,
+            vec![StepStatus::Deferred, StepStatus::Deferred, StepStatus::Pending]
+        );
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'HookFailureArg::Defer => Self::Defer,' crates/orrery-cli/src/args.rs && grep -q 'Defer is only valid for on_step_start' crates/orrery-core/src/config.rs && grep -q 'HookOutcome::Defer(reason) => {' crates/orrery-core/src/engine.rs && grep -q 'on_retries_exhausted == RetriesExhausted::Defer' crates/orrery-core/src/engine.rs && grep -q 'async fn run_with_deferrals(' crates/orrery-core/src/engine.rs && grep -q 'state.steps_deferred_this_run = 0;' crates/orrery-core/src/engine.rs && grep -q 'return Ok(RunOutcome::DeferLimitReached { deferred, limit });' crates/orrery-core/src/engine.rs && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -cE '^(engine::tests::(retries_exhausted_defer_policy_defers_step|start_hook_defer_failure_defers_step|loop_mode_defers_each_step_and_completes|loop_mode_stops_at_defer_limit)|config::tests::defer_on_failure_only_valid_for_step_start): test$')" -eq 5
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 136: orrery defer --reason
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 136: orrery defer --reason <TEXT> records OperatorDecision::Defer for the step awaiting the operator (empty reason rejected), and orrery resume then defers it with exit code 4
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-cli/src/args.rs
+  - crates/orrery-cli/src/commands.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1751-1752 (§9.23.7; binding)
+  - crates/orrery-cli/src/args.rs:101-107 (`Command::Approve`, `Reject`, `Resume`)
+  - crates/orrery-cli/src/commands.rs:158-170 (dispatch), 1003-1009 (awaiting hint), 1015-1042 (`dispatch_operator_decision`), 3475-3530 (`reject_records_feedback`), 4170-4182 (hint assertion)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. `dispatch_operator_decision` is unchanged and reused as is.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.23.7 ' $S && grep -q 'assert_eq!(plan.steps.len(), 138);' crates/orrery-core/src/plan.rs && grep -q 'Defer { reason: String },' crates/orrery-core/src/checkpoint.rs && grep -q 'Ok(4)' crates/orrery-cli/src/commands.rs && ! grep -q 'Command::Defer' crates/orrery-cli/src/commands.rs && cargo test --workspace --locked >/dev/null 2>&1
+
+[MUTATION_SPEC]
+1. args.rs:106 `Command` — directly after the `Reject { #[arg(long)] feedback: String, },` variant insert:
+    Defer {
+        #[arg(long)]
+        reason: String,
+    },
+2. commands.rs:162-164 — directly after the `Command::Reject { feedback } => { ... }` arm insert:
+        Command::Defer { reason } => {
+            if reason.trim().is_empty() {
+                return Err(Error::Validation {
+                    field: "reason".into(),
+                    message: "--reason must not be empty".into(),
+                });
+            }
+            dispatch_operator_decision(OperatorDecision::Defer { reason }, project, ctx)
+        }
+3. commands.rs:1007 and the assertion at commands.rs:4178 — the string `Run 'orrery approve' or 'orrery reject --feedback <TEXT>', then 'orrery resume'.` becomes `Run 'orrery approve', 'orrery reject --feedback <TEXT>' or 'orrery defer --reason <TEXT>', then 'orrery resume'.` in both places.
+4. Test in commands.rs `mod tests`, inserted directly before the `#[tokio::test]` line above `async fn reject_records_feedback()`:
+    #[tokio::test]
+    async fn defer_records_reason_and_resume_defers_step() {
+        let dir = TempDir::new().expect("tempdir");
+        let driver = Arc::new(MockAgentDriver::new());
+        driver.push("orch-1", Ok(escalate_report("need guidance")));
+        let secrets = Arc::new(InMemorySecretStore::new());
+        let (mut ctx, out, _err) = setup_runnable_project(
+            dir.path(),
+            "## Step 1: First\nb1\n",
+            driver.clone(),
+            secrets,
+        )
+        .await;
+
+        let code_esc = dispatch(
+            Command::Run {
+                r#loop: false,
+                cycles: None,
+                step: None,
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("run escalates");
+        assert_eq!(code_esc, 3);
+
+        let err_empty = dispatch(
+            Command::Defer {
+                reason: "  ".to_string(),
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect_err("empty reason must fail");
+        assert_eq!(exit_code_for(&err_empty), 1);
+
+        let defer_code = dispatch(
+            Command::Defer {
+                reason: "re-plan at phase review".to_string(),
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("defer");
+        assert_eq!(defer_code, 0);
+
+        let resume_code = dispatch(Command::Resume, dir.path(), &mut ctx)
+            .await
+            .expect("resume");
+        assert_eq!(resume_code, 4);
+        let printed = out.as_string();
+        assert!(
+            printed.contains("Step 1 deferred: re-plan at phase review"),
+            "got: {printed}"
+        );
+        let state = CheckpointManager::new(dir.path().join(".orrery").join("checkpoints"))
+            .load_state()
+            .unwrap()
+            .unwrap();
+        assert_eq!(state.step_statuses[0], StepStatus::Deferred);
+    }
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'Command::Defer { reason } => {' crates/orrery-cli/src/commands.rs && grep -q '"--reason must not be empty"' crates/orrery-cli/src/commands.rs && test "$(grep -c "or 'orrery defer --reason <TEXT>', then 'orrery resume'." crates/orrery-cli/src/commands.rs)" -eq 2 && test "$(cargo test -p orrery-cli --bin orrery --locked -- --list 2>/dev/null | grep -cE '^commands::tests::defer_records_reason_and_resume_defers_step: test$')" -eq 1
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 137: TUI Defer Action
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 137: in the TUI, d while a step awaits the operator opens a Defer Step modal; Enter with a reason sends AppAction::Defer, which the bridge forwards as OperatorDecision::Defer
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/app.rs
+  - crates/orrery-tui/src/widgets.rs
+  - crates/orrery-tui/src/bridge.rs
+  - crates/orrery-cli/src/commands.rs (test helper `cli_equivalent` and `tui_action_parity` only)
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1754-1757 (§9.23.8; binding)
+  - crates/orrery-tui/src/app.rs:80-99 (`Modal`), 101-116 (`AppAction`), 224-226 (`approve_visible`), 437-458 (`Modal::RejectFeedback` key arm), 547-557 (global keys), 1687 (`approve_visible_whenever_awaiting`)
+  - crates/orrery-tui/src/widgets.rs:644-663 (`Modal::RejectFeedback` render arm)
+  - crates/orrery-tui/src/bridge.rs:461-475 (`Approve` / `Reject` arms), 1255-1282 (`reject_reaches_operator_channel_with_feedback`)
+  - crates/orrery-cli/src/commands.rs:3771-3888 (`cli_equivalent`, `tui_action_parity`: every TUI action needs a CLI equivalent that parses)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. The footer buttons and their indexes are unchanged. Reject, Approve and every other modal behave as before. In commands.rs only the two test items below change.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.23.8 ' $S && grep -q 'assert_eq!(plan.steps.len(), 138);' crates/orrery-core/src/plan.rs && grep -q 'Defer { reason: String },' crates/orrery-core/src/checkpoint.rs && grep -q 'StepStatus::Deferred => "\[»\]",' crates/orrery-tui/src/widgets.rs && grep -q 'Command::Defer { reason } => {' crates/orrery-cli/src/commands.rs && ! grep -q 'DeferReason' crates/orrery-tui/src/app.rs && cargo test --workspace --locked >/dev/null 2>&1
+
+[MUTATION_SPEC]
+1. app.rs:96 `pub enum Modal` — after the `RejectFeedback { input: String, },` variant insert:
+    DeferReason {
+        input: String,
+    },
+2. app.rs:105 `pub enum AppAction` — after `    Reject(String),` insert `    Defer(String),`
+3. app.rs:458 — directly after the whole `Modal::RejectFeedback { input } => { return match key.code { ... }; }` arm (before the `// Row 3: Selector` comment) insert:
+            Modal::DeferReason { input } => {
+                return match key.code {
+                    KeyCode::Char(c) if !c.is_control() => {
+                        input.push(c);
+                        Vec::new()
+                    }
+                    KeyCode::Backspace => {
+                        input.pop();
+                        Vec::new()
+                    }
+                    KeyCode::Enter => {
+                        if input.trim().is_empty() {
+                            Vec::new()
+                        } else {
+                            let text = std::mem::take(input);
+                            self.modal = Modal::None;
+                            vec![AppAction::Defer(text)]
+                        }
+                    }
+                    KeyCode::Esc => {
+                        self.modal = Modal::None;
+                        Vec::new()
+                    }
+                    _ => Vec::new(),
+                };
+            }
+4. app.rs:554-556 global keys — directly after the `KeyCode::Char('m') => { return self.toggle_mouse_capture(); }` arm insert:
+            KeyCode::Char('d') if self.approve_visible() => {
+                self.modal = Modal::DeferReason {
+                    input: String::new(),
+                };
+                return Vec::new();
+            }
+5. widgets.rs:663 `render_modal` — directly after the whole `Modal::RejectFeedback { input } => { ... }` arm insert the same arm for `Modal::DeferReason { input }`, with `.title(" Defer Step ")` in place of `.title(" Reject Step ")` and the prompt `"Enter the reason to defer (Enter to submit, Esc to cancel):"` in place of `"Enter rejection feedback (Enter to submit, Esc to cancel):"`. Every other line is identical.
+6. bridge.rs:475 `handle` — directly after the `AppAction::Reject(feedback) => { ... }` arm insert:
+            AppAction::Defer(reason) => {
+                self.apply_operator_decision(
+                    OperatorDecision::Defer {
+                        reason: reason.clone(),
+                    },
+                    app,
+                )?;
+            }
+7. commands.rs test helper `cli_equivalent` — directly after its `AppAction::Reject(f) => Some(vec![ ... ]),` arm insert:
+            AppAction::Defer(r) => Some(vec![
+                "orrery".into(),
+                "defer".into(),
+                "--reason".into(),
+                r.clone(),
+            ]),
+   and in `tui_action_parity`'s `actions` array, after `            AppAction::Reject("needs tests".to_string()),` insert `            AppAction::Defer("re-plan".to_string()),`
+8. Tests:
+   - app.rs `mod tests`, directly before the `#[test]` line above `fn approve_visible_whenever_awaiting()`:
+    #[test]
+    fn d_key_opens_defer_modal_and_enter_defers() {
+        let mut app = make_app();
+        app.handle_key_event(key(KeyCode::Char('d')));
+        assert_eq!(app.modal, Modal::None);
+
+        app.awaiting_operator = true;
+        assert!(app.handle_key_event(key(KeyCode::Char('d'))).is_empty());
+        assert!(matches!(app.modal, Modal::DeferReason { .. }));
+        assert!(app.handle_key_event(key(KeyCode::Enter)).is_empty());
+        assert!(matches!(app.modal, Modal::DeferReason { .. }));
+        for c in "park".chars() {
+            app.handle_key_event(key(KeyCode::Char(c)));
+        }
+        assert_eq!(
+            app.handle_key_event(key(KeyCode::Enter)),
+            vec![AppAction::Defer("park".to_string())]
+        );
+        assert_eq!(app.modal, Modal::None);
+    }
+   - bridge.rs `mod tests`, directly before the `#[tokio::test]` line above `async fn reject_reaches_operator_channel_with_feedback()`: `defer_reaches_operator_channel_with_reason`, identical to that test except it sends `AppAction::Defer("re-plan".into())` and asserts
+        assert_eq!(
+            op_rx.try_recv().expect("decision sent"),
+            OperatorDecision::Defer {
+                reason: "re-plan".into()
+            }
+        );
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'Modal::DeferReason { input } =>' crates/orrery-tui/src/app.rs && grep -q 'Modal::DeferReason { input } =>' crates/orrery-tui/src/widgets.rs && grep -q '" Defer Step "' crates/orrery-tui/src/widgets.rs && grep -q "KeyCode::Char('d') if self.approve_visible() =>" crates/orrery-tui/src/app.rs && grep -q 'AppAction::Defer(reason) => {' crates/orrery-tui/src/bridge.rs && grep -q 'AppAction::Defer(r) => Some(vec![' crates/orrery-cli/src/commands.rs && grep -q 'AppAction::Defer("re-plan".to_string()),' crates/orrery-cli/src/commands.rs && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^(app::tests::d_key_opens_defer_modal_and_enter_defers|bridge::tests::defer_reaches_operator_channel_with_reason): test$')" -eq 2
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 138: README Documents Defer
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 138: the README documents orrery defer, the d key, on_step_defer, on_failure = "Defer", on_retries_exhausted, limits.max_deferred_steps, exit code 4, and the commit-hook rule from BUG-0021
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - README.md
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1759-1761 (§9.23.9; binding)
+  - README.md:62-68 (quickstart step 8), 76-97 (TUI keys), 136-156 (Hook and gate arguments), 177-184 (Project settings)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. No other README line changes.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.23.9 ' $S && grep -q 'assert_eq!(plan.steps.len(), 138);' crates/orrery-core/src/plan.rs && grep -q 'Command::Defer { reason } => {' crates/orrery-cli/src/commands.rs && grep -q 'Modal::DeferReason' crates/orrery-tui/src/app.rs && grep -q 'async fn run_with_deferrals(' crates/orrery-core/src/engine.rs && ! grep -q 'orrery defer --reason' README.md && cargo test --workspace --locked >/dev/null 2>&1
+
+[MUTATION_SPEC]
+1. README.md:64 — `# 8. When a step is awaiting an operator decision, approve or reject and resume` → `# 8. When a step is awaiting an operator decision, approve, reject or defer it, then resume`
+2. README.md:66 — after `orrery reject --feedback "needs test coverage"` insert `orrery defer --reason "re-plan at phase review"`
+3. README.md:94 TUI keys table — after the row that starts ``| `m` |`` insert:
+| `d` | While a step awaits the operator: open the `Defer Step` modal; type a reason and press `Enter` to defer the step (an empty reason is ignored), or `Esc` to cancel |
+4. README.md:155 "Hook and gate arguments" — after the paragraph that starts ``` `orrery gate args <tool> '{}'` removes a gate's args``` insert these two paragraphs (a blank line before each):
+Defer sets a step aside and moves on. The operator decides it (`orrery defer --reason <TEXT>`, or `d` in the TUI); `on_retries_exhausted = "Defer"` decides it when retries run out; a start hook with `on_failure = "Defer"` decides it when the hook fails. Before the step becomes `Deferred` (`[»]` in the TUI), the `on_step_defer` hook runs with the reason in `orrery.defer_reason`; if that hook fails with `on_failure = "Halt"`, the step awaits the operator instead. `on_failure = "Defer"` is valid only on `on_step_start`. In `Run` mode a deferred step ends the run with exit code 4. In `Loop` mode the run moves on to the next pending step, and stops with exit code 3 once more than `limits.max_deferred_steps` steps were deferred in the run (`0`, the default, means no limit). `orrery reset --step <ID>` makes a deferred step pending again, and so does editing its block.
+
+A commit hook on `on_step_pass` must treat "nothing new to commit" as success: a rerun after `orrery reset` can pass a step without new changes, and Orrery does not special-case it (BUG-0021).
+5. README.md:179 "Project settings", first paragraph — three edits in that one paragraph:
+   a. `one of the nine settable project fields` → `one of the eleven settable project fields`
+   b. after `` `max_concurrent_agents`, `` (inside the parenthesised list) insert `` `on_retries_exhausted` (`await-operator` or `defer`), ``
+   c. `` `limits.live_stream_max_files`) `` → `` `limits.live_stream_max_files`, `limits.max_deferred_steps`) ``
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q '^orrery defer --reason "re-plan at phase review"$' README.md && grep -q '^| `d` | While a step awaits the operator' README.md && grep -q 'the `on_step_defer` hook runs with the reason in `orrery.defer_reason`' README.md && grep -q 'must treat "nothing new to commit" as success' README.md && grep -q 'one of the eleven settable project fields' README.md && grep -q '`limits.live_stream_max_files`, `limits.max_deferred_steps`)' README.md && ! grep -q 'one of the nine settable' README.md
 
 [HALT_INVARIANT]
 Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
