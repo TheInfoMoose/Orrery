@@ -366,6 +366,39 @@ impl EngineController {
         Ok(())
     }
 
+    fn apply_operator_decision(&mut self, decision: OperatorDecision, app: &mut App) -> Result<()> {
+        if self.has_running_task() {
+            if let Some(tx) = &self.operator_tx {
+                match tx.try_send(decision) {
+                    Ok(()) => {
+                        app.awaiting_operator = false;
+                        app.status = RunStatus::Running;
+                    }
+                    Err(mpsc::error::TrySendError::Full(_)) => {
+                        app.status_message = Some("operator decision dropped: channel full".into());
+                    }
+                    Err(mpsc::error::TrySendError::Closed(_)) => {
+                        app.status_message = Some("engine stopped; decision not sent".into());
+                    }
+                }
+            }
+        } else {
+            let checkpoints = CheckpointManager::new(self.store.orrery_dir().join("checkpoints"));
+            let Some(mut cp) = checkpoints.load_state()? else {
+                app.status_message = Some("no step awaiting operator".into());
+                return Ok(());
+            };
+            if cp.step_statuses.get(cp.current_step_index) != Some(&StepStatus::AwaitingOperator) {
+                app.status_message = Some("no step awaiting operator".into());
+                return Ok(());
+            }
+            cp.operator_decision = Some(decision);
+            checkpoints.save_state(&cp)?;
+            self.start_run(app);
+        }
+        Ok(())
+    }
+
     pub async fn handle(&mut self, action: &AppAction, app: &mut App) -> Result<()> {
         match action {
             AppAction::SetMode(_)
@@ -428,48 +461,16 @@ impl EngineController {
                 self.cancel.cancel();
                 app.status_message = Some("Stopping…".into());
             }
-            AppAction::Approve | AppAction::Reject(_) => {
-                let decision = match action {
-                    AppAction::Approve => OperatorDecision::Approve,
-                    AppAction::Reject(feedback) => OperatorDecision::Reject {
+            AppAction::Approve => {
+                self.apply_operator_decision(OperatorDecision::Approve, app)?;
+            }
+            AppAction::Reject(feedback) => {
+                self.apply_operator_decision(
+                    OperatorDecision::Reject {
                         feedback: feedback.clone(),
                     },
-                    _ => unreachable!(),
-                };
-                if self.has_running_task() {
-                    if let Some(tx) = &self.operator_tx {
-                        match tx.try_send(decision) {
-                            Ok(()) => {
-                                app.awaiting_operator = false;
-                                app.status = RunStatus::Running;
-                            }
-                            Err(mpsc::error::TrySendError::Full(_)) => {
-                                app.status_message =
-                                    Some("operator decision dropped: channel full".into());
-                            }
-                            Err(mpsc::error::TrySendError::Closed(_)) => {
-                                app.status_message =
-                                    Some("engine stopped; decision not sent".into());
-                            }
-                        }
-                    }
-                } else {
-                    let checkpoints =
-                        CheckpointManager::new(self.store.orrery_dir().join("checkpoints"));
-                    let Some(mut cp) = checkpoints.load_state()? else {
-                        app.status_message = Some("no step awaiting operator".into());
-                        return Ok(());
-                    };
-                    if cp.step_statuses.get(cp.current_step_index)
-                        != Some(&StepStatus::AwaitingOperator)
-                    {
-                        app.status_message = Some("no step awaiting operator".into());
-                        return Ok(());
-                    }
-                    cp.operator_decision = Some(decision);
-                    checkpoints.save_state(&cp)?;
-                    self.start_run(app);
-                }
+                    app,
+                )?;
             }
             AppAction::SetMouseCapture(_) | AppAction::Quit => {}
         }
@@ -1248,6 +1249,36 @@ mod tests {
             .expect("load checkpoint")
             .expect("checkpoint exists");
         assert_eq!(cp.step_statuses[0], StepStatus::InProgress);
+    }
+
+    #[tokio::test]
+    async fn reject_reaches_operator_channel_with_feedback() {
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        let driver = Arc::new(MockAgentDriver::new());
+        let mut controller = EngineController::new(
+            store,
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver) as _))),
+        );
+        let (op_tx, mut op_rx) = mpsc::channel(1);
+        controller.operator_tx = Some(op_tx);
+        controller.task = Some(tokio::spawn(std::future::pending::<
+            std::result::Result<RunOutcome, String>,
+        >()));
+        app.awaiting_operator = true;
+        controller
+            .handle(&AppAction::Reject("needs work".into()), &mut app)
+            .await
+            .expect("reject while running");
+        assert_eq!(
+            op_rx.try_recv().expect("decision sent"),
+            OperatorDecision::Reject {
+                feedback: "needs work".into()
+            }
+        );
+        assert!(!app.awaiting_operator);
+        if let Some(t) = controller.task.take() {
+            t.abort();
+        }
     }
 
     #[tokio::test]
