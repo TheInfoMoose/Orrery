@@ -801,7 +801,9 @@ impl App {
             }
             KeyCode::Up => {
                 self.slot_selected = self.slot_selected.saturating_sub(1);
-                if self.slot_selected > 0 && self.slot_selected - 1 < self.slot_scroll {
+                if self.slot_selected == 0 {
+                    self.slot_scroll = 0;
+                } else if self.slot_selected - 1 < self.slot_scroll {
                     self.slot_scroll = self.slot_selected - 1;
                 }
                 Vec::new()
@@ -1009,6 +1011,8 @@ impl App {
                     self.slot_scroll = slot_idx + 1 - visible_slots;
                 }
             }
+        } else {
+            self.slot_scroll = 0;
         }
     }
 
@@ -2138,6 +2142,40 @@ mod tests {
         );
         app.keep_selection_visible(&r_wide);
         assert_eq!(app.stage_scroll, 0);
+    }
+
+    #[test]
+    fn keep_selection_visible_resets_slot_scroll_on_header() {
+        let mut app = make_app();
+        for i in 0..8 {
+            app.config.assign_agent(1, format!("coder_{i}")).unwrap();
+        }
+        app.stage_selected = 1;
+        app.slot_scroll = 5;
+        app.slot_selected = 0;
+        let regions = UiLayoutRegions::compute(
+            ratatui::layout::Rect::new(0, 0, 80, 24),
+            app.config.stages.len(),
+            app.stage_scroll,
+            app.slot_scroll,
+        );
+        app.keep_selection_visible(&regions);
+        assert_eq!(app.slot_scroll, 0);
+    }
+
+    #[test]
+    fn stage_canvas_up_to_header_resets_slot_scroll() {
+        let mut app = make_app();
+        for i in 0..4 {
+            app.config.assign_agent(1, format!("coder_{i}")).unwrap();
+        }
+        app.stage_selected = 1;
+        app.slot_selected = 1;
+        app.slot_scroll = 3;
+        let actions = app.handle_stage_canvas_key(KeyCode::Up);
+        assert!(actions.is_empty());
+        assert_eq!(app.slot_selected, 0);
+        assert_eq!(app.slot_scroll, 0);
     }
 
     #[test]
