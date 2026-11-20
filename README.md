@@ -108,6 +108,7 @@ TUI config changes reload `project.toml` from disk and write back only the chang
 ├── skills/<name>.md
 ├── profiles/<name>.toml
 ├── agents/<agent_id>.toml
+├── inference.toml                # [[inference]] servers shared by every project
 └── mcp/servers.toml
 
 <project_root>/.orrery/
@@ -125,6 +126,7 @@ TUI config changes reload `project.toml` from disk and write back only the chang
 ```
 
 - `project.toml`: Workflow stages, `plan_path`, `step_marker`, `execution_mode` (`Run` or `Loop`), `validation_mode` (`Auto`, `Agents`, or `GateAndOperator`), `gate_tools` (with optional `[gate_args]`), `[hooks]` (each with optional `args`), `[[inference]]`, and optional `[limits]`.
+- `~/.config/orrery/inference.toml`: `[[inference]]` server entries shared by every project. A project's `[[inference]]` entry with the same `inference_id` overrides the global one.
 - `roles/<role_id>.toml` + `.md`: Role kind (`Orchestrator`, `Implementer`, or `Validator`), allowed MCP tools (`<server>:<tool>` or `<server>:*`), Markdown system-prompt rules, and optional `skills` (skill names).
 - `agents/<agent_id>.toml`: Agent backend definition (`LocalModel`, `AgentCli`, or `CloudApi`).
 - `mcp/servers.toml`: Configured `Stdio` and `StreamableHttp` MCP servers and their `write_tools` path-argument definitions.
