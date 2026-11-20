@@ -257,6 +257,6 @@ created_at = "2026-11-20T18:52:32Z"
 [[items.tasks]]
 id = "TASK-0035"
 title = "Reject reserved role ids (BUG-0005)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-20T18:52:32Z"
