@@ -35,11 +35,8 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 159** | `/goal` | Hard refresh on `F5` | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs`, `crates/orrery-cli/src/commands.rs` | STEP 158 |
-| 2 | **STEP 160** | `/goal` | Reload before Run and while idle | `crates/orrery-tui/src/bridge.rs` | STEP 159 |
-| 3 | **STEP 161** | `/goal` | Direct keys for every control | `crates/orrery-tui/src/app.rs` | STEP 159 |
-| 4 | **STEP 162** | `/goal` | Help lists every key and scrolls | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` | STEP 161 |
-| 5 | **STEP 163** | `/goal` | README: refresh and direct keys | `README.md` | STEP 160, STEP 162 |
+
+_Empty: Phase X is done. The next phase is written at its planning pass._
 
 ### Completed
 
@@ -209,6 +206,11 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 156** | **COMPLETED** (2026-11-21, phased via Orrery, rerun: host `check` PASS, commit `b50c966` (POST_GATE grep fixed at the first review); Claude phase review PASS) | `/goal` | CLI test: reset without a checkpoint | `crates/orrery-cli/src/commands.rs` |
 | **STEP 157** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `df6a8c0`; Claude phase review PASS) | `/goal` | README: Defer button, escalation reason | `README.md` |
 | **STEP 158** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `509fac5`; Claude phase review PASS) | `/goal` | Step-heading count for Phase X | `crates/orrery-core/src/plan.rs` |
+| **STEP 159** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `a355b73`; Claude phase review PASS) | `/goal` | Hard refresh on `F5`; `cli_equivalent` lists `Refresh` as TUI-only | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs`, `crates/orrery-cli/src/commands.rs` |
+| **STEP 160** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `78a982c`; Claude phase review PASS) | `/goal` | Reload before Run and while idle | `crates/orrery-tui/src/bridge.rs` |
+| **STEP 161** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `7e39264`; Claude phase review PASS) | `/goal` | Direct keys for every control | `crates/orrery-tui/src/app.rs` |
+| **STEP 162** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `e4b99b4`; Claude phase review PASS) | `/goal` | Help lists every key and scrolls | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` |
+| **STEP 163** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `d3a04d0`; Claude phase review PASS) | `/goal` | README: refresh and direct keys | `README.md` |
 
 ### Future phases
 

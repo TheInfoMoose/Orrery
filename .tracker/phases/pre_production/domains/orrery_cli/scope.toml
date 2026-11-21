@@ -148,6 +148,6 @@ created_at = "2026-11-21T15:18:25Z"
 [[items.tasks]]
 id = "TASK-0078"
 title = "Update cli_equivalent match for AppAction::Refresh in orrery-cli"
-status = "pending"
+status = "closed"
 severity = "high"
 created_at = "2026-11-21T20:27:05Z"

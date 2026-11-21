@@ -1,0 +1,17 @@
+[item]
+id = "BUG-0026"
+type = "bug"
+title = "README F5 row says the repaint is skipped mid-run"
+status = "pending"
+severity = "low"
+scope_ref = "inbox"
+created_at = "2026-11-21T21:33:47Z"
+updated_at = "2026-11-21T21:33:51Z"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []
