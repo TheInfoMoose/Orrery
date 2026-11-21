@@ -16,7 +16,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (157). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (163). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Claude** writes each phase: full step blocks to the zero-judgment bar, with PRE_GATEs that carry each step's dependency. It reviews the phase once at the end. It never builds or tests code in this repo.
@@ -25,7 +25,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase W — done 2026-11-21, reviewed; no next phase planned yet):** an operator can get out of a gate that never passes: the TUI footer shows `[Defer]` beside `[Approve]` / `[Reject]`, and a retries-exhausted escalation says what failed (BUG-0004's reset rules are recorded as intended). Tool calls skipped after `submit_report` are reported (BUG-0008), TUI errors keep their cause (BUG-0003), `secret set` asks the store in use (BUG-0012), Compose paths resolve after layering (BUG-0006), and reset without a checkpoint is tested (part of TASK-0006). Done when Steps 148–157 are committed and the Phase W review passes. Design: spec §9.28 (`ORRERY_TECHNICAL_SPECIFICATION.md:1917-1965`).
+**Phase goal (Phase X, frozen until the phase review):** the TUI shows what's on disk, and every control has a direct key. `F5` reloads config, plan, phase queue and checkpoint and repaints the whole screen; the TUI also reloads before each Run and every 2 s while idle when those files change. `r a x s i l c [ ] 1-5` reach every control without Tab, Help lists and scrolls them, and clicking keeps working. Done when Steps 158–163 are committed and the Phase X review passes. Design: spec §9.29 (`ORRERY_TECHNICAL_SPECIFICATION.md:1967-2005`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -35,6 +35,12 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
+| 1 | **STEP 158** | `/goal` | Step-heading count for Phase X | `crates/orrery-core/src/plan.rs` | — |
+| 2 | **STEP 159** | `/goal` | Hard refresh on `F5` | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` | STEP 158 |
+| 3 | **STEP 160** | `/goal` | Reload before Run and while idle | `crates/orrery-tui/src/bridge.rs` | STEP 159 |
+| 4 | **STEP 161** | `/goal` | Direct keys for every control | `crates/orrery-tui/src/app.rs` | STEP 159 |
+| 5 | **STEP 162** | `/goal` | Help lists every key and scrolls | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` | STEP 161 |
+| 6 | **STEP 163** | `/goal` | README: refresh and direct keys | `README.md` | STEP 160, STEP 162 |
 
 ### Completed
 
@@ -9009,6 +9015,426 @@ S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.28.9 ' $S && grep -q 'as
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'While a step awaits the operator (or the `[Defer]` footer button, shown next to `[Approve]` / `[Reject]`): open the `Defer Step` modal;' README.md && grep -Fq 'the reason ends with `; last failure: <note>`' README.md && grep -Fq 'so a step whose gate can never pass needs `Defer`.' README.md
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+## Phase X — TUI refresh and keyboard-first controls (Steps 158–163)
+
+**Phase goal (frozen until the phase review):** see the roadmap header. Design: spec §9.29 (`ORRERY_TECHNICAL_SPECIFICATION.md:1967-2005`).
+
+- Runs **through Orrery** (`gemini-phased`, Loop mode), with `.orrery/phase.toml` listing Steps 158–163. Deferral limit `max(2, ⌈6/3⌉) = 2`.
+- Step 158 must land first (six new headings break `acceptance_fixture_counts_plan_steps` until it does). 160 needs 159; 162 needs 161; 163 needs 160 and 162. Each PRE_GATE checks exactly that.
+- Line numbers are as of this plan's commit. Earlier steps shift them, so every item also names a unique anchor: when the lines have moved, find the anchor.
+- Code steps' POST_GATE is the Base gate plus `cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80`. Marker greps avoid lines rustfmt may wrap.
+
+### STEP 158: Step-Heading Count for Phase X
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 158: acceptance_fixture_counts_plan_steps expects the 163 step headings this plan now has
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1970-1971 (§9.29.1; binding)
+  - crates/orrery-core/src/plan.rs:525-536 (`acceptance_fixture_counts_plan_steps`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Only the two lines below change.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.29.1 ' $S && test "$(grep -c '^### STEP ' STEPPED_IMPLEMENTATION_PLAN.md)" -eq 163 && grep -q 'assert_eq!(plan.steps.len(), 157);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+1. plan.rs:532 — `        assert_eq!(plan.steps.len(), 157);` → `        assert_eq!(plan.steps.len(), 163);`
+2. plan.rs:534 — `        assert_eq!(numbers, (1..=157).collect::<Vec<_>>());` → `        assert_eq!(numbers, (1..=163).collect::<Vec<_>>());`
+3. No new tests. The existing test is the check.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'assert_eq!(plan.steps.len(), 163);' crates/orrery-core/src/plan.rs && grep -q 'assert_eq!(numbers, (1..=163).collect::<Vec<_>>());' crates/orrery-core/src/plan.rs && ! grep -qE '\b157\)' crates/orrery-core/src/plan.rs
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 159: Hard Refresh on F5
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 159: F5 sends AppAction::Refresh; the controller reloads config, plan, phase queue and checkpoint from disk (reload_app_from_disk); run_tui clears the terminal at startup and on each Refresh so every cell is repainted
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/app.rs
+  - crates/orrery-tui/src/bridge.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1973-1977 (§9.29.2; binding)
+  - crates/orrery-tui/src/app.rs:104-119 (`enum AppAction`), 123-150 (`App` fields), 192 (`refresh_warnings`), 584-611 (no-modal global keys: `Tab`, `q`, `?`, `m`, `d`)
+  - crates/orrery-tui/src/bridge.rs:110-130 (`merge_action_into`: `_ => {}`), 244 (`has_running_task`), 400-485 (`EngineController::handle`), 646-706 (`load_step_statuses`, `load_initial_app`), 720-810 (`run_tui`: `Terminal::new`, the action loop with `if let AppAction::SetMouseCapture(enable) = action {`), 2316-2380 (`tui_plan_follows_phase_queue`: project setup), 1063-1086 (controller test setup with `make_mock_backends`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. `load_initial_app` and `load_step_statuses` are unchanged. No new dependency.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.29.2 ' $S && grep -q 'assert_eq!(plan.steps.len(), 163);' crates/orrery-core/src/plan.rs && ! grep -q 'fn reload_app_from_disk' crates/orrery-tui/src/bridge.rs && ! grep -q 'Refresh' crates/orrery-tui/src/app.rs
+
+[MUTATION_SPEC]
+1. app.rs `enum AppAction` — directly after `    Quit,` insert `    Refresh,`.
+2. app.rs no-modal global keys (the `match key.code {` after `// Row 6: No modal global keys.`) — directly after the `KeyCode::Char('d') if self.approve_visible() => { .. }` arm insert:
+            KeyCode::F(5) => {
+                return vec![AppAction::Refresh];
+            }
+3. app.rs `app::tests` — add `f5_sends_refresh`: `let mut app = make_app();` `app.handle_key_event(key(KeyCode::F(5)))` == `vec![AppAction::Refresh]`; then `app.modal = Modal::Help;` and `app.handle_key_event(key(KeyCode::F(5)))` is empty (modals keep their keys).
+4. bridge.rs — directly before `fn load_initial_app(` insert:
+/// Re-reads what `load_initial_app` reads and copies it into `app`, keeping
+/// focus, modal, the Live Stream and mouse capture. Returns the message to
+/// show (a load note, the awaiting reason, or the load error), if any.
+fn reload_app_from_disk(store: &ConfigStore, app: &mut App) -> Option<String> {
+    let fresh = match load_initial_app(store, store.project_root()) {
+        Ok(fresh) => fresh,
+        Err(err) => return Some(orrery_core::render_error(&err)),
+    };
+    app.config = fresh.config;
+    app.roles = fresh.roles;
+    app.agents = fresh.agents;
+    app.mcp_servers = fresh.mcp_servers;
+    app.plan = fresh.plan;
+    app.step_statuses = fresh.step_statuses;
+    if fresh.awaiting_operator {
+        app.status = RunStatus::AwaitingOperator;
+        app.awaiting_operator = true;
+    } else if app.awaiting_operator {
+        app.status = RunStatus::Idle;
+        app.awaiting_operator = false;
+    }
+    let last = app.step_statuses.len().saturating_sub(1);
+    app.step_selected = app.step_selected.min(last);
+    app.step_scroll = app.step_scroll.min(last);
+    app.refresh_warnings();
+    fresh.status_message
+}
+
+   (If `RunStatus` isn't imported in bridge.rs yet, add it to the existing `use crate::app::{..}` line.)
+5. bridge.rs `EngineController::handle` — directly before the `AppAction::SetMouseCapture(_) | AppAction::Quit => {}` arm insert:
+            AppAction::Refresh => {
+                if self.has_running_task() {
+                    app.status_message = Some("refresh skipped: a run is in progress".into());
+                    return Ok(());
+                }
+                app.status_message = Some(
+                    reload_app_from_disk(&self.store, app)
+                        .unwrap_or_else(|| "Reloaded from disk".to_string()),
+                );
+            }
+6. bridge.rs `run_tui`:
+   - directly after the `let mut terminal = Terminal::new(backend).map_err(..)?;` statement insert:
+    terminal.clear().map_err(|source| Error::Io {
+        path: PathBuf::from("<terminal>"),
+        source,
+    })?;
+   - in the action loop, directly after the `if let AppAction::SetMouseCapture(enable) = action { .. }` block insert:
+                if *action == AppAction::Refresh {
+                    terminal.clear().map_err(|source| Error::Io {
+                        path: PathBuf::from("<terminal>"),
+                        source,
+                    })?;
+                }
+7. bridge.rs `tests` — add `#[tokio::test] async fn refresh_reloads_phase_queue_from_disk()`:
+   - Project setup exactly as `tui_plan_follows_phase_queue` (TempDir with `global` and `project`, `init_project("demo")`, `PLAN.md` = `"### Completed\n| STEP 1 | done |\n### STEP 1: a\nA\n### STEP 2: b\nB\n"`, `plan_path = "PLAN.md"`, `step_marker = "### STEP "`), but with **no** `phase.toml` yet.
+   - `let mut app = load_initial_app(&store, &project_dir).expect("load initial app");` → step IDs `["1", "2"]`.
+   - Write `store.orrery_dir().join("phase.toml")` = `"[[queue]]\nstep = \"2\"\n"`.
+   - `let mut controller = EngineController::new(ConfigStore::new(&project_dir, Some(global_dir.clone())).expect("store"), Box::new(move || Ok(make_mock_backends(Arc::new(MockAgentDriver::new()) as _))));` (clone `global_dir` before the first `ConfigStore::new` uses it).
+   - `controller.handle(&AppAction::Refresh, &mut app).await.expect("refresh")`: step IDs are `["2"]`, `app.step_statuses == vec![StepStatus::Pending]`, `app.status_message == Some("Reloaded from disk".to_string())`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -qx '    Refresh,' crates/orrery-tui/src/app.rs && grep -q 'KeyCode::F(5) => {' crates/orrery-tui/src/app.rs && grep -Fq 'fn reload_app_from_disk(store: &ConfigStore, app: &mut App) -> Option<String> {' crates/orrery-tui/src/bridge.rs && grep -Fq '"refresh skipped: a run is in progress"' crates/orrery-tui/src/bridge.rs && grep -Fq '"Reloaded from disk"' crates/orrery-tui/src/bridge.rs && test "$(grep -c 'terminal.clear()' crates/orrery-tui/src/bridge.rs)" -eq 2 && grep -q 'if \*action == AppAction::Refresh {' crates/orrery-tui/src/bridge.rs && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^(app::tests::f5_sends_refresh|bridge::tests::refresh_reloads_phase_queue_from_disk|bridge::tests::tui_plan_follows_phase_queue): test$')" -eq 3
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 160: Reload Before Run and While Idle
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 160: Run reloads from disk before starting; run_tui polls the modified times of project.toml, phase.toml, the checkpoint and the plan every 2 s while idle and reloads when they change
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/bridge.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1979-1982 (§9.29.3; binding)
+  - crates/orrery-tui/src/bridge.rs:1-3 (`use std::path::{Path, PathBuf};`, `use std::time::Duration;`), 33 (`TICK_INTERVAL_MS`), 244 (`has_running_task`), 443-448 (`AppAction::Run`), `reload_app_from_disk` (added by STEP 159), 726-810 (`run_tui` loop: `let mut regions = compute_regions_with_selection(area, &mut app);`, `if controller.poll_finished(&mut app).await {`)
+  - crates/orrery-core/src/phase.rs:10 (`PHASE_FILE`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Polling never runs while a run is in progress and never clears the terminal. No new dependency.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.29.3 ' $S && grep -q 'assert_eq!(plan.steps.len(), 163);' crates/orrery-core/src/plan.rs && grep -q 'fn reload_app_from_disk' crates/orrery-tui/src/bridge.rs && ! grep -q 'fn disk_stamp' crates/orrery-tui/src/bridge.rs
+
+[MUTATION_SPEC]
+1. bridge.rs imports — `use std::time::Duration;` → `use std::time::{Duration, Instant, SystemTime};`
+2. bridge.rs — directly after `const TICK_INTERVAL_MS: u64 = 250;` insert:
+const DISK_POLL_INTERVAL: Duration = Duration::from_secs(2);
+3. bridge.rs — directly before `fn reload_app_from_disk(` insert:
+/// Modified times (None when missing) of the files a reload reads:
+/// project.toml, phase.toml, the checkpoint and the plan, in that order.
+fn disk_stamp(store: &ConfigStore, plan_path: &Path) -> Vec<Option<SystemTime>> {
+    let orrery = store.orrery_dir();
+    [
+        orrery.join("project.toml"),
+        orrery.join(orrery_core::phase::PHASE_FILE),
+        orrery.join("checkpoints").join("workflow_state.toml"),
+        store.project_root().join(plan_path),
+    ]
+    .iter()
+    .map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
+    .collect()
+}
+
+4. bridge.rs `EngineController::handle` `AppAction::Run` arm — directly after its `if self.has_running_task() { return Ok(()); }` and before `self.start_run(app);` insert:
+                if let Some(msg) = reload_app_from_disk(&self.store, app) {
+                    app.status_message = Some(msg);
+                }
+5. bridge.rs `run_tui` — directly after `let mut regions = compute_regions_with_selection(area, &mut app);` insert:
+    let mut stamp = disk_stamp(&controller.store, &app.config.plan_path);
+    let mut last_poll = Instant::now();
+   and inside the loop, directly after the `if controller.poll_finished(&mut app).await { needs_redraw = true; }` block insert:
+            if !controller.has_running_task() && last_poll.elapsed() >= DISK_POLL_INTERVAL {
+                last_poll = Instant::now();
+                let now = disk_stamp(&controller.store, &app.config.plan_path);
+                if now != stamp {
+                    stamp = now;
+                    if let Some(msg) = reload_app_from_disk(&controller.store, &mut app) {
+                        app.status_message = Some(msg);
+                    }
+                    needs_redraw = true;
+                }
+            }
+6. bridge.rs `tests`:
+   a. `disk_stamp_changes_when_phase_file_appears` (plain `#[test]`): project setup as in `refresh_reloads_phase_queue_from_disk`. `let before = disk_stamp(&store, Path::new("PLAN.md"));` has 4 entries and `before[1]` is `None`. Write `phase.toml` as in that test. `let after = disk_stamp(&store, Path::new("PLAN.md"));` → `after[1].is_some()` and `after != before`.
+   b. `run_reloads_plan_before_starting` (`#[tokio::test]`): setup as `refresh_reloads_phase_queue_from_disk` up to writing `phase.toml` (the app still shows steps `["1", "2"]`). Controller with a `MockAgentDriver` given `set_delay(Duration::from_secs(60))` and one `StepPassed` report for `"orch"` as in `run_action_starts_engine_status_running`. `controller.handle(&AppAction::Run, &mut app).await.expect("run")`: the app's step IDs are `["2"]`. Then `controller.handle(&AppAction::Interrupt, &mut app).await.expect("stop")`, and finish as `run_action_starts_engine_status_running` does.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -Fq 'const DISK_POLL_INTERVAL: Duration = Duration::from_secs(2);' crates/orrery-tui/src/bridge.rs && grep -Fq 'fn disk_stamp(store: &ConfigStore, plan_path: &Path) -> Vec<Option<SystemTime>> {' crates/orrery-tui/src/bridge.rs && grep -Fq 'last_poll.elapsed() >= DISK_POLL_INTERVAL' crates/orrery-tui/src/bridge.rs && test "$(grep -c 'reload_app_from_disk(&' crates/orrery-tui/src/bridge.rs)" -ge 3 && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^bridge::tests::(disk_stamp_changes_when_phase_file_appears|run_reloads_plan_before_starting|run_action_starts_engine_status_running): test$')" -eq 3
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 161: Direct Keys for Every Control
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 161: App::activate_top_item / activate_footer_item hold the menu actions; r, a, x, s, i, l, c, [, ] and 1-5 call them (or move focus) directly
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/app.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1984-2002 (§9.29.4; binding)
+  - crates/orrery-tui/src/app.rs:22-45 (`Focus`), 199-204 (`is_running`), 228-230 (`approve_visible`), 584-611 (no-modal global keys), 745-815 (`handle_top_menu_key`), 972-1046 (`handle_footer_menu_key`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Every existing key, click and test keeps its behavior; existing tests are unchanged.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.29.4 ' $S && grep -q 'assert_eq!(plan.steps.len(), 163);' crates/orrery-core/src/plan.rs && grep -q 'KeyCode::F(5) => {' crates/orrery-tui/src/app.rs && ! grep -q 'fn activate_top_item' crates/orrery-tui/src/app.rs
+
+[MUTATION_SPEC]
+1. app.rs `handle_top_menu_key` — move the body of its `KeyCode::Enter | KeyCode::Char(' ') => match self.top_index { .. },` arm (every `0 => ..` to `_ => Vec::new(),` arm, unchanged) into a new method placed directly before `fn handle_top_menu_key(`:
+    /// What Enter / Space on top-menu item `index` does. Direct keys call it too.
+    fn activate_top_item(&mut self, index: usize) -> Vec<AppAction> {
+        match index {
+            <the moved arms>
+        }
+    }
+   and make that arm `KeyCode::Enter | KeyCode::Char(' ') => self.activate_top_item(self.top_index),`.
+2. app.rs `handle_footer_menu_key` — the same for its `KeyCode::Enter | KeyCode::Char(' ') => match self.footer_index { .. },` arm: a new method directly before `fn handle_footer_menu_key(`:
+    /// What Enter / Space on footer item `index` does. Direct keys call it too.
+    fn activate_footer_item(&mut self, index: usize) -> Vec<AppAction> {
+        match index {
+            <the moved arms>
+        }
+    }
+   and make that arm `KeyCode::Enter | KeyCode::Char(' ') => self.activate_footer_item(self.footer_index),`. The hidden-button guard at the top of `handle_footer_menu_key` stays where it is.
+3. app.rs no-modal global keys — directly after the `KeyCode::F(5) => { .. }` arm insert:
+            KeyCode::Char('r') if !self.is_running() => {
+                return self.activate_footer_item(0);
+            }
+            KeyCode::Char('a') => {
+                return self.activate_footer_item(1);
+            }
+            KeyCode::Char('x') => {
+                return self.activate_footer_item(2);
+            }
+            KeyCode::Char('s') => {
+                return self.activate_footer_item(4);
+            }
+            KeyCode::Char('i') => {
+                return self.activate_top_item(0);
+            }
+            KeyCode::Char('l') => {
+                return self.activate_top_item(1);
+            }
+            KeyCode::Char('c') => {
+                return self.activate_top_item(2);
+            }
+            KeyCode::Char('[') => {
+                return self.activate_top_item(4);
+            }
+            KeyCode::Char(']') => {
+                return self.activate_top_item(5);
+            }
+            KeyCode::Char(digit @ '1'..='5') => {
+                self.focus = match digit {
+                    '1' => Focus::TopMenu,
+                    '2' => Focus::StepsPanel,
+                    '3' => Focus::StageCanvas,
+                    '4' => Focus::LiveStream,
+                    _ => Focus::FooterMenu,
+                };
+                return Vec::new();
+            }
+   (`activate_footer_item(1)` / `(2)` already do nothing unless `approve_visible()`.)
+4. Tests in `app::tests`, directly after `f5_sends_refresh`:
+   a. `direct_keys_match_their_controls`: `let mut app = make_app();`
+      - `r` → `vec![AppAction::Run]`; then `app.status = RunStatus::Running;` and `r` → empty; `app.status = RunStatus::Idle;`.
+      - `a` → empty and `x` → empty with `app.modal == Modal::None` (not awaiting). Set `app.awaiting_operator = true;`: `a` → `vec![AppAction::Approve]`; `x` → empty and `app.modal == Modal::RejectFeedback { input: String::new() }`; `app.modal = Modal::None; app.awaiting_operator = false;`.
+      - `s` → `app.modal == Modal::Settings`; `app.modal = Modal::None;`.
+      - `i` → `matches!(app.modal, Modal::Ingest { .. })`; `app.modal = Modal::None;`.
+      - with `let mode = app.config.execution_mode;`, `l` returns one `AppAction::SetMode(_)` and `app.config.execution_mode != mode`; `l` again restores `mode`.
+      - `]` returns the same actions as `app.clone().activate_top_item(5)` would (compare against a clone taken before the press), and `[` likewise against `activate_top_item(4)`.
+   b. `digit_keys_move_focus`: `make_app()`; `'4'` → `app.focus == Focus::LiveStream`; `'2'` → `Focus::StepsPanel`; `'5'` → `Focus::FooterMenu`; `'3'` → `Focus::StageCanvas`; `'1'` → `Focus::TopMenu`; each returns empty.
+   c. `direct_keys_ignored_in_text_modals`: `make_app()`; `app.modal = Modal::RejectFeedback { input: String::new() };` press `r`, `a`, `s`: `app.modal == Modal::RejectFeedback { input: "ras".to_string() }` (the letters are typed, not run).
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -Fq 'fn activate_top_item(&mut self, index: usize) -> Vec<AppAction> {' crates/orrery-tui/src/app.rs && grep -Fq 'fn activate_footer_item(&mut self, index: usize) -> Vec<AppAction> {' crates/orrery-tui/src/app.rs && grep -Fq "KeyCode::Char('r') if !self.is_running() => {" crates/orrery-tui/src/app.rs && grep -Fq "KeyCode::Char(digit @ '1'..='5') => {" crates/orrery-tui/src/app.rs && test "$(grep -cE "KeyCode::Char\('(a|x|s|i|l|c|\[|\])'\) => \{" crates/orrery-tui/src/app.rs)" -eq 8 && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^app::tests::(direct_keys_match_their_controls|digit_keys_move_focus|direct_keys_ignored_in_text_modals|footer_nav_skips_hidden_buttons|footer_defer_opens_reason_modal): test$')" -eq 5
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 162: Help Lists Every Key and Scrolls
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 162: the Help modal lists every key binding and scrolls with Up/Down (App::help_scroll), as Settings does
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/app.rs
+  - crates/orrery-tui/src/widgets.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1984-2002 (§9.29.4, the Help sentence; binding)
+  - crates/orrery-tui/src/app.rs:148 (`settings_scroll` field), 186 (`settings_scroll: 0,` in `App::new`), 553-582 (`Modal::Help` and `Modal::Settings` key handling)
+  - crates/orrery-tui/src/widgets.rs:638-646 (`centered_modal_rect`), 704-712 (`Modal::Help => { render_help_modal(frame, modal_rect); }`), 905-945 (`render_settings_modal` `.scroll((app.settings_scroll, 0))`, `render_help_modal`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Esc, Enter and q still close Help. The Settings modal is unchanged.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.29.4 ' $S && grep -q 'assert_eq!(plan.steps.len(), 163);' crates/orrery-core/src/plan.rs && grep -q 'fn activate_top_item' crates/orrery-tui/src/app.rs && ! grep -q 'help_scroll' crates/orrery-tui/src/app.rs
+
+[MUTATION_SPEC]
+1. app.rs `App` — directly after the `pub settings_scroll: u16,` field insert `    pub help_scroll: u16,`, and in `App::new` directly after `            settings_scroll: 0,` insert `            help_scroll: 0,`.
+2. app.rs `Modal::Help` key handling — replace its `return match key.code { .. };` with the same shape as `Modal::Settings`:
+                return match key.code {
+                    KeyCode::Up => {
+                        self.help_scroll = self.help_scroll.saturating_sub(1);
+                        Vec::new()
+                    }
+                    KeyCode::Down => {
+                        self.help_scroll = self.help_scroll.saturating_add(1).min(500);
+                        Vec::new()
+                    }
+                    KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => {
+                        self.modal = Modal::None;
+                        self.help_scroll = 0;
+                        Vec::new()
+                    }
+                    _ => Vec::new(),
+                };
+3. widgets.rs — `render_help_modal(frame, modal_rect);` → `render_help_modal(frame, app, modal_rect);`, and `fn render_help_modal(frame: &mut Frame, modal_rect: Rect) {` → `fn render_help_modal(frame: &mut Frame, app: &App, modal_rect: Rect) {`.
+4. widgets.rs `render_help_modal` — replace the whole `let lines = vec![ .. ];` with these lines, in order, each `Line::from(Span::styled("<text>", primary))` except the last two, which use `dim`:
+   "Tab / Shift+Tab : Cycle panel focus"
+   "1-5             : Focus top, steps, stages, stream, footer"
+   "Arrows          : Navigate / scroll"
+   "Enter / Space   : Activate / select"
+   "r               : Run"
+   "Ctrl+C          : Stop the run"
+   "a / x / d       : Approve / Reject / Defer the awaiting step"
+   "i               : Ingest plan"
+   "l               : Toggle mode (Loop / Run)"
+   "c               : Cycles (Loop mode)"
+   "[ / ]           : Stages - / +"
+   "+ / -           : Adjust the focused count"
+   "Delete          : Unassign agent"
+   "s               : Settings"
+   "F5              : Refresh from disk"
+   "m               : Toggle mouse capture"
+   "?               : Open help"
+   "q               : Quit"
+   "Up / Down       : Scroll this help"   (dim)
+   "Esc             : Close modal"        (dim)
+   and make the widget `Paragraph::new(lines).block(block).style(primary).scroll((app.help_scroll, 0))`.
+5. Tests:
+   a. app.rs `app::tests`, after `direct_keys_ignored_in_text_modals`: `help_scrolls_and_resets`. `make_app()`; `?` → `Modal::Help`; `Down` ×3 → `app.help_scroll == 3`; `Up` → `2`; `Esc` → `app.modal == Modal::None` and `app.help_scroll == 0`.
+   b. widgets.rs `widgets::tests`, after `footer_defer_shown_only_while_awaiting`: `help_lists_new_keys`. `test_app()`, `app.modal = Modal::Help;`, `draw_app(&app, 120, 60)`; the whole buffer text (`buffer_text(&buf)`) contains `F5              : Refresh from disk` and `1-5             : Focus top, steps, stages, stream, footer`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'pub help_scroll: u16,' crates/orrery-tui/src/app.rs && grep -q 'self.help_scroll = 0;' crates/orrery-tui/src/app.rs && grep -Fq 'fn render_help_modal(frame: &mut Frame, app: &App, modal_rect: Rect) {' crates/orrery-tui/src/widgets.rs && grep -Fq '.scroll((app.help_scroll, 0))' crates/orrery-tui/src/widgets.rs && grep -Fq '"F5              : Refresh from disk"' crates/orrery-tui/src/widgets.rs && grep -Fq '"a / x / d       : Approve / Reject / Defer the awaiting step"' crates/orrery-tui/src/widgets.rs && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^(app::tests::help_scrolls_and_resets|widgets::tests::help_lists_new_keys): test$')" -eq 2
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 163: README Documents Refresh and the Direct Keys
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 163: the README TUI keys table lists r, a, x, s, i, l, c, [ / ], 1-5 and F5, says Help scrolls, and says the TUI reloads from disk while idle and before each Run
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - README.md
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:2004-2005 (§9.29.5; binding)
+  - README.md:81-99 (TUI keys table: the `Up` / `Down` Selector row at 89, the `q` row at 97, the `?` row at 98)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. No other README line changes.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.29.5 ' $S && grep -q 'assert_eq!(plan.steps.len(), 163);' crates/orrery-core/src/plan.rs && grep -q 'fn disk_stamp' crates/orrery-tui/src/bridge.rs && grep -q 'help_scroll' crates/orrery-tui/src/app.rs && ! grep -Fq '| `F5` |' README.md
+
+[MUTATION_SPEC]
+1. README.md:89 — `` `Settings` modal: scroll (`Help` does not scroll) `` → `` `Settings` and `Help` modals: scroll ``
+2. README.md — directly after the `` | `?` | Open the Help modal | `` row insert these rows, in order:
+| `r` | Run (when no run is in progress) |
+| `a` / `x` | While a step awaits the operator: Approve, or open the `Reject Step` feedback modal |
+| `s` | Open the `Settings` modal |
+| `i` | Open the `Ingest` modal |
+| `l` | Toggle `Mode` between `Loop` and `Run` |
+| `c` | Open the `Cycles` modal (`Loop` mode) |
+| `[` / `]` | Stages − / + |
+| `1`–`5` | Focus `TopMenu`, `StepsPanel`, `StageCanvas`, `LiveStream`, `FooterMenu` |
+| `F5` | Hard refresh: reload `project.toml`, the plan, `phase.toml` and the checkpoint from disk, and repaint the whole screen (skipped while a run is in progress) |
+3. README.md — directly after the table's last row, `` | Mouse left-click / wheel | Focus and activate controls via hit-testing; … | ``, insert a blank line and this paragraph:
+The TUI also reloads from disk on its own: before each Run, and every 2 seconds while no run is in progress when `project.toml`, `phase.toml`, the checkpoint or the plan file has changed. A phase started or a step reset from the CLI shows up without restarting the TUI.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq '`Settings` and `Help` modals: scroll' README.md && ! grep -Fq '(`Help` does not scroll)' README.md && grep -Fq '| `F5` | Hard refresh:' README.md && grep -Fq '| `1`–`5` | Focus `TopMenu`' README.md && grep -Fq '| `r` | Run (when no run is in progress) |' README.md && grep -Fq 'every 2 seconds while no run is in progress' README.md
 
 [HALT_INVARIANT]
 Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.

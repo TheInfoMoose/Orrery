@@ -77,3 +77,10 @@ title = "README: Defer button, escalation reason"
 status = "closed"
 severity = "medium"
 created_at = "2026-11-21T14:50:22Z"
+
+[[items.tasks]]
+id = "TASK-0077"
+title = "README: refresh and direct keys"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T20:03:21Z"

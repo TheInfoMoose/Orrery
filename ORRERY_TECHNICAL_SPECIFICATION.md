@@ -1963,3 +1963,43 @@ fn retries_exhausted_reason(max_step_retries: usize, notes: &[String]) -> String
 #### 9.28.9 README (Step 157)
 - The TUI keys table `d` row also names the `[Defer]` footer button.
 - The defer paragraph adds that a retries-exhausted escalation's reason ends with `; last failure: <note>`, and that `Approve` / `Reject` on it grant a fresh round of retries.
+
+### 9.29 Phase X: TUI refresh and keyboard-first controls (Steps 158–163)
+The TUI reads `project.toml`, the plan with its phase queue, and the checkpoint once at startup (`load_initial_app`); only `[Ingest]` re-reads them. A new phase, a CLI run or a reset made while the TUI is open stays invisible. `[Run]` builds its engine from disk, so a stale steps panel can also disagree with the run it shows. Separately, most controls (Run, Approve, Reject, Settings, Ingest, Mode, Cycles, Stages) have no direct key, only Tab → arrows → Enter. Decided with the operator on 2026-11-21: idle polling plus a hard `F5` refresh, and the key map below; clicking stays.
+
+#### 9.29.1 Step-heading count (Step 158) (adds to §9.2)
+- plan.rs `acceptance_fixture_counts_plan_steps`: `plan.steps.len()` is `163` and the step numbers are `(1..=163)`.
+
+#### 9.29.2 Hard refresh: `F5` (Step 159) (adds to §6.2, §9.13)
+- `AppAction::Refresh`. `F5`, with no modal open, returns `[Refresh]` (it's a non-character key, so it works whatever the focus).
+- `bridge.rs` `fn reload_app_from_disk(store: &ConfigStore, app: &mut App) -> Option<String>` builds a fresh `load_initial_app(store, store.project_root())`. On `Ok(fresh)` it copies `config`, `roles`, `agents`, `mcp_servers`, `plan` and `step_statuses` into `app`. It syncs the awaiting state: when `fresh.awaiting_operator`, `app.status = AwaitingOperator` and `app.awaiting_operator = true`; else when `app.awaiting_operator` was set, `app.status = Idle` and `app.awaiting_operator = false`; otherwise `status` is kept (so a finished run's `Passed` / `Error` stays shown). It clamps `step_selected` and `step_scroll` to the new step count, calls `app.refresh_warnings()`, and returns `fresh.status_message` (`plan not loaded: …`, or the awaiting reason). On `Err(err)` it changes nothing and returns `Some(render_error(&err))`. Focus, modal, the Live Stream and mouse capture are kept.
+- `EngineController::handle(Refresh)`: while a run is in progress → `status_message = "refresh skipped: a run is in progress"`, nothing reloaded. Otherwise `status_message = reload_app_from_disk(..).unwrap_or("Reloaded from disk")`.
+- `run_tui` calls `terminal.clear()` once right after `Terminal::new`, and again before handling each `Refresh` action, so the next draw repaints every cell (a hard repaint, even mid-run).
+
+#### 9.29.3 Automatic reload (Step 160) (adds to §9.13)
+- `Run`: when no run is in progress, `reload_app_from_disk` runs first (its message, if any, becomes `status_message`), then the run starts. The panel then shows the same plan and queue the engine loads.
+- Idle polling: `const DISK_POLL_INTERVAL: Duration = Duration::from_secs(2);` and `fn disk_stamp(store: &ConfigStore, plan_path: &Path) -> Vec<Option<SystemTime>>`, the modified times (`None` when missing) of `.orrery/project.toml`, `.orrery/phase.toml`, `.orrery/checkpoints/workflow_state.toml` and the plan file (`store.project_root().join(plan_path)`), in that order.
+- `run_tui` takes a stamp at startup. After each loop pass, when no run is in progress and at least `DISK_POLL_INTERVAL` has passed since the last poll, it takes a new stamp. If the stamp differs, it stores it, calls `reload_app_from_disk` (a returned message becomes `status_message`) and redraws. Polling never runs mid-run, and it never clears the terminal.
+
+#### 9.29.4 Direct keys (Step 161) (adds to §6.2; keeps every click and the Tab / arrows / Enter path)
+- The top-menu and footer `Enter` / `Space` arms move into `App::activate_top_item(index)` and `App::activate_footer_item(index)`. Both the focus keys and the direct keys call them, so a key does exactly what its control does.
+- With no modal open and no text entry, after `Tab`, `q`, `?`, `m` and `d`:
+
+  | Key | Action | Same as |
+  |---|---|---|
+  | `r` | Run, only when not running | footer 0 |
+  | `a` | Approve, while awaiting | footer 1 |
+  | `x` | Reject → feedback modal, while awaiting | footer 2 |
+  | `s` | Settings | footer 4 |
+  | `i` | Ingest modal | top 0 |
+  | `l` | Mode Loop ↔ Run | top 1 |
+  | `c` | Cycles modal (Loop mode) | top 2 |
+  | `[` / `]` | Stages − / + | top 4 / 5 |
+  | `1`–`5` | Focus TopMenu, StepsPanel, StageCanvas, LiveStream, FooterMenu | — |
+  | `F5` | Refresh (§9.29.2) | — |
+
+- `Ctrl+C` stays Stop. `+` / `-` keep their focused-control meaning. Footer and top labels are unchanged (key hints would push the footer past 80 columns).
+- The Help modal lists every binding (Step 162). It scrolls with `Up` / `Down` (`App::help_scroll: u16`, at most 500, reset to 0 when it closes), as Settings does, because the list is longer than the modal at 80×24.
+
+#### 9.29.5 README (Step 163)
+- The `Up` / `Down` row says the Help modal scrolls too. The TUI keys table gains rows for `r`, `a`, `x`, `s`, `i`, `l`, `c`, `[` / `]`, `1`–`5` and `F5`, and a sentence that the TUI reloads from disk every 2 s while idle and before each Run.

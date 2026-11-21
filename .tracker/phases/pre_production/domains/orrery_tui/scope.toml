@@ -146,3 +146,31 @@ title = "TUI status messages keep the error chain"
 status = "closed"
 severity = "medium"
 created_at = "2026-11-21T14:50:22Z"
+
+[[items.tasks]]
+id = "TASK-0073"
+title = "Hard refresh on F5"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T20:03:21Z"
+
+[[items.tasks]]
+id = "TASK-0074"
+title = "Reload before Run and while idle"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T20:03:21Z"
+
+[[items.tasks]]
+id = "TASK-0075"
+title = "Direct keys for every control"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T20:03:21Z"
+
+[[items.tasks]]
+id = "TASK-0076"
+title = "Help lists every key and scrolls"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T20:03:21Z"
