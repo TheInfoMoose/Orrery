@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 use orrery_core::checkpoint::StepStatus;
 use orrery_core::config::{AGENT_CLI_GUARDRAIL_NOTE, AgentBackend, ExecutionMode, HookEvent};
 use orrery_core::stream_log::{StreamEvent, StreamEventKind};
@@ -512,6 +514,22 @@ fn format_stream_event(event: &StreamEvent) -> String {
         (Some(agent), None) => format!("[{agent}] {}", event.text),
         (None, _) => event.text.clone(),
     }
+}
+
+/// Wrapped Live Stream rows, newest event first, counted up to `limit`.
+pub(crate) fn live_stream_rows(
+    stream: &VecDeque<StreamEvent>,
+    width: usize,
+    limit: usize,
+) -> usize {
+    let mut rows = 0;
+    for event in stream.iter().rev() {
+        if rows >= limit {
+            break;
+        }
+        rows += wrap_stream_text(&format_stream_event(event), width).len();
+    }
+    rows.min(limit)
 }
 
 fn render_live_stream(frame: &mut Frame, app: &App, rect: Rect) {
@@ -1585,6 +1603,20 @@ mod tests {
         assert!(
             !scrolled_text.contains("w399"),
             "expected w399 to scroll off after stream_scroll = 1, got:\n{scrolled_text}"
+        );
+    }
+
+    #[test]
+    fn live_stream_rows_counts_wrapped_rows_up_to_limit() {
+        let mut stream = std::collections::VecDeque::new();
+        stream.push_back(StreamEvent::notice("alpha beta gamma"));
+        stream.push_back(StreamEvent::notice("short"));
+        assert_eq!(live_stream_rows(&stream, 11, 100), 3);
+        assert_eq!(live_stream_rows(&stream, 11, 1), 1);
+        assert_eq!(live_stream_rows(&stream, 0, 100), 0);
+        assert_eq!(
+            live_stream_rows(&std::collections::VecDeque::new(), 11, 100),
+            0
         );
     }
 }

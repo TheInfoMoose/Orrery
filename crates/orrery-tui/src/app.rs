@@ -1036,6 +1036,13 @@ impl App {
     }
 
     pub fn keep_selection_visible(&mut self, regions: &UiLayoutRegions) {
+        if !regions.too_small {
+            let height = usize::from(regions.live_stream.height.saturating_sub(2));
+            let width = usize::from(regions.live_stream.width.saturating_sub(2));
+            let limit = self.stream_scroll.saturating_add(height);
+            let rows = crate::widgets::live_stream_rows(&self.stream, width, limit);
+            self.stream_scroll = self.stream_scroll.min(rows.saturating_sub(height));
+        }
         if regions.too_small || regions.stage_columns.is_empty() {
             return;
         }
@@ -1735,6 +1742,34 @@ mod tests {
         assert!(app.stream_scroll > 0);
         app.handle_key_event(key(KeyCode::End));
         assert_eq!(app.stream_scroll, 0);
+    }
+
+    #[test]
+    fn live_stream_scroll_clamps_to_wrapped_rows() {
+        let mut app = make_app();
+        let regions = UiLayoutRegions::compute(
+            ratatui::layout::Rect::new(0, 0, 120, 40),
+            app.config.stages.len(),
+            0,
+            0,
+        );
+        let height = usize::from(regions.live_stream.height - 2);
+        for i in 0..3 {
+            app.push_stream_event(StreamEvent::notice(format!("event {i}")));
+        }
+        app.stream_scroll = 500;
+        app.keep_selection_visible(&regions);
+        assert_eq!(app.stream_scroll, 0);
+
+        for i in 3..height + 10 {
+            app.push_stream_event(StreamEvent::notice(format!("event {i}")));
+        }
+        app.stream_scroll = 500;
+        app.keep_selection_visible(&regions);
+        assert_eq!(app.stream_scroll, 10);
+
+        app.handle_live_stream_key(KeyCode::Down);
+        assert_eq!(app.stream_scroll, 9);
     }
 
     #[test]
