@@ -10,3 +10,4 @@ Inside orrery-cli-agents:cc2.1.318-agy1.5.13-rs1.99.1-neb, 'cargo llvm-cov' is '
 
 ## Fix Log & Agent Notes
 - Target scope path: `scripts`
+- 2026-11-21: fixed outside this repo in `/srv/docker-llms/orrery/cli-agents/Dockerfile` (llvm-tools-preview + cargo-llvm-cov 0.9.1, same tag). Verified in the rebuilt image: `cargo-llvm-cov 0.9.1`, llvm-tools installed; image 3.51 GB.

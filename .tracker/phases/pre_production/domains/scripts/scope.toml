@@ -20,6 +20,6 @@ created_at = "2026-11-21T04:30:15Z"
 [[items.tasks]]
 id = "TASK-0057"
 title = "Agent image lacks cargo-llvm-cov, so Neon's POST_GATE exits 101 on code steps"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-21T05:12:43Z"

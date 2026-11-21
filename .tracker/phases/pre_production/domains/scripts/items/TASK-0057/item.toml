@@ -4,11 +4,11 @@ schema_version = 2
 id = "TASK-0057"
 type = "task"
 title = "Agent image lacks cargo-llvm-cov, so Neon's POST_GATE exits 101 on code steps"
-status = "pending"
+status = "closed"
 severity = "medium"
 scope_ref = "scripts"
 created_at = "2026-11-21T05:12:43Z"
-updated_at = "2026-11-21T05:12:43Z"
+updated_at = "2026-11-21T05:20:50Z"
 
 [effort]
 logged_time_minutes = 0
@@ -16,4 +16,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-21"
+commit = "none"
+summary = "Closed via neb CLI"
