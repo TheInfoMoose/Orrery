@@ -171,6 +171,6 @@ created_at = "2026-11-21T20:03:21Z"
 [[items.tasks]]
 id = "TASK-0076"
 title = "Help lists every key and scrolls"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-21T20:03:21Z"
