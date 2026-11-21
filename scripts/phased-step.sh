@@ -11,7 +11,7 @@
 #   phased-step.sh commit    <ID>                 commit a step whose last check passed
 #   phased-step.sh defer     <ID> --reason "<r>"  save attempt, restore tree, park the task
 #   phased-step.sh status                         phase log + early-stop verdict (exit 3 = stop)
-#   phased-step.sh new-phase                      rotate the phase log (Claude, after approval)
+#   phased-step.sh new-phase                      rotate the phase log, write .orrery/phase.toml (Claude, after approval)
 #
 # Options for every mode: --plan <path> (default $PHASED_PLAN, else
 # STEPPED_IMPLEMENTATION_PLAN.md). The plan header must say "**Workflow:** phased"
@@ -27,6 +27,16 @@
 #     its first use;
 #   - POST_GATE (or the amendment's post_gate) exits non-zero.
 # On PASS it stamps the tree; `commit` refuses unless the tree still matches.
+#
+# `defer` restores only the step's own paths (ALLOWED_FILES, Cargo.lock if
+# listed, the amendment's extra_files and the amendment file). Anything else
+# that changed since `start` is listed as "not restored" and left as it is.
+#
+# `new-phase` also writes .orrery/phase.toml (when .orrery/ exists) from the
+# plan's "### Up Next" rows, in table order: `**STEP <ID>**` rows become step
+# entries (with the open neb task whose source_ref is "STEP <ID>" as `item`),
+# `**[USER] <ID>**` rows become user entries titled from the Scope column. No
+# rows removes the file, so Orrery falls back to the whole plan.
 # State lives in .git/phased/ (never tracked). Exit 2 = usage/setup error.
 # ==============================================================================
 set -euo pipefail
@@ -118,6 +128,72 @@ if [[ "$MODE" == "new-phase" ]]; then
     else
         echo "Phase log already empty."
     fi
+    [[ -d .orrery ]] || exit 0
+    python3 -I - "$PLAN" <<'PY'
+import pathlib, re, sys, tomllib
+
+plan = pathlib.Path(sys.argv[1]).read_text()
+out = pathlib.Path(".orrery/phase.toml")
+
+lines, in_up, rows = plan.splitlines(), False, []
+for line in lines:
+    if line.startswith("### "):
+        if in_up:
+            break
+        in_up = line.strip() == "### Up Next"
+        continue
+    if not in_up or not line.startswith("|"):
+        continue
+    cells = [c.strip() for c in line.strip().strip("|").split("|")]
+    if len(cells) < 2 or not re.fullmatch(r"[0-9]+", cells[0]):
+        continue
+    m = re.fullmatch(r"\*\*STEP ([0-9]+[A-Z]*)\*\*", cells[1])
+    if m:
+        rows.append(("step", m.group(1), ""))
+        continue
+    m = re.fullmatch(r"\*\*\[USER\] ([A-Za-z0-9_-]+)\*\*", cells[1])
+    if m:
+        title = cells[3].replace("`", "").replace("**", "") if len(cells) > 3 else ""
+        rows.append(("user", m.group(1), title))
+
+if not rows:
+    if out.exists():
+        out.unlink()
+        print("Up Next is empty: removed .orrery/phase.toml (Orrery runs the whole plan).")
+    else:
+        print("Up Next is empty: no .orrery/phase.toml written.")
+    sys.exit(0)
+
+tasks = {}
+tracker = pathlib.Path(".tracker")
+if tracker.is_dir():
+    for p in sorted(tracker.rglob("item.toml")):
+        try:
+            item = tomllib.loads(p.read_text()).get("item", {})
+        except Exception:
+            continue
+        ref = item.get("source_ref", "")
+        if ref.startswith("STEP ") and item.get("status") != "closed":
+            tasks.setdefault(ref[5:], item.get("id", ""))
+
+def q(v):
+    return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+m = re.search(r"^\*\*Phase goal \(Phase ([A-Za-z0-9]+)\b", plan, re.M)
+body = ["# Written by phased-step.sh new-phase from the plan's Up Next table.",
+        "# Regenerated every phase; edits here are lost."]
+if m:
+    body.append(f"phase = {q(m.group(1))}")
+for kind, ident, title in rows:
+    body += ["", "[[queue]]", f"{kind} = {q(ident)}"]
+    if kind == "step" and tasks.get(ident):
+        body.append(f"item = {q(tasks[ident])}")
+    if kind == "user" and title:
+        body.append(f"title = {q(title)}")
+out.write_text("\n".join(body) + "\n")
+print(f"Wrote .orrery/phase.toml: {len(rows)} queue entr{'y' if len(rows) == 1 else 'ies'}"
+      f" ({', '.join(i for _, i, _ in rows)}). Commit it with the plan.")
+PY
     exit 0
 fi
 
@@ -299,7 +375,7 @@ TASK_SCOPE="${TASK_LINE#*$'\t'}"
 [[ -z "$TASK_LINE" ]] && TASK_SCOPE=""
 prefix() { if [[ -n "$TASK_ID" ]]; then printf '[%s](%s) ' "$TASK_ID" "$TASK_SCOPE"; fi; }
 
-write_defer_note_and_park() { # <patch-path or -> <restored list> <manual list>
+write_defer_note_and_park() { # <patch-path or -> <restored list> <manual list> [<other list>]
     mkdir -p .phased/deferred
     {
         echo "# STEP ${STEP_ID} deferred"
@@ -311,6 +387,7 @@ write_defer_note_and_park() { # <patch-path or -> <restored list> <manual list>
         echo "- Attempt patch (local only): ${1}"
         [[ -n "$2" ]] && echo "- Restored: ${2}"
         [[ -n "$3" ]] && echo "- NOT restored (dirty before start; needs a human): ${3}"
+        [[ -n "${4:-}" ]] && echo "- Left as they are (changed outside the step's files, not in the patch): ${4}"
     } >".phased/deferred/${STEP_ID}.md"
     if [[ -n "$TASK_ID" ]]; then
         neb status "$TASK_ID" pending >/dev/null
@@ -335,10 +412,21 @@ if [[ "$MODE" == "defer" ]]; then
     : >"$PATCH"
     RESTORED=()
     MANUAL=()
+    OTHER=()
+    OWNED=("${ALLOWED[@]}" "$AMEND")
+    if [[ -f "$AMEND" ]]; then
+        while IFS=$'\t' read -r kind a _; do
+            [[ "$kind" == EXTRA ]] && OWNED+=("$a")
+        done < <(read_amendment || true)
+    fi
     mapfile -t CHANGED < <(changed_since_snapshot)
     for p in "${CHANGED[@]}"; do
         [[ -n "$p" ]] || continue
         [[ "$p" == .tracker/* || "$p" == "$PLAN" ]] && continue
+        if ! matches_any "$p" "${OWNED[@]}"; then
+            OTHER+=("$p")
+            continue
+        fi
         if grep -qF "  ${p}" "${SNAP}/tree"; then
             MANUAL+=("$p")
             continue
@@ -352,8 +440,12 @@ if [[ "$MODE" == "defer" ]]; then
         fi
         RESTORED+=("$p")
     done
-    write_defer_note_and_park "$PATCH" "${RESTORED[*]:-}" "${MANUAL[*]:-}"
+    write_defer_note_and_park "$PATCH" "${RESTORED[*]:-}" "${MANUAL[*]:-}" "${OTHER[*]:-}"
     echo "STEP ${STEP_ID}: deferred. Attempt saved to ${PATCH}; restored ${#RESTORED[@]} path(s)."
+    if [[ ${#OTHER[@]} -gt 0 ]]; then
+        echo "Changed outside the step's files; left as they are (not in the patch):"
+        printf '  %s\n' "${OTHER[@]}"
+    fi
     if [[ ${#MANUAL[@]} -gt 0 ]]; then
         echo "These were dirty before start and changed again; not restored, tell the user:"
         printf '  %s\n' "${MANUAL[@]}"
