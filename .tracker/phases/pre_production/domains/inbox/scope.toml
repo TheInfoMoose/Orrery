@@ -67,7 +67,7 @@ created_at = "2026-11-21T14:50:22Z"
 [[items.tasks]]
 id = "TASK-0066"
 title = "Keyutils note asks the store in use"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-21T14:50:22Z"
 
