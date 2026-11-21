@@ -38,7 +38,7 @@ created_at = "2026-11-19T03:26:46Z"
 [[items.bugs]]
 id = "BUG-0023"
 title = "Live Stream scroll has no upper bound (dead zone past the top)"
-status = "pending"
+status = "closed"
 severity = "low"
 created_at = "2026-11-21T04:30:16Z"
 

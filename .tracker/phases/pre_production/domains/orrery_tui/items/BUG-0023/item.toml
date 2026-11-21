@@ -2,11 +2,11 @@
 id = "BUG-0023"
 type = "bug"
 title = "Live Stream scroll has no upper bound (dead zone past the top)"
-status = "pending"
+status = "closed"
 severity = "low"
 scope_ref = "orrery_tui"
 created_at = "2026-11-21T04:30:16Z"
-updated_at = "2026-11-21T04:30:16Z"
+updated_at = "2026-11-21T05:43:16Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-21"
+commit = "76454f0"
+summary = "Closed via neb CLI"
