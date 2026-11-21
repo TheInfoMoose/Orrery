@@ -341,6 +341,6 @@ created_at = "2026-11-21T04:55:28Z"
 [[items.tasks]]
 id = "TASK-0059"
 title = "Per-splitter line cap, 1 MiB for AgentCli; heading count"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-21T05:54:13Z"
