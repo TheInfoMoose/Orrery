@@ -4,11 +4,11 @@ schema_version = 2
 id = "TASK-0074"
 type = "task"
 title = "Reload before Run and while idle"
-status = "open"
+status = "pending"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-11-21T20:03:21Z"
-updated_at = "2026-11-21T20:03:21Z"
+updated_at = "2026-11-21T20:32:25Z"
 source_ref = "STEP 160"
 
 [effort]
