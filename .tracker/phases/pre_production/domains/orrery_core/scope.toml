@@ -362,7 +362,7 @@ created_at = "2026-11-21T14:50:22Z"
 [[items.tasks]]
 id = "TASK-0063"
 title = "Notice for tool calls after submit_report"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-21T14:50:22Z"
 
