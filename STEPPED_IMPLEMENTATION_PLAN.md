@@ -16,7 +16,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (138). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (144). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Claude** writes each phase: full step blocks to the zero-judgment bar, with PRE_GATEs that carry each step's dependency. It reviews the phase once at the end. It never builds or tests code in this repo.
@@ -25,7 +25,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal:** _none in flight. Phase R (Steps 130–138, native defer) passed review 2026-11-21; Phase S is next._
+**Phase goal (Phase S, frozen until the phase review):** the Live Stream is readable for AgentCli agents. agy and Claude Code stream-json is decoded into plain assistant lines, one line per tool call and a one-line result; every raw line is kept per agent under `.orrery/logs/raw/`; the TUI panel wraps to its width and scrolls by wrapped row. Done when Steps 139–144 are committed and the Phase S review passes. Design: spec §9.24 (`ORRERY_TECHNICAL_SPECIFICATION.md:1763-1863`). FEAT-0005.
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -33,7 +33,14 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 ### Up Next
 
-_Empty: Phase R is complete. Phase S is not yet planned (outline under Future phases)._
+| # | Step | Command | Scope | Target Files | Waits on |
+| :---: | :--- | :---: | :--- | :--- | :--- |
+| 1 | **STEP 139** | `/goal` | Step-heading count for Phase S | `crates/orrery-core/src/plan.rs` | — |
+| 2 | **STEP 140** | `/boost` | Stream-json decoder (`cli_stream.rs`) | `crates/orrery-core/src/cli_stream.rs` (NEW), `crates/orrery-core/src/lib.rs` | — |
+| 3 | **STEP 141** | `/goal` | Raw stream files (`emit_raw`) | `crates/orrery-core/src/stream_log.rs` | — |
+| 4 | **STEP 142** | `/goal` | Wrapped Live Stream | `crates/orrery-tui/src/widgets.rs` | — |
+| 5 | **STEP 143** | `/goal` | Decoding in the AgentCli driver | `crates/orrery-core/src/llm.rs` | STEP 140, STEP 141 |
+| 6 | **STEP 144** | `/goal` | README documents the readable Live Stream | `README.md` | STEP 142, STEP 143 |
 
 ### Completed
 
@@ -188,7 +195,7 @@ _Empty: Phase R is complete. Phase S is not yet planned (outline under Future ph
 
 Outlines only (goal + step titles). Full step blocks are written at the phase review before each phase starts.
 
-- **Phase S: readable Live Stream (FEAT-0005).** Decode agy and Claude Code stream-json into plain lines (assistant text, one short line per tool call, a one-line result), keep the raw lines per agent under `logs/raw/<run_id>/<agent_id>.jsonl`, and wrap the Live Stream panel to its width with scrolling by wrapped line. Outline only.
+_None planned. Candidates: the parked Lows in neb (`neb list --status pending`)._
 
 ### Open Questions
 
@@ -7959,6 +7966,253 @@ A commit hook on `on_step_pass` must treat "nothing new to commit" as success: a
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q '^orrery defer --reason "re-plan at phase review"$' README.md && grep -q '^| `d` | While a step awaits the operator' README.md && grep -q 'the `on_step_defer` hook runs with the reason in `orrery.defer_reason`' README.md && grep -q 'must treat "nothing new to commit" as success' README.md && grep -q 'one of the eleven settable project fields' README.md && grep -q '`limits.live_stream_max_files`, `limits.max_deferred_steps`)' README.md && ! grep -q 'one of the nine settable' README.md
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+---
+
+## Phase S — readable Live Stream (Steps 139–144) (FEAT-0005)
+
+**Phase goal (frozen until the phase review):** see the roadmap header. Design: spec §9.24 (`ORRERY_TECHNICAL_SPECIFICATION.md:1763-1863`).
+
+- Runs **through Orrery** (`gemini-phased`, Loop mode): `orrery run` uses the installed binary, so editing the tree under it is safe. Amendments aren't available on that path; a gate defect defers the step for the review.
+- Step 139 must land first (six new headings break `acceptance_fixture_counts_plan_steps` until it does). 140, 141 and 142 are independent. 143 needs 140 and 141; 144 needs 142 and 143. Each PRE_GATE checks exactly that.
+- PRE_GATEs no longer end with `cargo test`: the previous step's `check` already proved the tree green, and the extra suite run cost minutes per step.
+- Line numbers are as of this plan's commit. Earlier steps shift them, so every item also names a unique anchor line: when the lines have moved, find the anchor.
+- Code steps' POST_GATE is the Base gate plus `cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80`.
+
+### STEP 139: Step-Heading Count for Phase S
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 139: acceptance_fixture_counts_plan_steps expects the 144 step headings this plan now has
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1766-1767 (§9.24.1; binding)
+  - crates/orrery-core/src/plan.rs:525-536 (`acceptance_fixture_counts_plan_steps`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Only the two lines below change.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.24.1 ' $S && test "$(grep -c '^### STEP ' STEPPED_IMPLEMENTATION_PLAN.md)" -eq 144 && grep -q 'assert_eq!(plan.steps.len(), 138);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+1. plan.rs:532 — `        assert_eq!(plan.steps.len(), 138);` → `        assert_eq!(plan.steps.len(), 144);`
+2. plan.rs:534 — `        assert_eq!(numbers, (1..=138).collect::<Vec<_>>());` → `        assert_eq!(numbers, (1..=144).collect::<Vec<_>>());`
+3. No new tests. The existing test is the check.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'assert_eq!(plan.steps.len(), 144);' crates/orrery-core/src/plan.rs && grep -q 'assert_eq!(numbers, (1..=144).collect::<Vec<_>>());' crates/orrery-core/src/plan.rs && ! grep -qE '\b138\)' crates/orrery-core/src/plan.rs
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 140: Stream-json Decoder
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 140: new module orrery_core::cli_stream decodes agy and Claude Code stream-json lines into short Output / ToolCall / SystemNotice lines; non-JSON and unknown lines pass through
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/cli_stream.rs (NEW)
+  - crates/orrery-core/src/lib.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1769-1812 (§9.24.2; binding: every rule, string and constant)
+  - crates/orrery-core/src/lib.rs:1-10 (module list)
+  - crates/orrery-core/src/stream_log.rs:18-27 (`StreamEventKind`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. No new dependency (`serde_json` is already a dependency of orrery-core). lib.rs gains one line only.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.24.2 ' $S && grep -q 'assert_eq!(plan.steps.len(), 144);' crates/orrery-core/src/plan.rs && ! test -e crates/orrery-core/src/cli_stream.rs
+
+[MUTATION_SPEC]
+1. lib.rs:1 — directly after `pub mod checkpoint;` insert `pub mod cli_stream;`
+2. cli_stream.rs (NEW): the constants, `DecodedLine`, `CliStreamDecoder` (`#[derive(Debug, Default)]`, one private field `pending: String`), `new`, `decode`, `finish` and `summarize_args`, exactly as §9.24.2 states. `use serde_json::Value;` and `use crate::stream_log::StreamEventKind;`. Private helpers are a free choice.
+3. Tests in `#[cfg(test)] mod tests` at the bottom of cli_stream.rs (`use super::*;`, `use serde_json::json;`). Each input below is one line of JSON text, passed to `decode` as a `&str`. Write it with `r#"..."#`, exactly as shown:
+   a. `plain_lines_pass_through`: `decode("compiling crate")` == `[DecodedLine { kind: Output, text: "compiling crate" }]`; `decode("   ")` is empty; `decode("[1,2]")` == `[Output "[1,2]"]`.
+   b. `agy_text_deltas_join_until_done`: on one decoder,
+      `{"event":"step_update","step_update":{"step_type":"agent_response","state":"ACTIVE","text_delta":"Validated STEP 1"}}` → empty;
+      `{"event":"step_update","step_update":{"step_type":"agent_response","state":"ACTIVE","text_delta":" against the plan"}}` → empty;
+      `{"event":"step_update","step_update":{"step_type":"agent_response","state":"DONE","text_delta":".\nReport written.\n"}}` → `[Output "Validated STEP 1 against the plan.", Output "Report written."]`.
+   c. `agy_tool_call_is_one_line`: `{"event":"step_update","step_update":{"step_type":"tool","state":"ACTIVE","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"git -C /workspace diff -- src/lib.rs"}}}}` → `[ToolCall "run_command git -C /workspace diff -- src/lib.rs"]`; the same line with `"state":"DONE"` → empty; `{"event":"step_update","step_update":{"step_type":"tool","state":"ACTIVE","tool_name":"finish"}}` → `[ToolCall "finish"]`.
+   d. `agy_init_and_result_notices`: `{"event":"init","conversation_id":"c-1","init":{"model":"gemini-4-neon-medium","tools":["run_command","view_file"]}}` → `[SystemNotice "session started (model gemini-4-neon-medium)"]`; `{"event":"init","init":{}}` → `[SystemNotice "session started"]`; `{"event":"result","result":{"status":"SUCCESS","duration_seconds":16.46,"usage":{"total_tokens":26836}}}` → `[SystemNotice "result: SUCCESS in 16.5s, 26836 tokens"]`; `{"event":"result","result":{}}` → `[SystemNotice "result"]`.
+   e. `claude_code_blocks_decode`: `{"type":"system","subtype":"init","model":"claude-haiku"}` → `[SystemNotice "session started (model claude-haiku)"]`; `{"type":"assistant","message":{"content":[{"type":"text","text":"Reading the plan.\n\nThen the diff."},{"type":"tool_use","name":"Bash","input":{"command":"git status"}},{"type":"thinking","thinking":"hidden"}]}}` → `[Output "Reading the plan.", Output "Then the diff.", ToolCall "Bash git status"]`; `{"type":"user","message":{"content":[]}}` → empty; `{"type":"result","subtype":"success","duration_ms":12340,"num_turns":3}` → `[SystemNotice "result: success in 12.3s, 3 turns"]`.
+   f. `summarize_args_picks_truncates_and_collapses`: `summarize_args(&json!({"Path":"/workspace/a.rs","CommandLine":"ls"}), &AGY_ARG_KEYS)` == `"ls"`; `summarize_args(&json!({"a":1}), &AGY_ARG_KEYS)` == `"{\"a\":1}"`; `summarize_args(&json!({}), &AGY_ARG_KEYS)` == `""`; `summarize_args(&Value::Null, &AGY_ARG_KEYS)` == `""`; `summarize_args(&json!("a\n   b"), &AGY_ARG_KEYS)` == `"a b"`; for `json!({"command": "x".repeat(300)})` with `&CLAUDE_ARG_KEYS` the result has `SUMMARY_MAX_CHARS` chars and ends with `'…'`.
+   g. `pending_text_flushes_before_tool_and_on_finish`: on one decoder, the agent_response ACTIVE line with `"text_delta":"half "` → empty; then the tool ACTIVE line from (c) → `[Output "half", ToolCall "run_command git -C /workspace diff -- src/lib.rs"]`; then an agent_response ACTIVE line with `"text_delta":"tail"` → empty; then `finish()` == `[Output "tail"]`; then `finish()` again is empty.
+   h. `unknown_json_passes_through_or_drops`: `{"foo":1}` → `[Output "{\"foo\":1}"]`; `{"event":"heartbeat"}` → empty; `{"type":"stream_event","event":{}}` → empty (its `event` is an object, not a string, so the Claude Code `type` rule applies).
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -qx 'pub mod cli_stream;' crates/orrery-core/src/lib.rs && grep -Fq 'pub struct CliStreamDecoder {' crates/orrery-core/src/cli_stream.rs && grep -Fq 'pub fn summarize_args(value: &Value, keys: &[&str]) -> String' crates/orrery-core/src/cli_stream.rs && grep -Fq 'pub const SUMMARY_MAX_CHARS: usize = 160;' crates/orrery-core/src/cli_stream.rs && grep -Fq '"session started (model ' crates/orrery-core/src/cli_stream.rs && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -cE '^cli_stream::tests::(plain_lines_pass_through|agy_text_deltas_join_until_done|agy_tool_call_is_one_line|agy_init_and_result_notices|claude_code_blocks_decode|summarize_args_picks_truncates_and_collapses|pending_text_flushes_before_tool_and_on_finish|unknown_json_passes_through_or_drops): test$')" -eq 8
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 141: Raw Stream Files
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 141: LiveStreamHub::emit_raw sends redacted raw lines to the writer thread, which appends them to logs/raw/<run_id>/<agent_id>.jsonl, rotates each file once at max_file_bytes and keeps the newest RAW_RUNS_KEPT run dirs
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/stream_log.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1814-1831 (§9.24.3; binding)
+  - crates/orrery-core/src/stream_log.rs:69-72 (`WriterMsg`), 74-82 (`LogWriter`), 85-94 (`record_error`), 168-188 (writer thread loop), 209-240 (`emit`: redact + send pattern), 316-318 (`redactor`), 555-581 (`mod tests`, `test_config`, `make_hub`), 760-778 (`subscriber_receives_redacted_event`: secret-registration pattern)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. `emit`, `flush`, rotation of `live_stream.log`, `tail_log` and `LogFollower` behave as before. No new dependency (`uuid` is already a dependency of orrery-core).
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.24.3 ' $S && grep -q 'assert_eq!(plan.steps.len(), 144);' crates/orrery-core/src/plan.rs && ! grep -q 'pub fn emit_raw' crates/orrery-core/src/stream_log.rs
+
+[MUTATION_SPEC]
+1. stream_log.rs:16 — directly after `pub const LOG_FILE: &str = "live_stream.log";` insert:
+pub const RAW_DIR: &str = "raw";
+pub const RAW_RUNS_KEPT: usize = 5;
+2. stream_log.rs:69 `enum WriterMsg` — add the variant `Raw { path: PathBuf, line: String },` after `Line(String),`.
+3. stream_log.rs:74 `struct LogWriter` — add the field `raw_sizes: HashMap<PathBuf, u64>,` (and `raw_sizes: HashMap::new(),` where the thread builds it, stream_log.rs:171-179). Change `use std::collections::VecDeque;` to `use std::collections::{HashMap, VecDeque};`.
+4. `impl LogWriter` — add `fn write_raw(&mut self, path: &Path, line: &str)` implementing the writer steps 1–3 of §9.24.3 (run-dir creation + prune, rotation to `<agent_id>.jsonl.1`, append), with every IO error sent through `self.record_error(..)`. The prune helper is a free choice (a private fn is fine).
+5. Writer thread loop (stream_log.rs:181-186) — add the arm `WriterMsg::Raw { path, line } => writer.write_raw(&path, &line),`.
+6. `impl LiveStreamHub` — directly before `pub fn subscribe(` add `pub fn raw_path(..)` and `pub fn emit_raw(..)` exactly as §9.24.3 states (the send error message is `"LiveStreamHub writer stopped"`, as in `emit`).
+7. Tests in `stream_log::tests` (add `RAW_DIR`, `RAW_RUNS_KEPT` to the `use super::{..}` list):
+   a. `raw_lines_append_per_agent_redacted`: hub on a TempDir with `test_config()` and a redactor with `secret-token-abcdef` registered. `emit_raw(&Uuid::from_u128(1), "agy-a", r#"{"t":"secret-token-abcdef"}"#)`, then `emit_raw(&Uuid::from_u128(1), "agy-b", "two")`, then `flush()`. `raw_path(.., "agy-a")` reads exactly `{"t":"[REDACTED]"}` + `"\n"`; `raw_path(.., "agy-b")` reads `"two\n"`; `raw_path` ends with `raw/00000000-0000-0000-0000-000000000001/agy-a.jsonl`; `hub.recent(10)` is empty.
+   b. `raw_file_rotates_at_max_file_bytes`: `test_config()` (`max_file_bytes: 512`). Six `emit_raw` calls for one run and agent, each with `"a".repeat(100)`, then `flush()`. `<agent>.jsonl.1` holds 5 lines and `<agent>.jsonl` holds 1 line.
+   c. `raw_runs_pruned_to_kept`: for `i in 1..=7`: `emit_raw(&Uuid::from_u128(i), "agy-a", "x")`, `flush()`, then `std::thread::sleep(Duration::from_millis(20))`. `<log_dir>/raw` then has exactly `RAW_RUNS_KEPT` entries; the run dirs for 1 and 2 are gone and the dirs for 3..=7 exist.
+   d. `raw_disabled_when_max_files_zero`: config `LiveStreamConfig { ring_capacity: 4, max_file_bytes: 512, max_files: 0 }`. `emit_raw(..)` is `Ok(())`; after `flush()`, `<log_dir>/raw` does not exist.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -Fq 'pub const RAW_RUNS_KEPT: usize = 5;' crates/orrery-core/src/stream_log.rs && grep -Fq 'pub fn emit_raw(&self, run_id: &uuid::Uuid, agent_id: &str, line: &str) -> Result<()>' crates/orrery-core/src/stream_log.rs && grep -Fq 'WriterMsg::Raw { path, line } => writer.write_raw(&path, &line),' crates/orrery-core/src/stream_log.rs && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -cE '^stream_log::tests::(raw_lines_append_per_agent_redacted|raw_file_rotates_at_max_file_bytes|raw_runs_pruned_to_kept|raw_disabled_when_max_files_zero): test$')" -eq 4
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 142: Wrapped Live Stream
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 142: the TUI Live Stream wraps each event to the panel width (continuation rows indented two spaces) and scrolls by wrapped row
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/widgets.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1842-1858 (§9.24.5; binding)
+  - crates/orrery-tui/src/widgets.rs:443-465 (`stream_event_style`, `format_stream_event`), 467-495 (`render_live_stream`), 1007-1020 (`rect_text`, `buffer_text`), 1191-1236 (`denial_text_uses_amber_alert`: push events, `draw_app`, `inner_rect`)
+  - crates/orrery-tui/src/app.rs:140-141 (`stream`, `stream_scroll`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. app.rs is unchanged (keys, mouse wheel and `End` keep their behavior). `stream_event_style` and `format_stream_event` are unchanged. No new dependency.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.24.5 ' $S && grep -q 'assert_eq!(plan.steps.len(), 144);' crates/orrery-core/src/plan.rs && ! grep -q 'fn wrap_stream_text' crates/orrery-tui/src/widgets.rs
+
+[MUTATION_SPEC]
+1. widgets.rs:459 — directly before `fn format_stream_event(` add `const WRAP_INDENT: &str = "  ";` and `fn wrap_stream_text(text: &str, width: usize) -> Vec<String>` implementing §9.24.5 exactly.
+2. widgets.rs:467-495 `render_live_stream` — replace the body after the `inner.width == 0 || inner.height == 0` early return with the newest-first wrapped-row walk of §9.24.5. Each visible row is one `Line::from(Span::styled(row, style))`, rendered with the same `Paragraph::new(lines).style(Style::default().fg(AMBER_PRIMARY).bg(bg))` call as today (no `Wrap`).
+3. Tests in `widgets::tests`:
+   a. `wrap_stream_text_breaks_at_spaces`: `wrap_stream_text("alpha beta gamma", 11)` == `["alpha beta", "  gamma"]`; `wrap_stream_text("short", 20)` == `["short"]`; `wrap_stream_text("anything", 0)` is empty.
+   b. `wrap_stream_text_hard_breaks_and_newlines`: `wrap_stream_text("abcdefghij", 4)` == `["abcd", "  ef", "  gh", "  ij"]`; `wrap_stream_text("one\ntwo", 20)` == `["one", "  two"]`; `wrap_stream_text("abc", 2)` == `["ab", "c"]`.
+   c. `live_stream_wraps_long_lines`: `test_app()`, push one `StreamEvent::notice(words)` where `words = (0..400).map(|i| format!("w{i}")).collect::<Vec<_>>().join(" ")` (longer than the panel), then `draw_app(&app, 60, 30)`. Read `rect_text(&buf, inner_rect(regions.live_stream))`: it contains `w399`, and at least two of its rows start with `  w` (continuation rows). Then set `app.stream_scroll = 1` and draw again: the text no longer contains `w399` (scrolled up one wrapped row).
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -Fq 'fn wrap_stream_text(text: &str, width: usize) -> Vec<String>' crates/orrery-tui/src/widgets.rs && grep -Fq 'const WRAP_INDENT: &str = "  ";' crates/orrery-tui/src/widgets.rs && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^widgets::tests::(wrap_stream_text_breaks_at_spaces|wrap_stream_text_hard_breaks_and_newlines|live_stream_wraps_long_lines): test$')" -eq 3
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 143: Decoding in the AgentCli Driver
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 143: CliContainerDriver keeps every raw output line with emit_raw and emits the decoded lines (kind and text from CliStreamDecoder) instead of one raw Output event per line
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/llm.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1833-1840 (§9.24.4; binding)
+  - crates/orrery-core/src/llm.rs:26 (`use crate::stream_log::..`), 1270-1289 (`on_output`, `run_to_completion` call), 2929-2970 (`sample_cli_invocation`), 3052-3098 (`output_lines_streamed`: hub, `set_run_script`, report write)
+  - crates/orrery-core/src/cli_stream.rs (`CliStreamDecoder`, `DecodedLine`)
+  - crates/orrery-core/src/stream_log.rs (`emit_raw`, `raw_path`, `flush`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Report reading, retries, timeouts and container removal are unchanged. `output_lines_streamed` is unchanged and must still pass.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.24.4 ' $S && grep -q 'assert_eq!(plan.steps.len(), 144);' crates/orrery-core/src/plan.rs && grep -q 'pub struct CliStreamDecoder' crates/orrery-core/src/cli_stream.rs && grep -q 'pub fn emit_raw(' crates/orrery-core/src/stream_log.rs && ! grep -q 'CliStreamDecoder' crates/orrery-core/src/llm.rs
+
+[MUTATION_SPEC]
+1. llm.rs imports — add `use crate::cli_stream::{CliStreamDecoder, DecodedLine};` next to `use crate::stream_log::{LiveStreamHub, StreamEvent, StreamEventKind};`.
+2. llm.rs:1270-1279 — replace the `on_output` closure:
+   - First a `let decoder = Mutex::new(CliStreamDecoder::new());`.
+   - Then a closure `emit_decoded = |lines: Vec<DecodedLine>| { .. }` that emits one `StreamEvent` per line, with `timestamp: Timestamp::now()`, `step_number: Some(inv.step_number)`, `stage_index: Some(inv.stage_index)`, `agent_id: Some(inv.agent.agent_id.clone())`, `kind: line.kind`, `text: line.text`, ignoring each emit result with `let _ =`.
+   - Then the new `on_output = |line: String| { .. }`: `let _ = stream.emit_raw(&inv.run_id, &inv.agent.agent_id, &line);` and then `emit_decoded(..)` of `decoder.lock()`'s `decode(&line)`. When the lock is poisoned it emits `vec![DecodedLine { kind: StreamEventKind::Output, text: line }]`.
+3. llm.rs:1289 — directly after the `.await;` that ends `let run_res = ...`, insert `if let Ok(mut d) = decoder.lock() { emit_decoded(d.finish()); }`.
+4. Test in `llm::tests`, directly after `output_lines_streamed`:
+   - `cli_stream_json_decoded_and_raw_kept`, set up like `output_lines_streamed` (same hub, report write and invocation `sample_cli_invocation("cli-coder", WorkspaceMount::None, 30, None)`). The run script's output lines are these five, in order:
+     `{"event":"init","init":{"model":"gemini-4-neon-medium","tools":["run_command"]}}`
+     `{"event":"step_update","step_update":{"step_type":"agent_response","state":"ACTIVE","text_delta":"Reading "}}`
+     `{"event":"step_update","step_update":{"step_type":"tool","state":"ACTIVE","tool_name":"run_command","tool_info":{"parameters":{"CommandLine":"git status"}}}}`
+     `{"event":"step_update","step_update":{"step_type":"agent_response","state":"DONE","text_delta":"done."}}`
+     `{"event":"result","result":{"status":"SUCCESS","duration_seconds":2.0,"usage":{"total_tokens":42}}}`
+   - After `run_turn`, take `hub.recent(50)` filtered to `agent_id == Some("cli-coder")`, mapped to `(kind, text)`. It equals `[(SystemNotice, "session started (model gemini-4-neon-medium)"), (Output, "Reading"), (ToolCall, "run_command git status"), (Output, "done."), (SystemNotice, "result: SUCCESS in 2.0s, 42 tokens")]`.
+   - Then `hub.flush()`. `hub.raw_path(&inv.run_id, "cli-coder")` holds exactly those five lines, each followed by `'\n'`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -Fq 'use crate::cli_stream::{CliStreamDecoder, DecodedLine};' crates/orrery-core/src/llm.rs && grep -Fq 'let decoder = Mutex::new(CliStreamDecoder::new());' crates/orrery-core/src/llm.rs && grep -Fq 'stream.emit_raw(&inv.run_id, &inv.agent.agent_id, &line)' crates/orrery-core/src/llm.rs && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -cE '^llm::tests::(output_lines_streamed|cli_stream_json_decoded_and_raw_kept): test$')" -eq 2
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 144: README Documents the Readable Live Stream
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 144: the README documents the raw stream files, stream-json decoding and the wrapped Live Stream
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - README.md
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1860-1863 (§9.24.6; binding)
+  - README.md:88 (`LiveStream` keys row), 127 (`logs/` tree line), 136 (`logs/` bullet)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. No other README line changes.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.24.6 ' $S && grep -q 'assert_eq!(plan.steps.len(), 144);' crates/orrery-core/src/plan.rs && grep -q 'fn wrap_stream_text' crates/orrery-tui/src/widgets.rs && grep -q 'CliStreamDecoder::new()' crates/orrery-core/src/llm.rs && ! grep -Fq 'raw/<run_id>/<agent_id>.jsonl' README.md
+
+[MUTATION_SPEC]
+1. README.md:88 — in the `LiveStream` row: `` `Up` / `Down` scroll one line, `PageUp` / `PageDown` scroll 10 lines (`STREAM_PAGE_STEP`) `` → `` `Up` / `Down` scroll one row, `PageUp` / `PageDown` scroll 10 rows (`STREAM_PAGE_STEP`); long events wrap to the panel width ``
+2. README.md:127 — `└── logs/live_stream.log, .log.1, .log.2` → `└── logs/live_stream.log, .log.1, .log.2, raw/<run_id>/<agent_id>.jsonl`
+3. README.md:136 — at the end of the `logs/` bullet append: `` `logs/raw/<run_id>/<agent_id>.jsonl` keeps each AgentCli agent's raw, redacted output lines; each file is rotated once to `.jsonl.1` at `limits.live_stream_max_file_bytes`, and the newest 5 run dirs are kept. ``
+4. README.md — directly after the `logs/` bullet (before the `### Hook and gate arguments` heading), with a blank line before it, insert this paragraph:
+AgentCli agents that print `--output-format stream-json` (agy and Claude Code) are decoded for the Live Stream: assistant text as plain lines, one tool-call line per tool call (the tool and its main argument, cut at 160 characters) and a one-line result. Any other line passes through unchanged. The raw lines stay in `logs/raw/`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq '`Up` / `Down` scroll one row, `PageUp` / `PageDown` scroll 10 rows (`STREAM_PAGE_STEP`); long events wrap to the panel width' README.md && grep -Fq '└── logs/live_stream.log, .log.1, .log.2, raw/<run_id>/<agent_id>.jsonl' README.md && grep -Fq 'the newest 5 run dirs are kept.' README.md && grep -Fq 'AgentCli agents that print `--output-format stream-json` (agy and Claude Code) are decoded for the Live Stream' README.md && ! grep -Fq 'scroll one line, `PageUp`' README.md
 
 [HALT_INVARIANT]
 Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.

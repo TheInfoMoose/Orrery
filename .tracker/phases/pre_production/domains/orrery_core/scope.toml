@@ -288,3 +288,31 @@ title = "Defer without an operator, Loop continuation, limit"
 status = "closed"
 severity = "medium"
 created_at = "2026-11-20T22:51:03Z"
+
+[[items.tasks]]
+id = "TASK-0049"
+title = "Step-heading count for Phase S"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T03:14:50Z"
+
+[[items.tasks]]
+id = "TASK-0050"
+title = "Stream-json decoder (cli_stream.rs)"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T03:14:50Z"
+
+[[items.tasks]]
+id = "TASK-0051"
+title = "Raw stream files (emit_raw)"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T03:14:50Z"
+
+[[items.tasks]]
+id = "TASK-0053"
+title = "Decoding in the AgentCli driver"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T03:14:50Z"

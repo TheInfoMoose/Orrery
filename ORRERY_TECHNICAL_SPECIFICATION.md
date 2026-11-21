@@ -1759,3 +1759,105 @@ A run can set a step aside and move on. Today an operator can only Approve or Re
 #### 9.23.9 README (Step 138) and BUG-0021
 - README: "Operator decisions" adds `defer`, the `on_step_defer` hook, `on_failure = "Defer"` (start hook only), `on_retries_exhausted`, `limits.max_deferred_steps`, and exit code 4.
 - README "Hook and gate arguments": a commit hook on `on_step_pass` must treat "nothing new to commit" as success, because a rerun after `orrery reset` can pass with no new changes (BUG-0021). Orrery doesn't special-case it. The phased gate's `phased:step_commit` already does; for `neb:git_commit_documented`, see Nebulous BUG-0004.
+
+### 9.24 Phase S: readable Live Stream (Steps 139–144) (FEAT-0005)
+An AgentCli stage prints `--output-format stream-json`: one JSON object per line, which the Live Stream shows raw and cuts at the panel edge. This phase decodes agy and Claude Code stream-json into short plain lines, keeps every raw line per agent on disk, and wraps the Live Stream panel to its width, scrolling by wrapped row. Lines that aren't stream-json pass through unchanged, so other CLIs and every non-CLI event look as they do today. Decided with the operator on 2026-11-20 (Phase R planning): the raw stream is kept per agent.
+
+#### 9.24.1 Step-heading count (Step 139) (adds to §9.2)
+- plan.rs `acceptance_fixture_counts_plan_steps`: `plan.steps.len()` is `144` and the step numbers are `(1..=144)`.
+
+#### 9.24.2 Stream-json decoder (Step 140) (new module `cli_stream.rs`)
+```rust
+// crates/orrery-core/src/cli_stream.rs (pub mod cli_stream; in lib.rs)
+pub const SUMMARY_MAX_CHARS: usize = 160;
+pub const AGY_ARG_KEYS: [&str; 5] = ["CommandLine", "Path", "AbsolutePath", "Url", "Query"];
+pub const CLAUDE_ARG_KEYS: [&str; 6] = ["command", "file_path", "path", "pattern", "url", "description"];
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodedLine { pub kind: StreamEventKind, pub text: String }
+#[derive(Debug, Default)]
+pub struct CliStreamDecoder { pending: String } // agy text deltas not yet shown
+impl CliStreamDecoder {
+    pub fn new() -> Self;
+    pub fn decode(&mut self, line: &str) -> Vec<DecodedLine>;
+    pub fn finish(&mut self) -> Vec<DecodedLine>; // = the pending flush below
+}
+pub fn summarize_args(value: &Value, keys: &[&str]) -> String; // use serde_json::Value;
+```
+- **Flush:** take `pending`, split it on `'\n'`, `trim_end` each piece, drop empty pieces, and return one `Output` line per piece. Every rule below that says "flush, then X" returns the flushed lines first.
+- **`decode(line)`:**
+  1. `line.trim()` is empty → `[]` (pending is kept).
+  2. `line` is not a JSON object (parse error, or any other JSON value) → flush, then `Output` with `line.trim_end()`.
+  3. The object has a string field `event` → the agy rules. Otherwise, a string field `type` → the Claude Code rules. Otherwise → flush, then `Output` with `line.trim_end()`.
+- **agy rules** (`event`):
+  - `init` → flush, then `SystemNotice` `session started (model <init.model>)`, or `session started` when `init.model` isn't a string.
+  - `step_update` (`su` = the `step_update` object; `step_type` and `state` are its string fields):
+    - `step_type == "agent_response"`: a string `su.text_delta` is appended to `pending`. Then, when `state == "DONE"`, flush; otherwise `[]`.
+    - `step_type == "tool"` and `state == "ACTIVE"`: flush, then `ToolCall` `<tool_name> <summary>`. `tool_name` is `su.tool_name` (`tool` when missing). `summary` is `summarize_args(su.tool_info.parameters, &AGY_ARG_KEYS)`, with `Value::Null` when that path is missing. An empty summary gives `<tool_name>` alone.
+    - anything else (a tool `DONE`, `user_input`, `system_message`) → `[]`.
+  - `result` → flush, then `SystemNotice`: `result: <status>` (`result` alone when `status` isn't a string), then ` in <s>s` with `duration_seconds` as `{:.1}` when it's a number, then `, <n> tokens` with `usage.total_tokens` when it's an integer.
+  - any other `event` → `[]`.
+- **Claude Code rules** (`type`):
+  - `system` with `subtype == "init"` → flush, then `SystemNotice` `session started (model <model>)` (or `session started`).
+  - `assistant` → flush, then, for each element of the `message.content` array in order:
+    - `type == "text"`: one `Output` line per non-empty, `trim_end`ed line of `text`;
+    - `type == "tool_use"`: `ToolCall` `<name> <summarize_args(input, &CLAUDE_ARG_KEYS)>` (`<name>` alone when the summary is empty);
+    - any other block (such as `thinking`) is skipped.
+  - `result` → flush, then `SystemNotice`: `result: <subtype>` (`result` alone when missing), then ` in <s>s` with `duration_ms / 1000` as `{:.1}` when it's a number, then `, <n> turns` with `num_turns` when it's an integer.
+  - any other `type` (`user`, `stream_event`, other `system` subtypes) → `[]`.
+- **`summarize_args(value, keys)`:**
+  - An object: the first key in `keys` whose value is a non-empty string gives that string. An empty object gives `""`. Any other object gives `value.to_string()` (compact JSON).
+  - A string gives the string. `Null` gives `""`. Any other value gives `value.to_string()`.
+  - The result is then whitespace-collapsed (`split_whitespace().collect::<Vec<_>>().join(" ")`).
+  - When it's longer than `SUMMARY_MAX_CHARS` chars, it's cut to `SUMMARY_MAX_CHARS - 1` chars plus `…`.
+- The decoder never fails: any field that is missing or has the wrong type follows the "missing" branch of its rule.
+
+#### 9.24.3 Raw stream files (Step 141) (adds to §9.4, §9.11.4 writer thread)
+```rust
+// stream_log.rs
+pub const RAW_DIR: &str = "raw";
+pub const RAW_RUNS_KEPT: usize = 5;
+impl LiveStreamHub {
+    pub fn emit_raw(&self, run_id: &uuid::Uuid, agent_id: &str, line: &str) -> Result<()>;
+    pub fn raw_path(&self, run_id: &uuid::Uuid, agent_id: &str) -> PathBuf; // <log_dir>/raw/<run_id>/<agent_id>.jsonl
+}
+```
+- **`emit_raw`:** when `config.max_files == 0` → `Ok(())` with nothing written. Otherwise it redacts `line` and sends a new `WriterMsg::Raw { path: PathBuf, line: String }` (`path` = `raw_path(..)`) to the writer thread. A send error → `Error::Security { message: "LiveStreamHub writer stopped" }`. It never touches the file system, never enters the ring and never broadcasts.
+- **The writer, on `Raw { path, line }`:**
+  1. When `path`'s parent (the run dir) doesn't exist: `create_dir_all` it, then prune `<log_dir>/raw/` to the newest `RAW_RUNS_KEPT` run dirs. Newest means latest modified time, ties broken by name descending. Older ones are removed with `remove_dir_all`.
+  2. Rotation: the writer keeps each raw file's size in a `HashMap<PathBuf, u64>`, starting from the file's length on first use. When `size + line.len() + 1 > max_file_bytes`, rename `<agent_id>.jsonl` → `<agent_id>.jsonl.1` (replacing it), and the size becomes 0.
+  3. Append `line` + `'\n'`.
+  - Every IO error goes through `record_error` (the same kept-error path as `live_stream.log`). The thread carries on.
+- **Bound:** at most `RAW_RUNS_KEPT` run dirs × agents × 2 files × `max_file_bytes`.
+- **Note:** `run_id` is the checkpoint's run id, so it lives as long as the checkpoint. `orrery reset` with no step, or a fresh checkpoint, starts a new run dir.
+
+#### 9.24.4 Decoding in the AgentCli driver (Step 143) (overrides §9.11 `CliContainerDriver::run_turn` output handling)
+- Each attempt in `run_turn` makes a `Mutex<CliStreamDecoder>`.
+- `on_output(line)`:
+  - `stream.emit_raw(&inv.run_id, &inv.agent.agent_id, &line)`;
+  - then, for each `DecodedLine` from `decode(&line)`, emit a `StreamEvent` with the same `step_number`, `stage_index` and `agent_id` as today, and the decoded `kind` and `text`. A poisoned lock gives `vec![DecodedLine { kind: Output, text: line }]`.
+  - Emit errors are ignored, as today.
+- Right after `run_to_completion` returns or times out, and before the timeout check, the lines from `finish()` are emitted the same way.
+- `Output` for a plain-text line is unchanged, so the existing `output_lines_streamed` test still passes as written.
+
+#### 9.24.5 Wrapped Live Stream (Step 142) (overrides §6 Live Stream panel rendering)
+```rust
+// widgets.rs (private)
+const WRAP_INDENT: &str = "  ";
+fn wrap_stream_text(text: &str, width: usize) -> Vec<String>;
+```
+- **`wrap_stream_text`:**
+  - `width == 0` → `[]`.
+  - The text is split on `'\n'`, and each piece is wrapped in turn. The first row of the whole text holds up to `width` chars. Every later row (a wrap continuation, or the next piece) starts with `WRAP_INDENT` and holds up to `width - 2` more chars. When `width <= 2`, later rows have no indent and hold `width` chars.
+  - Within a row's capacity `c`: when the rest of the piece fits, it is the row. Otherwise, look at its first `c` chars. When the char right after them is not a space, and those `c` chars contain a space after position 0, the row ends at the last such space (`trim_end`). Otherwise the row is the `c` chars (a hard break).
+  - The text left for the next row is `trim_start`ed. An empty piece gives one row (`""`, or the indent on later rows).
+  - Widths count `char`s. A wide char can overflow its row by one cell, which ratatui clips. That's a known limit.
+- **`render_live_stream`:**
+  - Walk `app.stream` newest first.
+  - Wrap each `format_stream_event(event)` to `inner.width`, push its rows in reverse with the event's `stream_event_style`, and stop once `app.stream_scroll + inner.height` rows are collected.
+  - `scroll = app.stream_scroll.min(rows.saturating_sub(inner.height))`. The visible rows are `rows[scroll .. (scroll + inner.height).min(rows)]`, reversed back to oldest-first order.
+  - `app.stream_scroll` now counts wrapped rows from the bottom. The keys, the mouse wheel and `End` are unchanged.
+
+#### 9.24.6 README (Step 144)
+- "Project layout": `logs/raw/<run_id>/<agent_id>.jsonl` (+ `.1`), and the raw-stream bullet.
+- TUI keys: the `LiveStream` row says wrapped rows (`Up` / `Down` scroll one row).
+- A "Live Stream" paragraph: AgentCli stream-json is decoded (agy, Claude Code), the raw lines are kept per agent, and other lines pass through.
