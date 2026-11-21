@@ -4,11 +4,11 @@ schema_version = 2
 id = "TASK-0064"
 type = "task"
 title = "render_error moves to orrery_core"
-status = "open"
+status = "pending"
 severity = "medium"
 scope_ref = "inbox"
 created_at = "2026-11-21T14:50:22Z"
-updated_at = "2026-11-21T14:50:22Z"
+updated_at = "2026-11-21T15:11:40Z"
 source_ref = "STEP 152"
 
 [effort]

@@ -130,3 +130,10 @@ title = "CLI test: reset without a checkpoint"
 status = "open"
 severity = "medium"
 created_at = "2026-11-21T14:50:22Z"
+
+[[items.tasks]]
+id = "TASK-0070"
+title = "Tighten STEP 152 POST_GATE grep so it does not match render_error_includes_source"
+status = "pending"
+severity = "high"
+created_at = "2026-11-21T15:09:17Z"
