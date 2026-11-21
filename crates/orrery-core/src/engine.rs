@@ -38,6 +38,32 @@ const PASS_CHECK_AWAITING_REASON: &str = "awaiting operator approval for step pa
 const STEP_PASS_HOOK_AWAITING_REASON: &str = "hook step_pass failed";
 const MAX_HOOK_OUTPUT_BYTES: usize = 4096;
 
+const ESCALATION_NOTE_MAX_CHARS: usize = 300;
+
+/// The reason for a retries-exhausted escalation: the bare limit message, plus
+/// the last failure note (whitespace-collapsed, cut at `ESCALATION_NOTE_MAX_CHARS`).
+fn retries_exhausted_reason(max_step_retries: usize, notes: &[String]) -> String {
+    let base = format!("max step retries ({max_step_retries}) exhausted");
+    let Some(last) = notes.last() else {
+        return base;
+    };
+    let collapsed = last.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        return base;
+    }
+    let note = if collapsed.chars().count() > ESCALATION_NOTE_MAX_CHARS {
+        let mut cut: String = collapsed
+            .chars()
+            .take(ESCALATION_NOTE_MAX_CHARS - 1)
+            .collect();
+        cut.push('…');
+        cut
+    } else {
+        collapsed
+    };
+    format!("{base}; last failure: {note}")
+}
+
 pub struct DriverSet {
     pub chat: Arc<dyn AgentDriver>,
     pub cli: Arc<dyn AgentDriver>,
@@ -820,6 +846,10 @@ impl WorkflowEngine {
                                     "max step retries ({}) exhausted",
                                     self.ctx.project.max_step_retries
                                 );
+                                let escalation_reason = retries_exhausted_reason(
+                                    self.ctx.project.max_step_retries,
+                                    &step_state.notes,
+                                );
                                 if self.ctx.project.on_retries_exhausted == RetriesExhausted::Defer
                                 {
                                     return race_cancel!(
@@ -840,7 +870,7 @@ impl WorkflowEngine {
                                     self.enter_awaiting_operator(
                                         &mut state,
                                         &mut step_state,
-                                        reason,
+                                        escalation_reason,
                                         AwaitingContext::HaltOrEscalation,
                                         opts.wait_for_operator,
                                     )
@@ -2473,9 +2503,10 @@ mod tests {
     use tokio_util::sync::CancellationToken;
 
     use super::{
-        Backends, DispatchKind, DriverSet, EngineContext, EngineEvent, RunOptions, RunOutcome,
-        StageTurnRecord, WorkflowEngine, agents_pass_rule, build_engine, build_hook_role,
-        check_dispatch, compose_role_rules, merge_tool_args,
+        Backends, DispatchKind, DriverSet, ESCALATION_NOTE_MAX_CHARS, EngineContext, EngineEvent,
+        RunOptions, RunOutcome, StageTurnRecord, WorkflowEngine, agents_pass_rule, build_engine,
+        build_hook_role, check_dispatch, compose_role_rules, merge_tool_args,
+        retries_exhausted_reason,
     };
     use crate::Error;
     use crate::checkpoint::{
@@ -3746,6 +3777,35 @@ mod tests {
         assert_eq!(state.phase, EnginePhase::AwaitingOperator);
         assert!(state.awaiting_reason.is_some());
         assert_eq!(state.retry_count, 2);
+    }
+
+    #[test]
+    fn retries_exhausted_reason_names_last_failure() {
+        assert_eq!(
+            retries_exhausted_reason(2, &[]),
+            "max step retries (2) exhausted"
+        );
+        assert_eq!(
+            retries_exhausted_reason(2, &["   ".to_string()]),
+            "max step retries (2) exhausted"
+        );
+        assert_eq!(
+            retries_exhausted_reason(
+                2,
+                &[
+                    "first".to_string(),
+                    "gate failed:\n  phased:step_check\tFAIL".to_string(),
+                ],
+            ),
+            "max step retries (2) exhausted; last failure: gate failed: phased:step_check FAIL"
+        );
+
+        let long = retries_exhausted_reason(1, &["x".repeat(400)]);
+        let prefix = "max step retries (1) exhausted; last failure: ";
+        assert!(long.starts_with(prefix));
+        assert!(long.ends_with('…'));
+        let tail = long.strip_prefix(prefix).unwrap();
+        assert_eq!(tail.chars().count(), ESCALATION_NOTE_MAX_CHARS);
     }
 
     #[tokio::test]
