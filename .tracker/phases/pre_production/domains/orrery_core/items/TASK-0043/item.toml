@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0043"
 type = "task"
 title = "Defer without an operator, Loop continuation, limit"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-11-20T22:51:03Z"
-updated_at = "2026-11-20T22:51:03Z"
+updated_at = "2026-11-21T01:27:08Z"
 source_ref = "STEP 135"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 8
 iteration_count = 1
+last_timer_session = "TASK-0043@2026-11-21T01:18:13Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-21"
+commit = "e7fb679"
+summary = "STEP 135: Defer Without an Operator, Loop Continuation and the Limit (phased check PASS)"
