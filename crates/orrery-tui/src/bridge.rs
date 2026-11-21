@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use crossterm::event::{
     DisableMouseCapture, EnableMouseCapture, Event, EventStream, KeyEvent, MouseEvent,
@@ -31,6 +31,7 @@ use crate::widgets::render;
 
 const CHANNEL_CAPACITY: usize = 256;
 const TICK_INTERVAL_MS: u64 = 250;
+const DISK_POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BridgeInput {
@@ -444,6 +445,9 @@ impl EngineController {
                 if self.has_running_task() {
                     return Ok(());
                 }
+                if let Some(msg) = reload_app_from_disk(&self.store, app) {
+                    app.status_message = Some(msg);
+                }
                 self.start_run(app);
             }
             AppAction::Interrupt => {
@@ -685,6 +689,21 @@ fn load_step_statuses(
     }
 }
 
+/// Modified times (None when missing) of the files a reload reads:
+/// project.toml, phase.toml, the checkpoint and the plan, in that order.
+fn disk_stamp(store: &ConfigStore, plan_path: &Path) -> Vec<Option<SystemTime>> {
+    let orrery = store.orrery_dir();
+    [
+        orrery.join("project.toml"),
+        orrery.join(orrery_core::phase::PHASE_FILE),
+        orrery.join("checkpoints").join("workflow_state.toml"),
+        store.project_root().join(plan_path),
+    ]
+    .iter()
+    .map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
+    .collect()
+}
+
 /// Re-reads what `load_initial_app` reads and copies it into `app`, keeping
 /// focus, modal, the Live Stream and mouse capture. Returns the message to
 /// show (a load note, the awaiting reason, or the load error), if any.
@@ -776,6 +795,8 @@ pub async fn run_tui(project_root: PathBuf) -> Result<()> {
     })?;
     let mut area = Rect::new(0, 0, size.width, size.height);
     let mut regions = compute_regions_with_selection(area, &mut app);
+    let mut stamp = disk_stamp(&controller.store, &app.config.plan_path);
+    let mut last_poll = Instant::now();
 
     let loop_result: Result<()> = async {
         loop {
@@ -850,6 +871,18 @@ pub async fn run_tui(project_root: PathBuf) -> Result<()> {
 
             if controller.poll_finished(&mut app).await {
                 needs_redraw = true;
+            }
+
+            if !controller.has_running_task() && last_poll.elapsed() >= DISK_POLL_INTERVAL {
+                last_poll = Instant::now();
+                let now = disk_stamp(&controller.store, &app.config.plan_path);
+                if now != stamp {
+                    stamp = now;
+                    if let Some(msg) = reload_app_from_disk(&controller.store, &mut app) {
+                        app.status_message = Some(msg);
+                    }
+                    needs_redraw = true;
+                }
             }
 
             if effects.quit || app.should_quit {
@@ -2486,5 +2519,123 @@ mod tests {
         assert_eq!(step_ids, vec!["2"]);
         assert_eq!(app.step_statuses, vec![StepStatus::Pending]);
         assert_eq!(app.status_message, Some("Reloaded from disk".to_string()));
+    }
+
+    #[test]
+    fn disk_stamp_changes_when_phase_file_appears() {
+        let tmp = TempDir::new().expect("tempdir");
+        let global_dir = tmp.path().join("global");
+        let project_dir = tmp.path().join("project");
+        std::fs::create_dir_all(&project_dir).expect("create project dir");
+        std::fs::create_dir_all(&global_dir).expect("create global dir");
+
+        let store = ConfigStore::new(&project_dir, Some(global_dir)).expect("config store");
+        store.init_project("demo").expect("init project");
+
+        std::fs::write(
+            project_dir.join("PLAN.md"),
+            "### Completed\n| STEP 1 | done |\n### STEP 1: a\nA\n### STEP 2: b\nB\n",
+        )
+        .expect("write plan");
+
+        let mut cfg = store.load_project().expect("load project");
+        cfg.plan_path = PathBuf::from("PLAN.md");
+        cfg.step_marker = "### STEP ".into();
+        store.save_project(&cfg).expect("save project");
+
+        let before = disk_stamp(&store, Path::new("PLAN.md"));
+        assert_eq!(before.len(), 4);
+        assert!(before[1].is_none());
+
+        std::fs::write(
+            store.orrery_dir().join("phase.toml"),
+            "[[queue]]\nstep = \"2\"\n",
+        )
+        .expect("write phase.toml");
+
+        let after = disk_stamp(&store, Path::new("PLAN.md"));
+        assert!(after[1].is_some());
+        assert_ne!(after, before);
+    }
+
+    #[tokio::test]
+    async fn run_reloads_plan_before_starting() {
+        let tmp = TempDir::new().expect("tempdir");
+        let global_dir = tmp.path().join("global");
+        let project_dir = tmp.path().join("project");
+        std::fs::create_dir_all(&project_dir).expect("create project dir");
+        std::fs::create_dir_all(&global_dir).expect("create global dir");
+
+        let store = ConfigStore::new(&project_dir, Some(global_dir.clone())).expect("config store");
+        store.init_project("demo").expect("init project");
+
+        std::fs::write(
+            project_dir.join("PLAN.md"),
+            "### Completed\n| STEP 1 | done |\n### STEP 1: a\nA\n### STEP 2: b\nB\n",
+        )
+        .expect("write plan");
+
+        let mut cfg = store.load_project().expect("load project");
+        cfg.plan_path = PathBuf::from("PLAN.md");
+        cfg.step_marker = "### STEP ".into();
+        store.save_project(&cfg).expect("save project");
+
+        let mut app = load_initial_app(&store, &project_dir).expect("load initial app");
+        let step_ids: Vec<&str> = app
+            .plan
+            .as_ref()
+            .expect("plan loaded")
+            .steps
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect();
+        assert_eq!(step_ids, vec!["1", "2"]);
+
+        std::fs::write(
+            store.orrery_dir().join("phase.toml"),
+            "[[queue]]\nstep = \"2\"\n",
+        )
+        .expect("write phase.toml");
+
+        let driver = Arc::new(MockAgentDriver::new());
+        driver.set_delay(Duration::from_secs(60));
+        driver.push(
+            "orch",
+            Ok(AgentReport {
+                status: ReportStatus::StepPassed,
+                summary: "passed".into(),
+                target_stage: None,
+                allocations: Vec::new(),
+                feedback: None,
+                artifacts: Vec::new(),
+            }),
+        );
+        let driver_for_factory = Arc::clone(&driver);
+
+        let mut controller = EngineController::new(
+            ConfigStore::new(&project_dir, Some(global_dir)).expect("store"),
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver_for_factory) as _))),
+        );
+
+        controller
+            .handle(&AppAction::Run, &mut app)
+            .await
+            .expect("run");
+
+        let step_ids: Vec<&str> = app
+            .plan
+            .as_ref()
+            .expect("plan loaded")
+            .steps
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect();
+        assert_eq!(step_ids, vec!["2"]);
+
+        controller
+            .handle(&AppAction::Interrupt, &mut app)
+            .await
+            .expect("stop");
+        controller.shutdown(&mut app).await;
     }
 }
