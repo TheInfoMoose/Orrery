@@ -291,6 +291,9 @@ impl App {
                     StepStatus::Passed => {
                         self.run_passed = self.run_passed.saturating_add(1);
                     }
+                    StepStatus::Deferred => {
+                        self.awaiting_operator = false;
+                    }
                     StepStatus::Pending => {}
                 }
             }
@@ -1681,6 +1684,17 @@ mod tests {
         assert!(app.stream_scroll > 0);
         app.handle_key_event(key(KeyCode::End));
         assert_eq!(app.stream_scroll, 0);
+    }
+
+    #[test]
+    fn deferred_status_change_clears_awaiting() {
+        let mut app = make_app();
+        app.awaiting_operator = true;
+        app.apply_engine_event(&EngineEvent::StepStatusChanged {
+            step_number: 1,
+            status: StepStatus::Deferred,
+        });
+        assert!(!app.awaiting_operator);
     }
 
     #[test]

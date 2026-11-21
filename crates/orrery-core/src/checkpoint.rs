@@ -232,6 +232,7 @@ pub enum StepStatus {
     Passed,
     AwaitingOperator,
     Failed,
+    Deferred,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,6 +288,8 @@ pub struct WorkflowCheckpoint {
     pub active_stage_index: Option<usize>,
     pub retry_count: usize,
     pub steps_passed_this_run: usize,
+    #[serde(default)]
+    pub steps_deferred_this_run: usize,
     pub phase: EnginePhase,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub awaiting_reason: Option<String>,
@@ -334,6 +337,7 @@ impl WorkflowCheckpoint {
             active_stage_index: None,
             retry_count: 0,
             steps_passed_this_run: 0,
+            steps_deferred_this_run: 0,
             phase: EnginePhase::Idle,
             awaiting_reason: None,
             operator_decision: None,
@@ -398,6 +402,9 @@ impl WorkflowCheckpoint {
                     });
                 }
                 changed_steps.push(i);
+                if status == StepStatus::Deferred {
+                    self.step_statuses[i] = StepStatus::Pending;
+                }
             }
         }
 
@@ -498,7 +505,11 @@ impl WorkflowCheckpoint {
                     }
                     changed_steps.push(i);
                 }
-                new_statuses.push(status);
+                if old_hash != step.sha256_hex && status == StepStatus::Deferred {
+                    new_statuses.push(StepStatus::Pending);
+                } else {
+                    new_statuses.push(status);
+                }
             } else {
                 new_statuses.push(StepStatus::Pending);
                 appended += 1;
@@ -1263,6 +1274,75 @@ extra = 123
         mgr.clear_step(2).unwrap();
         assert!(mgr.load_reports(2, None).unwrap().is_empty());
         assert!(mgr.clear_step(9).is_ok());
+    }
+
+    #[test]
+    fn deferred_step_round_trips_and_old_checkpoints_default_counter() {
+        let plan = three_step_plan();
+        let mut cp = WorkflowCheckpoint::new(&plan);
+        assert_eq!(cp.steps_deferred_this_run, 0);
+        cp.step_statuses[1] = StepStatus::Deferred;
+        cp.steps_deferred_this_run = 1;
+        let text = toml::to_string(&cp).unwrap();
+        let back: WorkflowCheckpoint = toml::from_str(&text).unwrap();
+        assert_eq!(back.step_statuses[1], StepStatus::Deferred);
+        assert_eq!(back.steps_deferred_this_run, 1);
+        let without_counter: String = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("steps_deferred_this_run"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let old: WorkflowCheckpoint = toml::from_str(&without_counter).unwrap();
+        assert_eq!(old.steps_deferred_this_run, 0);
+    }
+
+    #[test]
+    fn edited_deferred_step_becomes_pending() {
+        let plan = three_step_plan();
+        let edited = ImplementationPlan::parse(
+            "## Step 1: alpha\nbody one\n## Step 2: beta\nedited body two\n## Step 3: gamma\nbody three\n",
+            "## Step ",
+        )
+        .unwrap();
+
+        let mut by_id = WorkflowCheckpoint::new(&plan);
+        by_id.step_statuses[1] = StepStatus::Deferred;
+        by_id.step_statuses[2] = StepStatus::Deferred;
+        by_id.reconcile(&edited).unwrap();
+        assert_eq!(
+            by_id.step_statuses,
+            vec![
+                StepStatus::Pending,
+                StepStatus::Pending,
+                StepStatus::Deferred
+            ]
+        );
+
+        let mut legacy = WorkflowCheckpoint::new(&plan);
+        legacy.step_ids.clear();
+        legacy.step_statuses[1] = StepStatus::Deferred;
+        legacy.step_statuses[2] = StepStatus::Deferred;
+        legacy.reconcile(&edited).unwrap();
+        assert_eq!(
+            legacy.step_statuses,
+            vec![
+                StepStatus::Pending,
+                StepStatus::Pending,
+                StepStatus::Deferred
+            ]
+        );
+    }
+
+    #[test]
+    fn deferred_step_resets_and_marks_passed() {
+        let plan = three_step_plan();
+        let mut cp = WorkflowCheckpoint::new(&plan);
+        cp.step_statuses[1] = StepStatus::Deferred;
+        cp.reset_from(2).unwrap();
+        assert_eq!(cp.step_statuses[1], StepStatus::Pending);
+        cp.step_statuses[2] = StepStatus::Deferred;
+        cp.mark_passed(2, "validated on the host").unwrap();
+        assert_eq!(cp.step_statuses[2], StepStatus::Passed);
     }
 
     #[test]

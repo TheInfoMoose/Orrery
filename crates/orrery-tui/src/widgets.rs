@@ -266,12 +266,13 @@ fn step_status_badge(status: StepStatus) -> &'static str {
         StepStatus::Passed => "[✓]",
         StepStatus::AwaitingOperator => "[?]",
         StepStatus::Failed => "[!]",
+        StepStatus::Deferred => "[»]",
     }
 }
 
 fn step_status_style(status: StepStatus, bg: Color) -> Style {
     match status {
-        StepStatus::Pending => muted().bg(bg),
+        StepStatus::Pending | StepStatus::Deferred => muted().bg(bg),
         StepStatus::InProgress => Style::default()
             .fg(AMBER_BRIGHT)
             .bg(bg)
