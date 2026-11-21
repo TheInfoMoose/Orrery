@@ -458,7 +458,19 @@ if [[ "$MODE" == "commit" ]]; then
         { echo "STEP ${STEP_ID}: the tree changed since the passing check; run check again" >&2; exit 1; }
     [[ "$FAIL" -eq 0 ]] || { echo "STEP ${STEP_ID}: scope check fails now; not committing" >&2; exit 1; }
     git diff --cached --quiet || { echo "the index has staged changes; commit stages only the step's files" >&2; exit 2; }
-    [[ ${#STEP_PATHS[@]} -gt 0 ]] || { echo "STEP ${STEP_ID}: no step files changed; nothing to commit" >&2; exit 1; }
+    if [[ ${#STEP_PATHS[@]} -eq 0 ]]; then
+        # BUG-0021: a rerun after a pass (e.g. orrery reset) has nothing new to commit.
+        # Success when the step's commit already exists; a real no-op step still fails.
+        PREV="$(git log -n1 --format=%h -F --grep="STEP ${STEP_ID}: " HEAD)"
+        if [[ -n "$PREV" ]]; then
+            echo "STEP ${STEP_ID}: already committed ${PREV}; nothing new to commit."
+            log_line "$STEP_ID" committed-earlier "$PREV" "rerun, no new changes"
+            rm -f "$CURRENT"
+            exit 0
+        fi
+        echo "STEP ${STEP_ID}: no step files changed; nothing to commit" >&2
+        exit 1
+    fi
     git add -A -- "${STEP_PATHS[@]}"
     BODY="Phased workflow: committed by Hydrogen after phased-step.sh check PASS."
     [[ "$AMENDED" -eq 1 ]] && BODY+=$'\n'"Amended: ${AMEND} (pending Claude phase review)."
