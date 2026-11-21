@@ -4,11 +4,11 @@ schema_version = 2
 id = "TASK-0048"
 type = "task"
 title = "STEP 137 amendment (L1): use grep -Fq for vec!["
-status = "pending"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-11-21T01:53:16Z"
-updated_at = "2026-11-21T01:53:21Z"
+updated_at = "2026-11-21T02:23:35Z"
 
 [effort]
 logged_time_minutes = 0
@@ -16,4 +16,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-21"
+commit = "f0bcb71"
+summary = "Amendment ratified: STEP 137 POST_GATE now uses grep -Fq in the plan; .phased/amendments/137.toml removed"

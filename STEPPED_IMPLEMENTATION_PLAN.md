@@ -25,7 +25,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase R, frozen until the phase review):** a run can set a step aside and move on. `OperatorDecision::Defer` (CLI `orrery defer`, TUI `d`), `on_retries_exhausted = Defer` and a start hook with `on_failure = Defer` mark the step `Deferred` after the `on_step_defer` hook runs; Loop mode continues past deferrals and stops at `limits.max_deferred_steps`. Done when Steps 130–138 are committed and the Phase R review passes; then the phased Orrery profile switches to Loop mode and `phased-orrery-run` is deleted. Design: spec §9.23 (`ORRERY_TECHNICAL_SPECIFICATION.md:1710-1761`).
+**Phase goal:** _none in flight. Phase R (Steps 130–138, native defer) passed review 2026-11-21; Phase S is next._
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -33,17 +33,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 ### Up Next
 
-| # | Step | Command | Scope | Target Files | Waits on |
-| :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 130** | `/goal` | Step-heading count for Phase R | `crates/orrery-core/src/plan.rs` | — |
-| 2 | **STEP 131** | `/goal` | `Deferred` step status | `crates/orrery-core/src/checkpoint.rs`, `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` | — |
-| 3 | **STEP 132** | `/goal` | Defer hook event, retries policy, defer limit | `crates/orrery-core/src/config.rs`, `crates/orrery-core/src/engine.rs`, `crates/orrery-cli/src/args.rs` | — |
-| 4 | **STEP 133** | `/goal` | `Deferred` / `DeferLimitReached` run outcomes | `crates/orrery-core/src/engine.rs`, `crates/orrery-cli/src/commands.rs`, `crates/orrery-tui/src/app.rs` | — |
-| 5 | **STEP 134** | `/boost` | Defer decision and `defer_step` | `crates/orrery-core/src/checkpoint.rs`, `crates/orrery-core/src/engine.rs` | — |
-| 6 | **STEP 135** | `/boost` | Defer without an operator, Loop continuation, limit | `crates/orrery-core/src/config.rs`, `crates/orrery-core/src/engine.rs`, `crates/orrery-cli/src/args.rs` | — |
-| 7 | **STEP 136** | `/goal` | `orrery defer --reason` | `crates/orrery-cli/src/args.rs`, `crates/orrery-cli/src/commands.rs` | — |
-| 8 | **STEP 137** | `/goal` | TUI Defer action (`d`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/bridge.rs`, `crates/orrery-cli/src/commands.rs` (test helper) | — |
-| 9 | **STEP 138** | `/goal` | README documents defer | `README.md` | — |
+_Empty: Phase R is complete. Phase S is not yet planned (outline under Future phases)._
 
 ### Completed
 
@@ -184,6 +174,15 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 127** | **COMPLETED** (2026-11-20, phased: Hydrogen `check` PASS, commit `402df18`; Claude phase review PASS) | `/goal` | Reject reserved role ids (BUG-0005) | `crates/orrery-core/src/config.rs` |
 | **STEP 128** | **COMPLETED** (2026-11-20, phased: Hydrogen `check` PASS, commit `68cc301`; Claude phase review PASS) | `/goal` | Stage header resets `slot_scroll` (BUG-0011) | `crates/orrery-tui/src/app.rs` |
 | **STEP 129** | **COMPLETED** (2026-11-20, phased: Hydrogen `check` PASS, commit `e598fa7`; Claude phase review PASS) | `/goal` | Operator decisions without `unreachable!()` (TASK-0004) | `crates/orrery-tui/src/bridge.rs` |
+| **STEP 130** | **COMPLETED** (2026-11-21, phased: Hydrogen `check` PASS, commit `fb4c083`; Claude phase review PASS) | `/goal` | Step-heading count for Phase R | `crates/orrery-core/src/plan.rs` |
+| **STEP 131** | **COMPLETED** (2026-11-21, phased: Hydrogen `check` PASS, commit `3f429be`; Claude phase review PASS) | `/goal` | `Deferred` step status | `crates/orrery-core/src/checkpoint.rs`, `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` |
+| **STEP 132** | **COMPLETED** (2026-11-21, phased: Hydrogen `check` PASS, commit `b61f483`; Claude phase review PASS) | `/goal` | Defer hook event, retries policy, defer limit | `crates/orrery-core/src/config.rs`, `crates/orrery-core/src/engine.rs`, `crates/orrery-cli/src/args.rs` |
+| **STEP 133** | **COMPLETED** (2026-11-21, phased: Hydrogen `check` PASS, commit `269436a`; Claude phase review PASS) | `/goal` | `Deferred` / `DeferLimitReached` run outcomes | `crates/orrery-core/src/engine.rs`, `crates/orrery-cli/src/commands.rs`, `crates/orrery-tui/src/app.rs` |
+| **STEP 134** | **COMPLETED** (2026-11-21, phased: Hydrogen `check` PASS, commit `5d3941c`; Claude phase review PASS) | `/boost` | Defer decision and `defer_step` | `crates/orrery-core/src/checkpoint.rs`, `crates/orrery-core/src/engine.rs` |
+| **STEP 135** | **COMPLETED** (2026-11-21, phased: Hydrogen `check` PASS, commit `e7fb679`; Claude phase review PASS) | `/boost` | Defer without an operator, Loop continuation, limit | `crates/orrery-core/src/config.rs`, `crates/orrery-core/src/engine.rs`, `crates/orrery-cli/src/args.rs` |
+| **STEP 136** | **COMPLETED** (2026-11-21, phased: Hydrogen `check` PASS, commit `07ed513`; Claude phase review PASS) | `/goal` | `orrery defer --reason` | `crates/orrery-cli/src/args.rs`, `crates/orrery-cli/src/commands.rs` |
+| **STEP 137** | **COMPLETED** (2026-11-21, phased: Hydrogen `check` PASS, commit `f0bcb71`, L1 amendment ratified (`grep -Fq`); Claude phase review PASS) | `/goal` | TUI Defer action (`d`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/bridge.rs`, `crates/orrery-cli/src/commands.rs` (test helper) |
+| **STEP 138** | **COMPLETED** (2026-11-21, phased: Hydrogen `check` PASS, commit `421d53c`; Claude phase review PASS) | `/goal` | README documents defer | `README.md` |
 
 ### Future phases
 
@@ -7918,7 +7917,7 @@ S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.23.8 ' $S && grep -q 'as
         );
 
 [POST_GATE]
-cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'Modal::DeferReason { input } =>' crates/orrery-tui/src/app.rs && grep -q 'Modal::DeferReason { input } =>' crates/orrery-tui/src/widgets.rs && grep -q '" Defer Step "' crates/orrery-tui/src/widgets.rs && grep -q "KeyCode::Char('d') if self.approve_visible() =>" crates/orrery-tui/src/app.rs && grep -q 'AppAction::Defer(reason) => {' crates/orrery-tui/src/bridge.rs && grep -q 'AppAction::Defer(r) => Some(vec![' crates/orrery-cli/src/commands.rs && grep -q 'AppAction::Defer("re-plan".to_string()),' crates/orrery-cli/src/commands.rs && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^(app::tests::d_key_opens_defer_modal_and_enter_defers|bridge::tests::defer_reaches_operator_channel_with_reason): test$')" -eq 2
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'Modal::DeferReason { input } =>' crates/orrery-tui/src/app.rs && grep -q 'Modal::DeferReason { input } =>' crates/orrery-tui/src/widgets.rs && grep -q '" Defer Step "' crates/orrery-tui/src/widgets.rs && grep -q "KeyCode::Char('d') if self.approve_visible() =>" crates/orrery-tui/src/app.rs && grep -q 'AppAction::Defer(reason) => {' crates/orrery-tui/src/bridge.rs && grep -Fq 'AppAction::Defer(r) => Some(vec![' crates/orrery-cli/src/commands.rs && grep -q 'AppAction::Defer("re-plan".to_string()),' crates/orrery-cli/src/commands.rs && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^(app::tests::d_key_opens_defer_modal_and_enter_defers|bridge::tests::defer_reaches_operator_channel_with_reason): test$')" -eq 2
 
 [HALT_INVARIANT]
 Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
