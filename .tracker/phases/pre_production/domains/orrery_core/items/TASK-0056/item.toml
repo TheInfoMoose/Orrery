@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0056"
 type = "task"
 title = "Keyutils test behind live-backends; heading count; README"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-11-21T04:55:28Z"
-updated_at = "2026-11-21T04:55:28Z"
+updated_at = "2026-11-21T05:12:10Z"
 source_ref = "STEP 145"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 3
 iteration_count = 1
+last_timer_session = "TASK-0056@2026-11-21T05:08:33Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-21"
+commit = "728eced"
+summary = "STEP 145: Keyutils Test Behind live-backends (phased check PASS)"
