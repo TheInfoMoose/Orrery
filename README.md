@@ -61,9 +61,10 @@ orrery workflow show
 # 7. Run one plan step headlessly (or run `orrery` with no subcommand for the TUI)
 orrery run
 
-# 8. When a step is awaiting an operator decision, approve or reject and resume
+# 8. When a step is awaiting an operator decision, approve, reject or defer it, then resume
 orrery approve
 orrery reject --feedback "needs test coverage"
+orrery defer --reason "re-plan at phase review"
 orrery resume
 
 # 9. View redacted live-stream logs and check workflow status
@@ -92,6 +93,7 @@ Launch the TUI with `orrery` (or `orrery <PATH>`).
 | `Esc` | Close the active modal or cancel text entry (in `Help` and `Settings`, `Esc`, `Enter`, or `q` close the modal) |
 | `Ctrl+C` | Interrupt the running workflow cleanly (does nothing when idle; does not quit) |
 | `m` | Toggle mouse capture (`[Mouse: ON\|OFF]`); turn off to use native terminal text selection in the live stream |
+| `d` | While a step awaits the operator: open the `Defer Step` modal; type a reason and press `Enter` to defer the step (an empty reason is ignored), or `Esc` to cancel |
 | `q` | Quit when not editing text (prompts for confirmation while a workflow is running) |
 | `?` | Open the Help modal |
 | Mouse left-click / wheel | Focus and activate controls via hit-testing; scroll the panel under the cursor (when mouse capture is on) |
@@ -154,6 +156,10 @@ orrery gate args neb:gate_run '{"profile":"ci"}'
 
 `orrery gate args <tool> '{}'` removes a gate's args; `gate set` drops args for tools no longer listed; `gate clear` clears them.
 
+Defer sets a step aside and moves on. The operator decides it (`orrery defer --reason <TEXT>`, or `d` in the TUI); `on_retries_exhausted = "Defer"` decides it when retries run out; a start hook with `on_failure = "Defer"` decides it when the hook fails. Before the step becomes `Deferred` (`[»]` in the TUI), the `on_step_defer` hook runs with the reason in `orrery.defer_reason`; if that hook fails with `on_failure = "Halt"`, the step awaits the operator instead. `on_failure = "Defer"` is valid only on `on_step_start`. In `Run` mode a deferred step ends the run with exit code 4. In `Loop` mode the run moves on to the next pending step, and stops with exit code 3 once more than `limits.max_deferred_steps` steps were deferred in the run (`0`, the default, means no limit). `orrery reset --step <ID>` makes a deferred step pending again, and so does editing its block.
+
+A commit hook on `on_step_pass` must treat "nothing new to commit" as success: a rerun after `orrery reset` can pass a step without new changes, and Orrery does not special-case it (BUG-0021).
+
 ### Roles, protocol and skills
 
 Every agent's system prompt starts with an "Orrery protocol" section that Orrery generates from its report checks (allowed statuses for the role, required fields, and for the orchestrator the dispatch and pass rules), so rules files never repeat it. The rules file (`roles/<role_id>.md`) holds the role's scope and behavior; `orrery init` writes starting rules for the orchestrator, coder and validator. A skill is a markdown file `skills/<name>.md` (project, or the global catalog; project wins); a role lists skills by name, and each is appended to its rules under `# Skill: <name>`. A missing skill fails the run before any agent starts.
@@ -176,7 +182,7 @@ orrery role skills coder repo-rules
 
 ### Project settings
 
-`orrery config set <KEY> <VALUE>` updates one of the nine settable project fields (`validation_mode`, `max_step_retries`, `max_concurrent_agents`, `limits.max_tool_calls`, `limits.model_idle_timeout_secs`, `limits.mcp_call_timeout_secs`, `limits.live_stream_ring_capacity`, `limits.live_stream_max_file_bytes`, `limits.live_stream_max_files`) and validates before saving. `orrery config show [--json]` prints the project configuration plus every catalog entry marked `global`, `project`, or `project_overrides_global`. `config show` ends its project section with `limits (effective):`, the limits in force even when `project.toml` leaves them out.
+`orrery config set <KEY> <VALUE>` updates one of the eleven settable project fields (`validation_mode`, `max_step_retries`, `max_concurrent_agents`, `on_retries_exhausted` (`await-operator` or `defer`), `limits.max_tool_calls`, `limits.model_idle_timeout_secs`, `limits.mcp_call_timeout_secs`, `limits.live_stream_ring_capacity`, `limits.live_stream_max_file_bytes`, `limits.live_stream_max_files`, `limits.max_deferred_steps`) and validates before saving. `orrery config show [--json]` prints the project configuration plus every catalog entry marked `global`, `project`, or `project_overrides_global`. `config show` ends its project section with `limits (effective):`, the limits in force even when `project.toml` leaves them out.
 
 ```bash
 orrery config set validation_mode agents
