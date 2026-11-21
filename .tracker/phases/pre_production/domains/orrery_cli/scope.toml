@@ -134,13 +134,13 @@ created_at = "2026-11-21T14:50:22Z"
 [[items.tasks]]
 id = "TASK-0070"
 title = "Tighten STEP 152 POST_GATE grep so it does not match render_error_includes_source"
-status = "pending"
+status = "closed"
 severity = "high"
 created_at = "2026-11-21T15:09:17Z"
 
 [[items.tasks]]
 id = "TASK-0071"
 title = "Fix STEP 156 POST_GATE marker grep incompatible with rustfmt"
-status = "pending"
+status = "closed"
 severity = "high"
 created_at = "2026-11-21T15:18:25Z"

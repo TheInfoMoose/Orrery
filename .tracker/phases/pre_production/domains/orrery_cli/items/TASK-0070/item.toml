@@ -4,11 +4,11 @@ schema_version = 2
 id = "TASK-0070"
 type = "task"
 title = "Tighten STEP 152 POST_GATE grep so it does not match render_error_includes_source"
-status = "pending"
+status = "closed"
 severity = "high"
 scope_ref = "orrery_cli"
 created_at = "2026-11-21T15:09:17Z"
-updated_at = "2026-11-21T15:09:17Z"
+updated_at = "2026-11-21T18:05:10Z"
 
 [effort]
 logged_time_minutes = 0
@@ -16,4 +16,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-21"
+commit = "7e8fa9b"
+summary = "Closed via neb CLI"
