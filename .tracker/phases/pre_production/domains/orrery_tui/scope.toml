@@ -164,7 +164,7 @@ created_at = "2026-11-21T20:03:21Z"
 [[items.tasks]]
 id = "TASK-0075"
 title = "Direct keys for every control"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-21T20:03:21Z"
 
