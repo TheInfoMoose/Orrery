@@ -13,6 +13,7 @@ use crate::checkpoint::{
     AgentReport, MAX_SUMMARY_BYTES, StampedReport, SubtaskAllocation, allowed_statuses,
     report_json_schema, requires_feedback,
 };
+use crate::cli_stream::{CliStreamDecoder, DecodedLine};
 use crate::config::{
     AgentBackend, AgentConfig, InferenceConfig, RoleConfig, RoleKind, ValidationMode,
     WorkspaceMount, atomic_write, format_mapped_tool_name,
@@ -1267,15 +1268,29 @@ impl AgentDriver for CliContainerDriver {
                 auto_remove: false,
             };
 
+            let decoder = Mutex::new(CliStreamDecoder::new());
+            let emit_decoded = |lines: Vec<DecodedLine>| {
+                for line in lines {
+                    let _ = stream.emit(StreamEvent {
+                        timestamp: Timestamp::now(),
+                        step_number: Some(inv.step_number),
+                        stage_index: Some(inv.stage_index),
+                        agent_id: Some(inv.agent.agent_id.clone()),
+                        kind: line.kind,
+                        text: line.text,
+                    });
+                }
+            };
             let on_output = |line: String| {
-                let _ = stream.emit(StreamEvent {
-                    timestamp: Timestamp::now(),
-                    step_number: Some(inv.step_number),
-                    stage_index: Some(inv.stage_index),
-                    agent_id: Some(inv.agent.agent_id.clone()),
-                    kind: StreamEventKind::Output,
-                    text: line,
-                });
+                let _ = stream.emit_raw(&inv.run_id, &inv.agent.agent_id, &line);
+                let decoded = match decoder.lock() {
+                    Ok(mut d) => d.decode(&line),
+                    Err(_) => vec![DecodedLine {
+                        kind: StreamEventKind::Output,
+                        text: line,
+                    }],
+                };
+                emit_decoded(decoded);
             };
 
             let run_res = tokio::time::timeout(
@@ -1287,6 +1302,10 @@ impl AgentDriver for CliContainerDriver {
                 ),
             )
             .await;
+
+            if let Ok(mut d) = decoder.lock() {
+                emit_decoded(d.finish());
+            }
 
             let exit_res = match run_res {
                 Ok(res) => res,
@@ -3095,6 +3114,91 @@ mod tests {
             .map(|e| e.text.as_str())
             .collect();
         assert_eq!(output_texts, vec!["compiling crate", "all tests green"]);
+    }
+
+    #[tokio::test]
+    async fn cli_stream_json_decoded_and_raw_kept() {
+        let tmp = TempDir::new().unwrap();
+        let hub = LiveStreamHub::new(
+            tmp.path().join("logs"),
+            LiveStreamConfig::default(),
+            Arc::new(SecretRedactor::new()),
+        )
+        .unwrap();
+        let mcp = McpGatekeeper::new();
+        let secrets = Arc::new(crate::security::InMemorySecretStore::new());
+        let backend = Arc::new(crate::docker::MockContainerBackend::new());
+
+        let raw_lines = vec![
+            r#"{"event":"init","init":{"model":"gemini-4-neon-medium","tools":["run_command"]}}"#
+                .to_string(),
+            r#"{"event":"step_update","step_update":{"step_type":"agent_response","state":"ACTIVE","text_delta":"Reading "}}"#
+                .to_string(),
+            r#"{"event":"step_update","step_update":{"step_type":"tool","state":"ACTIVE","tool_name":"run_command","tool_info":{"parameters":{"CommandLine":"git status"}}}}"#
+                .to_string(),
+            r#"{"event":"step_update","step_update":{"step_type":"agent_response","state":"DONE","text_delta":"done."}}"#
+                .to_string(),
+            r#"{"event":"result","result":{"status":"SUCCESS","duration_seconds":2.0,"usage":{"total_tokens":42}}}"#
+                .to_string(),
+        ];
+        let script_lines = raw_lines.clone();
+
+        backend.set_run_script(Box::new(move |spec, _stdin| {
+            let out_host = find_mount_host(spec, "/orrery/out");
+            let report = AgentReport {
+                status: ReportStatus::Complete,
+                summary: "Decoded stream JSON.".to_string(),
+                feedback: None,
+                artifacts: Vec::new(),
+                target_stage: None,
+                allocations: Vec::new(),
+            };
+            std::fs::write(
+                out_host.join("report.toml"),
+                toml::to_string(&report).unwrap(),
+            )
+            .unwrap();
+            (script_lines.clone(), 0)
+        }));
+
+        let driver = CliContainerDriver::new(backend, secrets, tmp.path().to_path_buf());
+        let inv = sample_cli_invocation("cli-coder", WorkspaceMount::None, 30, None);
+        let report = driver.run_turn(&inv, &mcp, &hub).await.unwrap();
+        assert_eq!(report.status, ReportStatus::Complete);
+
+        let events = hub.recent(50).unwrap();
+        let decoded: Vec<(StreamEventKind, String)> = events
+            .into_iter()
+            .filter(|e| e.agent_id.as_deref() == Some("cli-coder"))
+            .map(|e| (e.kind, e.text))
+            .collect();
+        assert_eq!(
+            decoded,
+            vec![
+                (
+                    StreamEventKind::SystemNotice,
+                    "session started (model gemini-4-neon-medium)".to_string(),
+                ),
+                (StreamEventKind::Output, "Reading".to_string()),
+                (
+                    StreamEventKind::ToolCall,
+                    "run_command git status".to_string(),
+                ),
+                (StreamEventKind::Output, "done.".to_string()),
+                (
+                    StreamEventKind::SystemNotice,
+                    "result: SUCCESS in 2.0s, 42 tokens".to_string(),
+                ),
+            ]
+        );
+
+        hub.flush().unwrap();
+        let raw_content = std::fs::read_to_string(hub.raw_path(&inv.run_id, "cli-coder")).unwrap();
+        let expected_raw = raw_lines
+            .iter()
+            .map(|line| format!("{line}\n"))
+            .collect::<String>();
+        assert_eq!(raw_content, expected_raw);
     }
 
     #[tokio::test]
