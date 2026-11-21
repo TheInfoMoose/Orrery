@@ -234,10 +234,7 @@ fn redact_prefixed(text: &str, prefix: &str, min_len: usize, allowed: fn(char) -
 mod tests {
     use std::error::Error as StdError;
 
-    use super::{
-        InMemorySecretStore, KeyringBackend, OsKeyringStore, REDACTED, SecretRedactor, SecretStore,
-        SecretValue,
-    };
+    use super::*;
     use crate::Error;
 
     #[test]
@@ -338,6 +335,7 @@ mod tests {
         assert_eq!(err.to_string(), "keychain error");
     }
 
+    #[cfg(feature = "live-backends")]
     #[test]
     fn os_keyring_store_constructed_from_keyutils_exercises_store_ops() {
         let keyutils_store =

@@ -272,7 +272,7 @@ cargo test --workspace --locked --features orrery-core/live-backends
 
 Required environment variables and keychain setup for the full suite:
 
-- `live_keyring`: Uses the OS keychain directly (service `orrery.test`, account `testuser`); requires an active D-Bus Secret Service session or kernel `keyutils`.
+- `live_keyring`: Uses the OS keychain directly (service `orrery.test`, account `testuser`); requires an active D-Bus Secret Service session or kernel `keyutils`. The unit test `security::tests::os_keyring_store_constructed_from_keyutils_exercises_store_ops` runs under the same feature and needs kernel `keyutils`, which Docker's default seccomp profile blocks.
 - `ORRERY_LIVE_MCP_CMD`: Executable name or command for a stdio MCP server (`live_mcp`).
 - `ORRERY_LIVE_MCP_TOOL` and `ORRERY_LIVE_MCP_ARGS`: Tool name on that server and a JSON object of arguments (default `{}`), used by `live_stdio_call_with_merged_args` (`live_mcp`); the test adds the `orrery` object itself and asserts the result is not an error.
 - `ORRERY_LIVE_IMAGE`: Small container image with `/bin/sh`, such as `busybox:1.37` (`live_docker`).
