@@ -299,7 +299,7 @@ created_at = "2026-11-21T03:14:50Z"
 [[items.tasks]]
 id = "TASK-0050"
 title = "Stream-json decoder (cli_stream.rs)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-21T03:14:50Z"
 

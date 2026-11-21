@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0050"
 type = "task"
 title = "Stream-json decoder (cli_stream.rs)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-11-21T03:14:50Z"
-updated_at = "2026-11-21T03:14:50Z"
+updated_at = "2026-11-21T03:27:14Z"
 source_ref = "STEP 140"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 4
 iteration_count = 1
+last_timer_session = "TASK-0050@2026-11-21T03:22:51Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-21"
+commit = "d7503c1"
+summary = "STEP 140: Stream-json Decoder (phased check PASS)"
