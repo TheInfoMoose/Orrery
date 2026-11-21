@@ -1050,31 +1050,48 @@ fn map_inspect_state(state: Option<&bollard::models::ContainerState>) -> Contain
 }
 
 const MAX_OUTPUT_LINE_BYTES: usize = 4096;
+/// Line cap for AgentCli output: stream-json events carry whole tool outputs.
+pub(crate) const AGENT_CLI_MAX_LINE_BYTES: usize = 1024 * 1024;
+/// The smallest cap: one UTF-8 char is at most 4 bytes.
+const MIN_LINE_CAP_BYTES: usize = 4;
 
-fn char_cut(bytes: &[u8]) -> usize {
-    match std::str::from_utf8(&bytes[..MAX_OUTPUT_LINE_BYTES]) {
-        Ok(_) => MAX_OUTPUT_LINE_BYTES,
+fn char_cut(bytes: &[u8], cap: usize) -> usize {
+    match std::str::from_utf8(&bytes[..cap]) {
+        Ok(_) => cap,
         Err(e) if e.valid_up_to() > 0 => e.valid_up_to(),
-        Err(_) => MAX_OUTPUT_LINE_BYTES,
+        Err(_) => cap,
     }
 }
 
-fn push_capped(lines: &mut Vec<String>, raw: &[u8]) {
+fn push_capped(lines: &mut Vec<String>, raw: &[u8], cap: usize) {
     let mut rest = raw;
-    while rest.len() > MAX_OUTPUT_LINE_BYTES {
-        let cut = char_cut(rest);
+    while rest.len() > cap {
+        let cut = char_cut(rest, cap);
         lines.push(String::from_utf8_lossy(&rest[..cut]).into_owned());
         rest = &rest[cut..];
     }
     lines.push(String::from_utf8_lossy(rest).into_owned());
 }
 
-#[derive(Default)]
 pub(crate) struct LineSplitter {
     pending: Vec<u8>,
+    cap: usize,
+}
+
+impl Default for LineSplitter {
+    fn default() -> Self {
+        Self::with_cap(MAX_OUTPUT_LINE_BYTES)
+    }
 }
 
 impl LineSplitter {
+    pub(crate) fn with_cap(cap: usize) -> Self {
+        Self {
+            pending: Vec::new(),
+            cap: cap.max(MIN_LINE_CAP_BYTES),
+        }
+    }
+
     pub(crate) fn push(&mut self, bytes: &[u8]) -> Vec<String> {
         self.pending.extend_from_slice(bytes);
         let mut lines = Vec::new();
@@ -1084,10 +1101,10 @@ impl LineSplitter {
             if raw.last() == Some(&b'\r') {
                 raw.pop();
             }
-            push_capped(&mut lines, &raw);
+            push_capped(&mut lines, &raw, self.cap);
         }
-        while self.pending.len() >= MAX_OUTPUT_LINE_BYTES {
-            let cut = char_cut(&self.pending);
+        while self.pending.len() >= self.cap {
+            let cut = char_cut(&self.pending, self.cap);
             let raw: Vec<u8> = self.pending.drain(..cut).collect();
             lines.push(String::from_utf8_lossy(&raw).into_owned());
         }
@@ -1254,8 +1271,8 @@ impl ContainerBackend for BollardContainerBackend {
             input.shutdown().await
         };
         let reader = async {
-            let mut out_lines = LineSplitter::default();
-            let mut err_lines = LineSplitter::default();
+            let mut out_lines = LineSplitter::with_cap(AGENT_CLI_MAX_LINE_BYTES);
+            let mut err_lines = LineSplitter::with_cap(AGENT_CLI_MAX_LINE_BYTES);
             while let Some(item) = output.next().await {
                 let chunk = item.map_err(Error::Docker)?;
                 let splitter = if matches!(chunk, LogOutput::StdErr { .. }) {
@@ -2644,5 +2661,34 @@ mod tests {
         let mut input = vec![b'a'; 8192];
         input.extend_from_slice(b"\n");
         assert_eq!(s.push(&input), vec!["a".repeat(4096), "a".repeat(4096)]);
+    }
+
+    #[test]
+    fn line_splitter_with_cap_keeps_long_json_line_whole() {
+        let mut s = LineSplitter::with_cap(AGENT_CLI_MAX_LINE_BYTES);
+        let line = format!(
+            "{{\"event\":\"step_update\",\"output\":\"{}\"}}",
+            "a".repeat(100_000)
+        );
+        let mut input = line.clone().into_bytes();
+        input.push(b'\n');
+        let mut got = Vec::new();
+        for chunk in input.chunks(4096) {
+            got.extend(s.push(chunk));
+        }
+        assert_eq!(got, vec![line]);
+        assert_eq!(s.finish(), None);
+    }
+
+    #[test]
+    fn line_splitter_with_cap_caps_at_the_cap() {
+        assert_eq!(
+            LineSplitter::with_cap(8).push(b"abcdefghij\n"),
+            vec!["abcdefgh".to_string(), "ij".to_string()]
+        );
+        assert_eq!(
+            LineSplitter::with_cap(1).push(b"abcdefg\n"),
+            vec!["abcd".to_string(), "efg".to_string()]
+        );
     }
 }
