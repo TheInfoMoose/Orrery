@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0042"
 type = "task"
 title = "Defer decision and defer_step"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-11-20T22:51:03Z"
-updated_at = "2026-11-20T22:51:03Z"
+updated_at = "2026-11-21T01:18:07Z"
 source_ref = "STEP 134"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 11
 iteration_count = 1
+last_timer_session = "TASK-0042@2026-11-21T01:06:29Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-21"
+commit = "5d3941c"
+summary = "STEP 134: The Defer Decision and defer_step (phased check PASS)"
