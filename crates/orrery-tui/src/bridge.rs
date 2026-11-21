@@ -663,13 +663,13 @@ fn load_step_statuses(
                 cp.step_statuses
             }
             Err(e) => {
-                app.status_message = Some(e.to_string());
+                app.status_message = Some(orrery_core::render_error(&e));
                 WorkflowCheckpoint::new(plan).step_statuses
             }
         },
         Ok(None) => WorkflowCheckpoint::new(plan).step_statuses,
         Err(e) => {
-            app.status_message = Some(e.to_string());
+            app.status_message = Some(orrery_core::render_error(&e));
             WorkflowCheckpoint::new(plan).step_statuses
         }
     }
@@ -795,7 +795,7 @@ pub async fn run_tui(project_root: PathBuf) -> Result<()> {
                     guard.set_mouse_capture(*enable)?;
                 }
                 if let Err(err) = controller.handle(action, &mut app).await {
-                    app.status_message = Some(err.to_string());
+                    app.status_message = Some(orrery_core::render_error(&err));
                     needs_redraw = true;
                 }
             }

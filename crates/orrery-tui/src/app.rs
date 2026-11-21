@@ -655,7 +655,7 @@ impl App {
                     }]
                 }
                 Err(err) => {
-                    self.status_message = Some(err.to_string());
+                    self.status_message = Some(orrery_core::render_error(&err));
                     Vec::new()
                 }
             },
@@ -677,7 +677,7 @@ impl App {
                             vec![AppAction::UnassignAgent { stage, agent_id }]
                         }
                         Err(err) => {
-                            self.status_message = Some(err.to_string());
+                            self.status_message = Some(orrery_core::render_error(&err));
                             Vec::new()
                         }
                     }
@@ -701,7 +701,7 @@ impl App {
                             }]
                         }
                         Err(err) => {
-                            self.status_message = Some(err.to_string());
+                            self.status_message = Some(orrery_core::render_error(&err));
                             Vec::new()
                         }
                     }
@@ -736,7 +736,7 @@ impl App {
                 vec![AppAction::SetStageCount(next)]
             }
             Err(err) => {
-                self.status_message = Some(err.to_string());
+                self.status_message = Some(orrery_core::render_error(&err));
                 Vec::new()
             }
         }
@@ -895,7 +895,7 @@ impl App {
                         }]
                     }
                     Err(err) => {
-                        self.status_message = Some(err.to_string());
+                        self.status_message = Some(orrery_core::render_error(&err));
                         Vec::new()
                     }
                 }
