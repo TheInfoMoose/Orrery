@@ -85,7 +85,7 @@ Launch the TUI with `orrery` (or `orrery <PATH>`).
 | `Up` / `Down` | `StepsPanel`: move the step selection |
 | `Left` / `Right`, `Up` / `Down` | `StageCanvas`: `Left` / `Right` move between stages; `Up` / `Down` move between the stage header and agent slots |
 | `Delete` | `StageCanvas`: unassign the agent in the selected slot (not the header) |
-| `Up` / `Down`, `PageUp` / `PageDown`, `End` | `LiveStream`: `Up` / `Down` scroll one line, `PageUp` / `PageDown` scroll 10 lines (`STREAM_PAGE_STEP`), `End` returns to follow mode |
+| `Up` / `Down`, `PageUp` / `PageDown`, `End` | `LiveStream`: `Up` / `Down` scroll one row, `PageUp` / `PageDown` scroll 10 rows (`STREAM_PAGE_STEP`); long events wrap to the panel width, `End` returns to follow mode |
 | `Up` / `Down` | Selector modal: move the choice; `Settings` modal: scroll (`Help` does not scroll) |
 | `y` / `Enter`, `n` / `Esc` | Quit confirmation (shown by `q` while a workflow runs): `y` / `Enter` quits; `n` / `Esc` cancels |
 | `Enter` / `Space` | Activate the focused control, open a role/agent selector, open the `Cycles` modal in `Loop` mode, or confirm a modal |
@@ -124,7 +124,7 @@ TUI config changes reload `project.toml` from disk and write back only the chang
 │   ├── workflow_state.toml                       # WorkflowCheckpoint
 │   └── step_001/round_02_stage_01_<agent_id>.toml # StampedReport
 ├── agent_io/<run_id>/<agent_id>/                 # AgentCli mounts: in/ (ro), out/ (rw), mask/ (empty, ro over /workspace/.orrery). Deleted after the stage.
-└── logs/live_stream.log, .log.1, .log.2
+└── logs/live_stream.log, .log.1, .log.2, raw/<run_id>/<agent_id>.jsonl
 ```
 
 - `project.toml`: Workflow stages, `plan_path`, `step_marker`, `execution_mode` (`Run` or `Loop`), `validation_mode` (`Auto`, `Agents`, or `GateAndOperator`), `gate_tools` (with optional `[gate_args]`), `[hooks]` (each with optional `args`), `[[inference]]`, and optional `[limits]`.
@@ -133,7 +133,9 @@ TUI config changes reload `project.toml` from disk and write back only the chang
 - `agents/<agent_id>.toml`: Agent backend definition (`LocalModel`, `AgentCli`, or `CloudApi`).
 - `mcp/servers.toml`: Configured `Stdio` and `StreamableHttp` MCP servers and their `write_tools` path-argument definitions.
 - `checkpoints/`: Atomic workflow checkpoint (`workflow_state.toml`) and per-round stamped agent reports.
-- `logs/`: Redacted JSON-lines event logs rotated across `live_stream.log`, `live_stream.log.1`, and `live_stream.log.2`.
+- `logs/`: Redacted JSON-lines event logs rotated across `live_stream.log`, `live_stream.log.1`, and `live_stream.log.2`. `logs/raw/<run_id>/<agent_id>.jsonl` keeps each AgentCli agent's raw, redacted output lines; each file is rotated once to `.jsonl.1` at `limits.live_stream_max_file_bytes`, and the newest 5 run dirs are kept.
+
+AgentCli agents that print `--output-format stream-json` (agy and Claude Code) are decoded for the Live Stream: assistant text as plain lines, one tool-call line per tool call (the tool and its main argument, cut at 160 characters) and a one-line result. Any other line passes through unchanged. The raw lines stay in `logs/raw/`.
 
 ### Hook and gate arguments
 
