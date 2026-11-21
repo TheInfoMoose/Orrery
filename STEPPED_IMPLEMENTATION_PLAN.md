@@ -25,7 +25,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase T, frozen until the phase review):** the default test gate passes inside the agent container. The keyutils keyring unit test moves behind the `live-backends` feature with the other real-OS-backend tests, and the README says so. Done when Step 145 is committed and the Phase T review passes. Design: spec §9.25 (`ORRERY_TECHNICAL_SPECIFICATION.md:1865-1877`). BUG-0022.
+**Phase goal (Phase T — done 2026-11-21, reviewed; no next phase planned yet):** the default test gate passes inside the agent container. The keyutils keyring unit test moves behind the `live-backends` feature with the other real-OS-backend tests, and the README says so. Done when Step 145 is committed and the Phase T review passes. Design: spec §9.25 (`ORRERY_TECHNICAL_SPECIFICATION.md:1865-1877`). BUG-0022.
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -35,7 +35,6 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 145** | `/goal` | Keyutils test behind `live-backends`; heading count; README | `crates/orrery-core/src/plan.rs`, `crates/orrery-core/src/security.rs`, `README.md` | — |
 
 ### Completed
 
@@ -191,6 +190,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 142** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `a1bdfb2`; Claude phase review PASS) | `/goal` | Wrapped Live Stream | `crates/orrery-tui/src/widgets.rs` |
 | **STEP 143** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `5251877`; Claude phase review PASS) | `/goal` | Decoding in the AgentCli driver | `crates/orrery-core/src/llm.rs` |
 | **STEP 144** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `36debf4`; Claude phase review PASS) | `/goal` | README documents the readable Live Stream | `README.md` |
+| **STEP 145** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `728eced`, `use super::*;` deviation ratified; Claude phase review PASS) | `/goal` | Keyutils test behind `live-backends`; heading count; README | `crates/orrery-core/src/plan.rs`, `crates/orrery-core/src/security.rs`, `README.md` |
 
 ### Future phases
 
@@ -8246,7 +8246,7 @@ READ_ONLY_REFS:
   - crates/orrery-core/Cargo.toml:8-9 (`[features]`, `live-backends = []`)
   - README.md:275 (`live_keyring` bullet)
 FORBIDDEN_SCOPE:
-  - Any file not listed in ALLOWED_FILES. Cargo.toml is unchanged (the feature already exists). The test's name and body are unchanged; only the one attribute line is added. No other test, README line or plan.rs line changes.
+  - Any file not listed in ALLOWED_FILES. Cargo.toml is unchanged (the feature already exists). The test's name and body are unchanged; only the one attribute line is added, plus the `mod tests` import change in item 3. No other test, README line or plan.rs line changes.
 
 [PRE_GATE]
 S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.25.2 ' $S && test "$(grep -c '^### STEP ' STEPPED_IMPLEMENTATION_PLAN.md)" -eq 145 && grep -q 'assert_eq!(plan.steps.len(), 144);' crates/orrery-core/src/plan.rs && ! grep -Fq 'cfg(feature = "live-backends")' crates/orrery-core/src/security.rs && grep -q '^live-backends = \[\]' crates/orrery-core/Cargo.toml
@@ -8254,7 +8254,7 @@ S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.25.2 ' $S && test "$(gre
 [MUTATION_SPEC]
 1. plan.rs:532 — `        assert_eq!(plan.steps.len(), 144);` → `        assert_eq!(plan.steps.len(), 145);`
 2. plan.rs:534 — `        assert_eq!(numbers, (1..=144).collect::<Vec<_>>());` → `        assert_eq!(numbers, (1..=145).collect::<Vec<_>>());`
-3. security.rs:341 — directly above the `    #[test]` line that precedes `    fn os_keyring_store_constructed_from_keyutils_exercises_store_ops() {`, insert the line `    #[cfg(feature = "live-backends")]` (four-space indent, as the `#[test]` line).
+3. security.rs:341 — directly above the `    #[test]` line that precedes `    fn os_keyring_store_constructed_from_keyutils_exercises_store_ops() {`, insert the line `    #[cfg(feature = "live-backends")]` (four-space indent, as the `#[test]` line). In the same file's `mod tests`, replace the `use super::{ .. };` list with `use super::*;` (ratified at the Phase T review: with the test compiled out, `KeyringBackend` and `OsKeyringStore` are unused imports and `-D warnings` fails).
 4. README.md:275 — at the end of the `` - `live_keyring`: `` bullet (after `or kernel `keyutils`.`), append one space and: `` The unit test `security::tests::os_keyring_store_constructed_from_keyutils_exercises_store_ops` runs under the same feature and needs kernel `keyutils`, which Docker's default seccomp profile blocks. ``
 5. No new tests. The test lists in POST_GATE are the check.
 
