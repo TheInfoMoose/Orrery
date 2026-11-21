@@ -264,7 +264,7 @@ created_at = "2026-11-20T18:52:32Z"
 [[items.tasks]]
 id = "TASK-0038"
 title = "Step-heading count for Phase R"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-20T22:51:03Z"
 
