@@ -612,6 +612,43 @@ impl App {
             KeyCode::F(5) => {
                 return vec![AppAction::Refresh];
             }
+            KeyCode::Char('r') if !self.is_running() => {
+                return self.activate_footer_item(0);
+            }
+            KeyCode::Char('a') => {
+                return self.activate_footer_item(1);
+            }
+            KeyCode::Char('x') => {
+                return self.activate_footer_item(2);
+            }
+            KeyCode::Char('s') => {
+                return self.activate_footer_item(4);
+            }
+            KeyCode::Char('i') => {
+                return self.activate_top_item(0);
+            }
+            KeyCode::Char('l') => {
+                return self.activate_top_item(1);
+            }
+            KeyCode::Char('c') => {
+                return self.activate_top_item(2);
+            }
+            KeyCode::Char('[') => {
+                return self.activate_top_item(4);
+            }
+            KeyCode::Char(']') => {
+                return self.activate_top_item(5);
+            }
+            KeyCode::Char(digit @ '1'..='5') => {
+                self.focus = match digit {
+                    '1' => Focus::TopMenu,
+                    '2' => Focus::StepsPanel,
+                    '3' => Focus::StageCanvas,
+                    '4' => Focus::LiveStream,
+                    _ => Focus::FooterMenu,
+                };
+                return Vec::new();
+            }
             _ => {}
         }
 
@@ -746,6 +783,40 @@ impl App {
         }
     }
 
+    /// What Enter / Space on top-menu item `index` does. Direct keys call it too.
+    fn activate_top_item(&mut self, index: usize) -> Vec<AppAction> {
+        match index {
+            0 => {
+                self.modal = Modal::Ingest {
+                    input: String::new(),
+                    marker: self.config.step_marker.clone(),
+                    marker_focused: false,
+                };
+                Vec::new()
+            }
+            1 => {
+                let toggled = match self.config.execution_mode {
+                    ExecutionMode::Run => ExecutionMode::Loop,
+                    ExecutionMode::Loop => ExecutionMode::Run,
+                };
+                self.config.execution_mode = toggled;
+                self.refresh_warnings();
+                vec![AppAction::SetMode(toggled)]
+            }
+            2 => {
+                if self.config.execution_mode == ExecutionMode::Loop {
+                    self.modal = Modal::CyclesEntry {
+                        input: self.config.cycle_count.to_string(),
+                    };
+                }
+                Vec::new()
+            }
+            4 => self.change_stage_count(-1),
+            5 => self.change_stage_count(1),
+            _ => Vec::new(),
+        }
+    }
+
     // Row 7: Focus TopMenu
     fn handle_top_menu_key(&mut self, code: KeyCode) -> Vec<AppAction> {
         match code {
@@ -759,36 +830,7 @@ impl App {
                 }
                 Vec::new()
             }
-            KeyCode::Enter | KeyCode::Char(' ') => match self.top_index {
-                0 => {
-                    self.modal = Modal::Ingest {
-                        input: String::new(),
-                        marker: self.config.step_marker.clone(),
-                        marker_focused: false,
-                    };
-                    Vec::new()
-                }
-                1 => {
-                    let toggled = match self.config.execution_mode {
-                        ExecutionMode::Run => ExecutionMode::Loop,
-                        ExecutionMode::Loop => ExecutionMode::Run,
-                    };
-                    self.config.execution_mode = toggled;
-                    self.refresh_warnings();
-                    vec![AppAction::SetMode(toggled)]
-                }
-                2 => {
-                    if self.config.execution_mode == ExecutionMode::Loop {
-                        self.modal = Modal::CyclesEntry {
-                            input: self.config.cycle_count.to_string(),
-                        };
-                    }
-                    Vec::new()
-                }
-                4 => self.change_stage_count(-1),
-                5 => self.change_stage_count(1),
-                _ => Vec::new(),
-            },
+            KeyCode::Enter | KeyCode::Char(' ') => self.activate_top_item(self.top_index),
             KeyCode::Char('+' | '-') => match self.top_index {
                 2 => {
                     if self.config.execution_mode == ExecutionMode::Run {
@@ -972,6 +1014,53 @@ impl App {
         }
     }
 
+    /// What Enter / Space on footer item `index` does. Direct keys call it too.
+    fn activate_footer_item(&mut self, index: usize) -> Vec<AppAction> {
+        match index {
+            0 => {
+                if self.is_running() {
+                    vec![AppAction::Interrupt]
+                } else {
+                    vec![AppAction::Run]
+                }
+            }
+            1 => {
+                if self.approve_visible() {
+                    vec![AppAction::Approve]
+                } else {
+                    Vec::new()
+                }
+            }
+            2 => {
+                if self.approve_visible() {
+                    self.modal = Modal::RejectFeedback {
+                        input: String::new(),
+                    };
+                }
+                Vec::new()
+            }
+            3 => {
+                if self.approve_visible() {
+                    self.modal = Modal::DeferReason {
+                        input: String::new(),
+                    };
+                }
+                Vec::new()
+            }
+            4 => {
+                self.modal = Modal::Settings;
+                Vec::new()
+            }
+            5 => {
+                self.modal = Modal::Help;
+                Vec::new()
+            }
+            6 => self.toggle_mouse_capture(),
+            7 => self.activate_quit(),
+            _ => Vec::new(),
+        }
+    }
+
     // Row 11: Focus FooterMenu
     fn handle_footer_menu_key(&mut self, code: KeyCode) -> Vec<AppAction> {
         if !self.approve_visible() && (1..=3).contains(&self.footer_index) {
@@ -1000,49 +1089,7 @@ impl App {
                 }
                 Vec::new()
             }
-            KeyCode::Enter | KeyCode::Char(' ') => match self.footer_index {
-                0 => {
-                    if self.is_running() {
-                        vec![AppAction::Interrupt]
-                    } else {
-                        vec![AppAction::Run]
-                    }
-                }
-                1 => {
-                    if self.approve_visible() {
-                        vec![AppAction::Approve]
-                    } else {
-                        Vec::new()
-                    }
-                }
-                2 => {
-                    if self.approve_visible() {
-                        self.modal = Modal::RejectFeedback {
-                            input: String::new(),
-                        };
-                    }
-                    Vec::new()
-                }
-                3 => {
-                    if self.approve_visible() {
-                        self.modal = Modal::DeferReason {
-                            input: String::new(),
-                        };
-                    }
-                    Vec::new()
-                }
-                4 => {
-                    self.modal = Modal::Settings;
-                    Vec::new()
-                }
-                5 => {
-                    self.modal = Modal::Help;
-                    Vec::new()
-                }
-                6 => self.toggle_mouse_capture(),
-                7 => self.activate_quit(),
-                _ => Vec::new(),
-            },
+            KeyCode::Enter | KeyCode::Char(' ') => self.activate_footer_item(self.footer_index),
             _ => Vec::new(),
         }
     }
@@ -2639,5 +2686,95 @@ mod tests {
         );
         app.modal = Modal::Help;
         assert!(app.handle_key_event(key(KeyCode::F(5))).is_empty());
+    }
+
+    #[test]
+    fn direct_keys_match_their_controls() {
+        let mut app = make_app();
+
+        assert_eq!(
+            app.handle_key_event(key(KeyCode::Char('r'))),
+            vec![AppAction::Run]
+        );
+        app.status = RunStatus::Running;
+        assert!(app.handle_key_event(key(KeyCode::Char('r'))).is_empty());
+        app.status = RunStatus::Idle;
+
+        assert!(app.handle_key_event(key(KeyCode::Char('a'))).is_empty());
+        assert!(app.handle_key_event(key(KeyCode::Char('x'))).is_empty());
+        assert_eq!(app.modal, Modal::None);
+
+        app.awaiting_operator = true;
+        assert_eq!(
+            app.handle_key_event(key(KeyCode::Char('a'))),
+            vec![AppAction::Approve]
+        );
+        assert!(app.handle_key_event(key(KeyCode::Char('x'))).is_empty());
+        assert_eq!(
+            app.modal,
+            Modal::RejectFeedback {
+                input: String::new()
+            }
+        );
+        app.modal = Modal::None;
+        app.awaiting_operator = false;
+
+        assert!(app.handle_key_event(key(KeyCode::Char('s'))).is_empty());
+        assert_eq!(app.modal, Modal::Settings);
+        app.modal = Modal::None;
+
+        assert!(app.handle_key_event(key(KeyCode::Char('i'))).is_empty());
+        assert!(matches!(app.modal, Modal::Ingest { .. }));
+        app.modal = Modal::None;
+
+        let mode = app.config.execution_mode;
+        let actions = app.handle_key_event(key(KeyCode::Char('l')));
+        assert!(matches!(actions.as_slice(), [AppAction::SetMode(_)]));
+        assert_ne!(app.config.execution_mode, mode);
+        app.handle_key_event(key(KeyCode::Char('l')));
+        assert_eq!(app.config.execution_mode, mode);
+
+        let expected_inc = app.clone().activate_top_item(5);
+        assert_eq!(app.handle_key_event(key(KeyCode::Char(']'))), expected_inc);
+
+        let expected_dec = app.clone().activate_top_item(4);
+        assert_eq!(app.handle_key_event(key(KeyCode::Char('['))), expected_dec);
+    }
+
+    #[test]
+    fn digit_keys_move_focus() {
+        let mut app = make_app();
+
+        assert!(app.handle_key_event(key(KeyCode::Char('4'))).is_empty());
+        assert_eq!(app.focus, Focus::LiveStream);
+
+        assert!(app.handle_key_event(key(KeyCode::Char('2'))).is_empty());
+        assert_eq!(app.focus, Focus::StepsPanel);
+
+        assert!(app.handle_key_event(key(KeyCode::Char('5'))).is_empty());
+        assert_eq!(app.focus, Focus::FooterMenu);
+
+        assert!(app.handle_key_event(key(KeyCode::Char('3'))).is_empty());
+        assert_eq!(app.focus, Focus::StageCanvas);
+
+        assert!(app.handle_key_event(key(KeyCode::Char('1'))).is_empty());
+        assert_eq!(app.focus, Focus::TopMenu);
+    }
+
+    #[test]
+    fn direct_keys_ignored_in_text_modals() {
+        let mut app = make_app();
+        app.modal = Modal::RejectFeedback {
+            input: String::new(),
+        };
+        assert!(app.handle_key_event(key(KeyCode::Char('r'))).is_empty());
+        assert!(app.handle_key_event(key(KeyCode::Char('a'))).is_empty());
+        assert!(app.handle_key_event(key(KeyCode::Char('s'))).is_empty());
+        assert_eq!(
+            app.modal,
+            Modal::RejectFeedback {
+                input: "ras".to_string()
+            }
+        );
     }
 }
