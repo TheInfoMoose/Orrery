@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0041"
 type = "task"
 title = "Deferred / DeferLimitReached run outcomes"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "inbox"
 created_at = "2026-11-20T22:51:03Z"
-updated_at = "2026-11-20T22:51:03Z"
+updated_at = "2026-11-21T01:06:23Z"
 source_ref = "STEP 133"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 12
 iteration_count = 1
+last_timer_session = "TASK-0041@2026-11-21T00:54:09Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-21"
+commit = "269436a"
+summary = "STEP 133: Deferred and DeferLimitReached Run Outcomes (phased check PASS)"

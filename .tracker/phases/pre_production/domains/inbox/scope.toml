@@ -39,7 +39,7 @@ created_at = "2026-11-20T18:52:32Z"
 [[items.tasks]]
 id = "TASK-0041"
 title = "Deferred / DeferLimitReached run outcomes"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-20T22:51:03Z"
 
