@@ -29,7 +29,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
-**Orrery:** `.orrery/` still has the hybrid `cloud-cli` profile wired. Don't `orrery run` phased steps until it's switched to `gemini-phased` (`orrery-setup` → `references/phased-profile.md`). Until then, phases run on the desktop path.
+**Orrery:** `.orrery/` has the `gemini-phased` profile (Loop mode; start hook runs PRE_GATE and defers on failure; `on_retries_exhausted = Defer`; `on_step_defer` runs `phased-step.sh defer`). Before each phase: `orrery config set limits.max_deferred_steps <LIMIT>` from `scripts/phased-step.sh status`. Phases run with `orrery run` or on the desktop Hydrogen path (`orrery-setup` → `references/phased-profile.md`).
 
 ### Up Next
 
