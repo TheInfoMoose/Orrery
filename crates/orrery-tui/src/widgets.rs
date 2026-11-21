@@ -456,6 +456,56 @@ fn stream_event_style(event: &StreamEvent, bg: Color) -> Style {
     }
 }
 
+const WRAP_INDENT: &str = "  ";
+
+fn wrap_stream_text(text: &str, width: usize) -> Vec<String> {
+    if width == 0 {
+        return Vec::new();
+    }
+
+    let mut rows = Vec::new();
+    for piece in text.split('\n') {
+        let mut rest = piece;
+        if rest.is_empty() {
+            let prefix = if rows.is_empty() || width <= WRAP_INDENT.len() {
+                ""
+            } else {
+                WRAP_INDENT
+            };
+            rows.push(prefix.to_string());
+            continue;
+        }
+
+        while !rest.is_empty() {
+            let (prefix, cap) = if rows.is_empty() || width <= WRAP_INDENT.len() {
+                ("", width)
+            } else {
+                (WRAP_INDENT, width - WRAP_INDENT.len())
+            };
+
+            if let Some((split_byte, next_ch)) = rest.char_indices().nth(cap) {
+                let head = &rest[..split_byte];
+                let (line, tail) = if next_ch != ' ' {
+                    if let Some(space_idx) = head.rfind(' ').filter(|&idx| idx > 0) {
+                        (head[..space_idx].trim_end(), &rest[space_idx..])
+                    } else {
+                        (head, &rest[split_byte..])
+                    }
+                } else {
+                    (head, &rest[split_byte..])
+                };
+                rows.push(format!("{prefix}{line}"));
+                rest = tail.trim_start();
+            } else {
+                rows.push(format!("{prefix}{rest}"));
+                break;
+            }
+        }
+    }
+
+    rows
+}
+
 fn format_stream_event(event: &StreamEvent) -> String {
     match (&event.agent_id, event.stage_index) {
         (Some(agent), Some(stage)) => format!("[S{}:{agent}] {}", stage + 1, event.text),
@@ -475,19 +525,33 @@ fn render_live_stream(frame: &mut Frame, app: &App, rect: Rect) {
     }
 
     let visible_rows = usize::from(inner.height);
-    let total = app.stream.len();
-    let max_scroll = total.saturating_sub(visible_rows);
-    let scroll = app.stream_scroll.min(max_scroll);
-    let end = total.saturating_sub(scroll);
-    let start = end.saturating_sub(visible_rows);
+    let width = usize::from(inner.width);
+    let needed = app.stream_scroll.saturating_add(visible_rows);
 
-    let mut lines = Vec::with_capacity(end - start);
-    for idx in start..end {
-        if let Some(event) = app.stream.get(idx) {
-            let style = stream_event_style(event, bg);
-            lines.push(Line::from(Span::styled(format_stream_event(event), style)));
+    let mut rows: Vec<(String, Style)> = Vec::new();
+    for event in app.stream.iter().rev() {
+        let style = stream_event_style(event, bg);
+        let formatted = format_stream_event(event);
+        for row in wrap_stream_text(&formatted, width).into_iter().rev() {
+            rows.push((row, style));
+            if rows.len() >= needed {
+                break;
+            }
+        }
+        if rows.len() >= needed {
+            break;
         }
     }
+
+    let scroll = app
+        .stream_scroll
+        .min(rows.len().saturating_sub(visible_rows));
+    let end = scroll.saturating_add(visible_rows).min(rows.len());
+    let lines: Vec<Line<'static>> = rows
+        .drain(scroll..end)
+        .rev()
+        .map(|(row, style)| Line::from(Span::styled(row, style)))
+        .collect();
 
     frame.render_widget(
         Paragraph::new(lines).style(Style::default().fg(AMBER_PRIMARY).bg(bg)),
@@ -1474,6 +1538,53 @@ mod tests {
         assert!(
             top_run.contains("[Passed: 1/3]"),
             "expected '[Passed: 1/3]' in Run mode, got:\n{top_run}"
+        );
+    }
+
+    #[test]
+    fn wrap_stream_text_breaks_at_spaces() {
+        assert_eq!(
+            wrap_stream_text("alpha beta gamma", 11),
+            vec!["alpha beta", "  gamma"]
+        );
+        assert_eq!(wrap_stream_text("short", 20), vec!["short"]);
+        assert!(wrap_stream_text("anything", 0).is_empty());
+    }
+
+    #[test]
+    fn wrap_stream_text_hard_breaks_and_newlines() {
+        assert_eq!(
+            wrap_stream_text("abcdefghij", 4),
+            vec!["abcd", "  ef", "  gh", "  ij"]
+        );
+        assert_eq!(wrap_stream_text("one\ntwo", 20), vec!["one", "  two"]);
+        assert_eq!(wrap_stream_text("abc", 2), vec!["ab", "c"]);
+    }
+
+    #[test]
+    fn live_stream_wraps_long_lines() {
+        let mut app = test_app();
+        let words = (0..400)
+            .map(|i| format!("w{i}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        app.push_stream_event(StreamEvent::notice(words));
+
+        let (buf, regions) = draw_app(&app, 80, 30);
+        let text = rect_text(&buf, inner_rect(regions.live_stream));
+        assert!(text.contains("w399"), "expected w399 in:\n{text}");
+        let continuation_rows = text.lines().filter(|line| line.starts_with("  w")).count();
+        assert!(
+            continuation_rows >= 2,
+            "expected at least two continuation rows starting with '  w' in:\n{text}"
+        );
+
+        app.stream_scroll = 1;
+        let (buf_scrolled, regions_scrolled) = draw_app(&app, 80, 30);
+        let scrolled_text = rect_text(&buf_scrolled, inner_rect(regions_scrolled.live_stream));
+        assert!(
+            !scrolled_text.contains("w399"),
+            "expected w399 to scroll off after stream_scroll = 1, got:\n{scrolled_text}"
         );
     }
 }
