@@ -967,7 +967,8 @@ impl TurnState {
             "tool_calls": tool_calls_json,
         }));
 
-        for call in calls {
+        let call_names: Vec<String> = calls.iter().map(|c| c.name.clone()).collect();
+        for (idx, call) in calls.into_iter().enumerate() {
             if call.name == SUBMIT_REPORT_TOOL {
                 let parsed = serde_json::from_str::<AgentReport>(&call.arguments)
                     .map_err(|err| Error::Report {
@@ -978,7 +979,28 @@ impl TurnState {
                         Ok(report)
                     });
                 match parsed {
-                    Ok(report) => return Ok(Some(report)),
+                    Ok(report) => {
+                        let skipped: Vec<&str> = call_names[idx + 1..]
+                            .iter()
+                            .map(String::as_str)
+                            .filter(|name| *name != SUBMIT_REPORT_TOOL)
+                            .collect();
+                        if !skipped.is_empty() {
+                            stream.emit(StreamEvent {
+                                timestamp: Timestamp::now(),
+                                step_number: Some(inv.step_number),
+                                stage_index: Some(inv.stage_index),
+                                agent_id: Some(inv.agent.agent_id.clone()),
+                                kind: StreamEventKind::SystemNotice,
+                                text: format!(
+                                    "submit_report ended the turn; {} later tool call(s) not run: {}",
+                                    skipped.len(),
+                                    skipped.join(", ")
+                                ),
+                            })?;
+                        }
+                        return Ok(Some(report));
+                    }
                     Err(err) => {
                         if self.invalid_report_reprompted {
                             return Err(err);
@@ -2231,6 +2253,57 @@ mod tests {
         assert_eq!(report.status, ReportStatus::Complete);
         assert_eq!(report.summary, "Implemented feature");
         assert_eq!(report.artifacts, vec!["src/lib.rs".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn submit_report_reports_later_calls_not_run() {
+        let tmp = TempDir::new().unwrap();
+        let hub = LiveStreamHub::new(
+            tmp.path().join("logs"),
+            LiveStreamConfig::default(),
+            Arc::new(SecretRedactor::new()),
+        )
+        .unwrap();
+        let mcp = McpGatekeeper::new();
+        let secrets = Arc::new(crate::security::InMemorySecretStore::new());
+        let driver = HttpChatDriver::new(secrets, Vec::new());
+        let inv = sample_invocation("coder-1");
+        let mut state = driver.new_turn_state(&inv);
+
+        let items = vec![
+            tool_call_chunk(
+                0,
+                Some("call_rep_1"),
+                SUBMIT_REPORT_TOOL,
+                "{\"status\":\"Complete\",\"summary\":\"Implemented feature\",\"artifacts\":[\"src/lib.rs\"]}",
+            ),
+            tool_call_chunk(1, Some("call_fs_1"), "fs__read_file", "{}"),
+            tool_call_chunk(2, Some("call_git_1"), "git__status", "{}"),
+            SseItem::Done,
+        ];
+
+        let report = state
+            .handle_sse_response(&items, &inv, &mcp, &hub)
+            .await
+            .unwrap()
+            .expect("valid submit_report should end turn");
+
+        assert_eq!(report.status, ReportStatus::Complete);
+
+        let notices: Vec<String> = hub
+            .recent(50)
+            .unwrap()
+            .into_iter()
+            .filter(|ev| ev.kind == StreamEventKind::SystemNotice)
+            .map(|ev| ev.text)
+            .collect();
+        assert_eq!(
+            notices,
+            vec![
+                "submit_report ended the turn; 2 later tool call(s) not run: fs__read_file, git__status"
+                    .to_string()
+            ]
+        );
     }
 
     #[tokio::test]
