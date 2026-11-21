@@ -57,6 +57,7 @@ pub enum HookFailure {
     #[default]
     Halt,
     Warn,
+    Defer,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,6 +148,21 @@ impl HooksConfig {
         }
         if let Some(hook) = &self.on_step_defer {
             hook.validate("hooks.on_step_defer.tool")?;
+        }
+        for (field, hook) in [
+            ("hooks.on_step_pass.on_failure", &self.on_step_pass),
+            ("hooks.on_step_retry.on_failure", &self.on_step_retry),
+            ("hooks.on_halt.on_failure", &self.on_halt),
+            ("hooks.on_step_defer.on_failure", &self.on_step_defer),
+        ] {
+            if let Some(hook) = hook
+                && hook.on_failure == HookFailure::Defer
+            {
+                return Err(Error::Validation {
+                    field: field.to_string(),
+                    message: "Defer is only valid for on_step_start".to_string(),
+                });
+            }
         }
         Ok(())
     }
@@ -5183,6 +5199,26 @@ max_context_tokens = 1024
         let mut fresh = ProjectConfig::default_template("u");
         profile.apply(&mut fresh);
         assert_eq!(fresh.on_retries_exhausted, RetriesExhausted::Defer);
+    }
+
+    #[test]
+    fn defer_on_failure_only_valid_for_step_start() {
+        let hook = |on_failure| HookConfig {
+            tool: "phased:step_start".to_string(),
+            on_failure,
+            args: Default::default(),
+        };
+        let mut hooks = HooksConfig::default();
+        hooks.set(HookEvent::StepStart, hook(HookFailure::Defer));
+        assert!(hooks.validate().is_ok());
+        hooks.set(HookEvent::StepPass, hook(HookFailure::Defer));
+        match hooks.validate() {
+            Err(Error::Validation { field, message }) => {
+                assert_eq!(field, "hooks.on_step_pass.on_failure");
+                assert_eq!(message, "Defer is only valid for on_step_start");
+            }
+            other => panic!("expected Validation error, got {other:?}"),
+        }
     }
 
     #[test]

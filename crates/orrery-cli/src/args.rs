@@ -442,6 +442,7 @@ pub enum HookFailureArg {
     #[default]
     Halt,
     Warn,
+    Defer,
 }
 
 impl From<HookFailureArg> for HookFailure {
@@ -449,6 +450,7 @@ impl From<HookFailureArg> for HookFailure {
         match value {
             HookFailureArg::Halt => Self::Halt,
             HookFailureArg::Warn => Self::Warn,
+            HookFailureArg::Defer => Self::Defer,
         }
     }
 }
@@ -986,6 +988,7 @@ mod tests {
         assert_eq!(HookEvent::from(HookEventArg::Defer), HookEvent::StepDefer);
         assert_eq!(HookFailure::from(HookFailureArg::Halt), HookFailure::Halt);
         assert_eq!(HookFailure::from(HookFailureArg::Warn), HookFailure::Warn);
+        assert_eq!(HookFailure::from(HookFailureArg::Defer), HookFailure::Defer);
     }
 
     #[test]
