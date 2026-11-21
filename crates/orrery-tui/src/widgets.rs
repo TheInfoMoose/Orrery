@@ -662,6 +662,26 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
                 .style(Style::default().fg(AMBER_ALERT).bg(PANEL_BG));
             frame.render_widget(widget, modal_rect);
         }
+        Modal::DeferReason { input } => {
+            let block = alert_block().title(" Defer Step ");
+            let lines = vec![
+                Line::from(Span::styled(
+                    "Enter the reason to defer (Enter to submit, Esc to cancel):",
+                    Style::default().fg(AMBER_ALERT).bg(PANEL_BG),
+                )),
+                Line::from(Span::styled(
+                    format!("> {input}_"),
+                    Style::default()
+                        .fg(AMBER_BRIGHT)
+                        .bg(PANEL_BG)
+                        .add_modifier(Modifier::BOLD),
+                )),
+            ];
+            let widget = Paragraph::new(lines)
+                .block(block)
+                .style(Style::default().fg(AMBER_ALERT).bg(PANEL_BG));
+            frame.render_widget(widget, modal_rect);
+        }
         Modal::Selector(selector) => {
             render_selector_modal(frame, selector, modal_rect);
         }

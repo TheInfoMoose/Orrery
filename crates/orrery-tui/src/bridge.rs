@@ -472,6 +472,14 @@ impl EngineController {
                     app,
                 )?;
             }
+            AppAction::Defer(reason) => {
+                self.apply_operator_decision(
+                    OperatorDecision::Defer {
+                        reason: reason.clone(),
+                    },
+                    app,
+                )?;
+            }
             AppAction::SetMouseCapture(_) | AppAction::Quit => {}
         }
         Ok(())
@@ -1249,6 +1257,36 @@ mod tests {
             .expect("load checkpoint")
             .expect("checkpoint exists");
         assert_eq!(cp.step_statuses[0], StepStatus::InProgress);
+    }
+
+    #[tokio::test]
+    async fn defer_reaches_operator_channel_with_reason() {
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        let driver = Arc::new(MockAgentDriver::new());
+        let mut controller = EngineController::new(
+            store,
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver) as _))),
+        );
+        let (op_tx, mut op_rx) = mpsc::channel(1);
+        controller.operator_tx = Some(op_tx);
+        controller.task = Some(tokio::spawn(std::future::pending::<
+            std::result::Result<RunOutcome, String>,
+        >()));
+        app.awaiting_operator = true;
+        controller
+            .handle(&AppAction::Defer("re-plan".into()), &mut app)
+            .await
+            .expect("defer while running");
+        assert_eq!(
+            op_rx.try_recv().expect("decision sent"),
+            OperatorDecision::Defer {
+                reason: "re-plan".into()
+            }
+        );
+        assert!(!app.awaiting_operator);
+        if let Some(t) = controller.task.take() {
+            t.abort();
+        }
     }
 
     #[tokio::test]

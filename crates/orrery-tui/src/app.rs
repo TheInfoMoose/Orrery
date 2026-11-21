@@ -94,6 +94,9 @@ pub enum Modal {
     RejectFeedback {
         input: String,
     },
+    DeferReason {
+        input: String,
+    },
     Selector(Selector),
 }
 
@@ -103,6 +106,7 @@ pub enum AppAction {
     Interrupt,
     Approve,
     Reject(String),
+    Defer(String),
     IngestPlan(PathBuf),
     SetMode(ExecutionMode),
     SetCycles(usize),
@@ -474,6 +478,32 @@ impl App {
                     _ => Vec::new(),
                 };
             }
+            Modal::DeferReason { input } => {
+                return match key.code {
+                    KeyCode::Char(c) if !c.is_control() => {
+                        input.push(c);
+                        Vec::new()
+                    }
+                    KeyCode::Backspace => {
+                        input.pop();
+                        Vec::new()
+                    }
+                    KeyCode::Enter => {
+                        if input.trim().is_empty() {
+                            Vec::new()
+                        } else {
+                            let text = std::mem::take(input);
+                            self.modal = Modal::None;
+                            vec![AppAction::Defer(text)]
+                        }
+                    }
+                    KeyCode::Esc => {
+                        self.modal = Modal::None;
+                        Vec::new()
+                    }
+                    _ => Vec::new(),
+                };
+            }
             // Row 3: Selector
             Modal::Selector(selector) => {
                 return match key.code {
@@ -571,6 +601,12 @@ impl App {
             }
             KeyCode::Char('m') => {
                 return self.toggle_mouse_capture();
+            }
+            KeyCode::Char('d') if self.approve_visible() => {
+                self.modal = Modal::DeferReason {
+                    input: String::new(),
+                };
+                return Vec::new();
             }
             _ => {}
         }
@@ -1735,6 +1771,27 @@ mod tests {
             app.status_message.as_deref(),
             Some("Stopped: 3 steps deferred (limit 2).")
         );
+    }
+
+    #[test]
+    fn d_key_opens_defer_modal_and_enter_defers() {
+        let mut app = make_app();
+        app.handle_key_event(key(KeyCode::Char('d')));
+        assert_eq!(app.modal, Modal::None);
+
+        app.awaiting_operator = true;
+        assert!(app.handle_key_event(key(KeyCode::Char('d'))).is_empty());
+        assert!(matches!(app.modal, Modal::DeferReason { .. }));
+        assert!(app.handle_key_event(key(KeyCode::Enter)).is_empty());
+        assert!(matches!(app.modal, Modal::DeferReason { .. }));
+        for c in "park".chars() {
+            app.handle_key_event(key(KeyCode::Char(c)));
+        }
+        assert_eq!(
+            app.handle_key_event(key(KeyCode::Enter)),
+            vec![AppAction::Defer("park".to_string())]
+        );
+        assert_eq!(app.modal, Modal::None);
     }
 
     #[test]

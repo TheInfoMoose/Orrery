@@ -3870,6 +3870,12 @@ mod tests {
                 "--feedback".into(),
                 f.clone(),
             ]),
+            AppAction::Defer(r) => Some(vec![
+                "orrery".into(),
+                "defer".into(),
+                "--reason".into(),
+                r.clone(),
+            ]),
             AppAction::IngestPlan(p) => Some(vec![
                 "orrery".into(),
                 "ingest".into(),
@@ -3936,6 +3942,7 @@ mod tests {
             AppAction::Interrupt,
             AppAction::Approve,
             AppAction::Reject("needs tests".to_string()),
+            AppAction::Defer("re-plan".to_string()),
             AppAction::IngestPlan(PathBuf::from("plan.md")),
             AppAction::SetMode(ExecutionMode::Run),
             AppAction::SetMode(ExecutionMode::Loop),
