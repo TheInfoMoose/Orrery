@@ -355,7 +355,7 @@ created_at = "2026-11-21T14:50:22Z"
 [[items.tasks]]
 id = "TASK-0062"
 title = "Escalation reason names the last failure"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-21T14:50:22Z"
 
