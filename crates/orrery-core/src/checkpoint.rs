@@ -250,6 +250,7 @@ pub enum EnginePhase {
 pub enum OperatorDecision {
     Approve,
     Reject { feedback: String },
+    Defer { reason: String },
 }
 
 pub const MAX_HOOK_RESULTS: usize = 200;

@@ -236,6 +236,11 @@ enum AwaitResolution {
     HaltRun(RunOutcome),
 }
 
+enum Applied {
+    Resolved(AwaitResolution),
+    Defer(String),
+}
+
 enum HookOutcome {
     Skipped,
     Completed,
@@ -363,6 +368,9 @@ impl WorkflowEngine {
 
     pub async fn run(&self, opts: RunOptions, cancel: CancellationToken) -> Result<RunOutcome> {
         let result = self.run_steps(opts, cancel).await;
+        if let Ok(outcome @ RunOutcome::Deferred { .. }) = &result {
+            self.emit_event(EngineEvent::RunFinished(outcome.clone()));
+        }
         if let Err(err) = self.ctx.resources.shutdown().await {
             self.ctx.stream.emit(StreamEvent::notice(format!(
                 "inference shutdown failed: {err}"
@@ -475,7 +483,24 @@ impl WorkflowEngine {
                     };
                 let resolution = match state.operator_decision.take() {
                     Some(decision) => {
-                        self.apply_operator_decision(&mut state, &mut resumed, context, decision)?
+                        match self.apply_operator_decision(
+                            &mut state,
+                            &mut resumed,
+                            context,
+                            decision,
+                        )? {
+                            Applied::Resolved(resolution) => resolution,
+                            Applied::Defer(reason) => {
+                                return race_cancel!(
+                                    self,
+                                    cancel,
+                                    state,
+                                    step_idx,
+                                    step,
+                                    self.defer_step(&mut state, &mut resumed, reason)
+                                );
+                            }
+                        }
                     }
                     None => {
                         let reason = state
@@ -540,13 +565,22 @@ impl WorkflowEngine {
                     consecutive_violations: 0,
                     stage_ran_since_gate_failure: true,
                 };
-                if let Some(decision) = state.operator_decision.take() {
-                    let _ = self.apply_operator_decision(
+                if let Some(decision) = state.operator_decision.take()
+                    && let Applied::Defer(reason) = self.apply_operator_decision(
                         &mut state,
                         &mut resumed,
                         AwaitingContext::HaltOrEscalation,
                         decision,
-                    )?;
+                    )?
+                {
+                    return race_cancel!(
+                        self,
+                        cancel,
+                        state,
+                        step_idx,
+                        step,
+                        self.defer_step(&mut state, &mut resumed, reason)
+                    );
                 }
                 resumed
             } else {
@@ -569,13 +603,22 @@ impl WorkflowEngine {
                     consecutive_violations: 0,
                     stage_ran_since_gate_failure: true,
                 };
-                if let Some(decision) = state.operator_decision.take() {
-                    let _ = self.apply_operator_decision(
+                if let Some(decision) = state.operator_decision.take()
+                    && let Applied::Defer(reason) = self.apply_operator_decision(
                         &mut state,
                         &mut fresh,
                         AwaitingContext::HaltOrEscalation,
                         decision,
-                    )?;
+                    )?
+                {
+                    return race_cancel!(
+                        self,
+                        cancel,
+                        state,
+                        step_idx,
+                        step,
+                        self.defer_step(&mut state, &mut fresh, reason)
+                    );
                 }
                 if let HookOutcome::Halt(reason) = race_cancel!(
                     self,
@@ -1143,12 +1186,17 @@ impl WorkflowEngine {
         let resolution = if state.step_statuses[step_idx] == StepStatus::AwaitingOperator
             && let Some(decision) = state.operator_decision.take()
         {
-            self.apply_operator_decision(
+            match self.apply_operator_decision(
                 state,
                 &mut step_state,
                 AwaitingContext::UserStep,
                 decision,
-            )?
+            )? {
+                Applied::Resolved(resolution) => resolution,
+                Applied::Defer(reason) => {
+                    return Ok(Some(self.defer_step(state, &mut step_state, reason).await?));
+                }
+            }
         } else {
             self.enter_awaiting_operator(
                 state,
@@ -1230,7 +1278,75 @@ impl WorkflowEngine {
             })?
         };
 
-        self.apply_operator_decision(state, step_state, context, decision)
+        match self.apply_operator_decision(state, step_state, context, decision)? {
+            Applied::Resolved(resolution) => Ok(resolution),
+            Applied::Defer(reason) => Ok(AwaitResolution::HaltRun(
+                self.defer_step(state, step_state, reason).await?,
+            )),
+        }
+    }
+
+    async fn defer_step(
+        &self,
+        state: &mut WorkflowCheckpoint,
+        step_state: &mut StepRunState,
+        reason: String,
+    ) -> Result<RunOutcome> {
+        let step = &self.ctx.plan.steps[step_state.step_idx];
+        if step.kind == StepKind::Agent {
+            let mut extra = serde_json::Map::new();
+            extra.insert("defer_reason".to_string(), serde_json::json!(reason));
+            if let HookOutcome::Halt(hook_reason) = self
+                .run_hook_with(state, step, HookEvent::StepDefer, extra)
+                .await?
+            {
+                state.phase = EnginePhase::AwaitingOperator;
+                state.step_statuses[step_state.step_idx] = StepStatus::AwaitingOperator;
+                state.active_stage_index = None;
+                state.awaiting_reason = Some(hook_reason.clone());
+                self.ctx.checkpoints.save_state(state)?;
+                self.emit_event(EngineEvent::StepStatusChanged {
+                    step_number: step_state.step_number,
+                    status: StepStatus::AwaitingOperator,
+                });
+                self.emit_event(EngineEvent::AwaitingOperator {
+                    step_number: step_state.step_number,
+                    reason: hook_reason.clone(),
+                });
+                let outcome = RunOutcome::AwaitingOperator {
+                    step_number: step_state.step_number,
+                    reason: hook_reason,
+                };
+                self.emit_event(EngineEvent::RunFinished(outcome.clone()));
+                return Ok(outcome);
+            }
+        }
+
+        state.step_statuses[step_state.step_idx] = StepStatus::Deferred;
+        state.steps_deferred_this_run += 1;
+        state.phase = EnginePhase::Idle;
+        state.active_stage_index = None;
+        state.awaiting_reason = None;
+        state.operator_decision = None;
+        state.retry_count = 0;
+        state.round = 0;
+        self.ctx.checkpoints.save_state(state)?;
+        self.emit_event(EngineEvent::StepStatusChanged {
+            step_number: step_state.step_number,
+            status: StepStatus::Deferred,
+        });
+        self.ctx.stream.emit(StreamEvent {
+            timestamp: Timestamp::now(),
+            step_number: Some(step_state.step_number),
+            stage_index: None,
+            agent_id: None,
+            kind: StreamEventKind::SystemNotice,
+            text: format!("STEP {} deferred: {reason}", step.id),
+        })?;
+        Ok(RunOutcome::Deferred {
+            step_number: step_state.step_number,
+            reason,
+        })
     }
 
     fn apply_operator_decision(
@@ -1239,18 +1355,19 @@ impl WorkflowEngine {
         step_state: &mut StepRunState,
         context: AwaitingContext,
         decision: OperatorDecision,
-    ) -> Result<AwaitResolution> {
+    ) -> Result<Applied> {
         state.operator_decision = None;
         state.awaiting_reason = None;
         step_state.consecutive_violations = 0;
 
         match (context, decision) {
+            (_, OperatorDecision::Defer { reason }) => Ok(Applied::Defer(reason)),
             (
                 AwaitingContext::PassCheck
                 | AwaitingContext::StepPassHook
                 | AwaitingContext::UserStep,
                 OperatorDecision::Approve,
-            ) => Ok(AwaitResolution::PassStep),
+            ) => Ok(Applied::Resolved(AwaitResolution::PassStep)),
             (AwaitingContext::UserStep, OperatorDecision::Reject { feedback }) => {
                 let reason = format!("user step rejected: {feedback}");
                 state.step_statuses[step_state.step_idx] = StepStatus::AwaitingOperator;
@@ -1262,7 +1379,7 @@ impl WorkflowEngine {
                     reason,
                 };
                 self.emit_event(EngineEvent::RunFinished(outcome.clone()));
-                Ok(AwaitResolution::HaltRun(outcome))
+                Ok(Applied::Resolved(AwaitResolution::HaltRun(outcome)))
             }
             (AwaitingContext::PassCheck, OperatorDecision::Reject { feedback }) => {
                 state.retry_count += 1;
@@ -1276,7 +1393,7 @@ impl WorkflowEngine {
                     status: StepStatus::InProgress,
                 });
                 self.ctx.checkpoints.save_state(state)?;
-                Ok(AwaitResolution::ContinueOrchestrator)
+                Ok(Applied::Resolved(AwaitResolution::ContinueOrchestrator))
             }
             (AwaitingContext::HaltOrEscalation, OperatorDecision::Approve) => {
                 state.retry_count = 0;
@@ -1286,7 +1403,7 @@ impl WorkflowEngine {
                     status: StepStatus::InProgress,
                 });
                 self.ctx.checkpoints.save_state(state)?;
-                Ok(AwaitResolution::ContinueOrchestrator)
+                Ok(Applied::Resolved(AwaitResolution::ContinueOrchestrator))
             }
             (
                 AwaitingContext::StepPassHook | AwaitingContext::HaltOrEscalation,
@@ -1302,7 +1419,7 @@ impl WorkflowEngine {
                     status: StepStatus::InProgress,
                 });
                 self.ctx.checkpoints.save_state(state)?;
-                Ok(AwaitResolution::ContinueOrchestrator)
+                Ok(Applied::Resolved(AwaitResolution::ContinueOrchestrator))
             }
         }
     }
@@ -1386,6 +1503,17 @@ impl WorkflowEngine {
         step: &PlanStep,
         event: HookEvent,
     ) -> Result<HookOutcome> {
+        self.run_hook_with(state, step, event, serde_json::Map::new())
+            .await
+    }
+
+    async fn run_hook_with(
+        &self,
+        state: &mut WorkflowCheckpoint,
+        step: &PlanStep,
+        event: HookEvent,
+        extra: serde_json::Map<String, serde_json::Value>,
+    ) -> Result<HookOutcome> {
         let Some(hook_cfg) = self.ctx.project.hooks.get(event).cloned() else {
             return Ok(HookOutcome::Skipped);
         };
@@ -1418,6 +1546,9 @@ impl WorkflowEngine {
             && let Some(obj) = orrery.as_object_mut()
         {
             obj.insert("item_id".to_string(), serde_json::json!(item));
+        }
+        if let Some(obj) = orrery.as_object_mut() {
+            obj.extend(extra);
         }
         let args = merge_tool_args(&hook_cfg.args, orrery);
 
@@ -5853,6 +5984,217 @@ mod tests {
             ev.kind == StreamEventKind::SystemNotice
                 && ev.text == "MCP server 'unused' is not used by this workflow; not connected"
         }));
+    }
+
+    #[tokio::test]
+    async fn defer_decision_defers_step_and_runs_defer_hook() {
+        let dir = tempfile::tempdir().unwrap();
+        let stages = &[
+            (RoleKind::Orchestrator, &["orch"][..]),
+            (RoleKind::Implementer, &["imp"][..]),
+            (RoleKind::Validator, &["val"][..]),
+        ];
+
+        // Run 1: on_step_pass = git:commit (Halt) failing with isError: true
+        let mut ctx1 = test_context(dir.path(), stages);
+        ctx1.project.hooks.on_step_pass = Some(HookConfig {
+            tool: "git:commit".to_string(),
+            on_failure: HookFailure::Halt,
+            args: Default::default(),
+        });
+        let mut gk1 = McpGatekeeper::new();
+        gk1.register(
+            "git",
+            Arc::new(MockMcpTransport::new("git").with_tool(
+                "commit",
+                serde_json::json!({
+                    "isError": true,
+                    "content": [{ "type": "text", "text": "commit failed" }]
+                }),
+            )),
+            Vec::new(),
+        );
+        ctx1.gatekeeper = Arc::new(gk1);
+        let checkpoints = ctx1.checkpoints.clone();
+        let mock1 = attach_mock_driver(&mut ctx1);
+        script_passing_step(&mock1, "orch", "imp", "val");
+
+        let engine1 = WorkflowEngine::new(ctx1).unwrap();
+        let outcome1 = engine1
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            outcome1,
+            RunOutcome::AwaitingOperator {
+                step_number: 1,
+                reason: "hook step_pass failed".to_string(),
+            }
+        );
+
+        let mut state = checkpoints.load_state().unwrap().unwrap();
+        state.operator_decision = Some(OperatorDecision::Defer {
+            reason: "park it".to_string(),
+        });
+        checkpoints.save_state(&state).unwrap();
+
+        // Run 2: on_step_defer = git:park succeeding and fresh MockAgentDriver with no scripts
+        let mut ctx2 = test_context(dir.path(), stages);
+        ctx2.project.hooks.on_step_defer = Some(HookConfig {
+            tool: "git:park".to_string(),
+            on_failure: HookFailure::Halt,
+            args: Default::default(),
+        });
+        let transport2 = Arc::new(MockMcpTransport::new("git").with_tool(
+            "park",
+            serde_json::json!({
+                "content": [{ "type": "text", "text": "parked" }]
+            }),
+        ));
+        let mut gk2 = McpGatekeeper::new();
+        gk2.register("git", Arc::clone(&transport2) as _, Vec::new());
+        ctx2.gatekeeper = Arc::new(gk2);
+        let mock2 = attach_mock_driver(&mut ctx2);
+
+        let engine2 = WorkflowEngine::new(ctx2).unwrap();
+        let outcome2 = engine2
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            outcome2,
+            RunOutcome::Deferred {
+                step_number: 1,
+                reason: "park it".to_string(),
+            }
+        );
+        assert!(mock2.invocations().is_empty());
+        let calls = transport2.calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, "park");
+        assert_eq!(calls[0].1["orrery"]["defer_reason"], "park it");
+        assert_eq!(calls[0].1["orrery"]["event"], "step_defer");
+        let final_state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(final_state.step_statuses[0], StepStatus::Deferred);
+        assert_eq!(final_state.steps_deferred_this_run, 1);
+        assert!(final_state.operator_decision.is_none());
+        assert!(final_state.awaiting_reason.is_none());
+    }
+
+    #[tokio::test]
+    async fn defer_hook_halt_awaits_operator() {
+        let dir = tempfile::tempdir().unwrap();
+        let stages = &[
+            (RoleKind::Orchestrator, &["orch"][..]),
+            (RoleKind::Implementer, &["imp"][..]),
+            (RoleKind::Validator, &["val"][..]),
+        ];
+
+        // Run 1: on_step_pass = git:commit (Halt) failing with isError: true
+        let mut ctx1 = test_context(dir.path(), stages);
+        ctx1.project.hooks.on_step_pass = Some(HookConfig {
+            tool: "git:commit".to_string(),
+            on_failure: HookFailure::Halt,
+            args: Default::default(),
+        });
+        let mut gk1 = McpGatekeeper::new();
+        gk1.register(
+            "git",
+            Arc::new(MockMcpTransport::new("git").with_tool(
+                "commit",
+                serde_json::json!({
+                    "isError": true,
+                    "content": [{ "type": "text", "text": "commit failed" }]
+                }),
+            )),
+            Vec::new(),
+        );
+        ctx1.gatekeeper = Arc::new(gk1);
+        let checkpoints = ctx1.checkpoints.clone();
+        let mock1 = attach_mock_driver(&mut ctx1);
+        script_passing_step(&mock1, "orch", "imp", "val");
+
+        let engine1 = WorkflowEngine::new(ctx1).unwrap();
+        let outcome1 = engine1
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            outcome1,
+            RunOutcome::AwaitingOperator {
+                step_number: 1,
+                reason: "hook step_pass failed".to_string(),
+            }
+        );
+
+        let mut state = checkpoints.load_state().unwrap().unwrap();
+        state.operator_decision = Some(OperatorDecision::Defer {
+            reason: "park it".to_string(),
+        });
+        checkpoints.save_state(&state).unwrap();
+
+        // Run 2: on_step_defer = git:park failing with isError: true
+        let mut ctx2 = test_context(dir.path(), stages);
+        ctx2.project.hooks.on_step_defer = Some(HookConfig {
+            tool: "git:park".to_string(),
+            on_failure: HookFailure::Halt,
+            args: Default::default(),
+        });
+        let transport2 = Arc::new(MockMcpTransport::new("git").with_tool(
+            "park",
+            serde_json::json!({
+                "isError": true,
+                "content": [{ "type": "text", "text": "restore failed" }]
+            }),
+        ));
+        let mut gk2 = McpGatekeeper::new();
+        gk2.register("git", Arc::clone(&transport2) as _, Vec::new());
+        ctx2.gatekeeper = Arc::new(gk2);
+        let _mock2 = attach_mock_driver(&mut ctx2);
+
+        let engine2 = WorkflowEngine::new(ctx2).unwrap();
+        let outcome2 = engine2
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            outcome2,
+            RunOutcome::AwaitingOperator {
+                step_number: 1,
+                reason: "hook step_defer failed".to_string(),
+            }
+        );
+        let final_state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(final_state.step_statuses[0], StepStatus::AwaitingOperator);
+        assert_eq!(final_state.steps_deferred_this_run, 0);
+        assert_eq!(
+            final_state.awaiting_reason.as_deref(),
+            Some("hook step_defer failed")
+        );
     }
 
     #[tokio::test]
