@@ -25,7 +25,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase W, frozen until the phase review; rerun of 152, 153 and 156 after the 2026-11-21 review fixed two POST_GATE greps):** an operator can get out of a gate that never passes: the TUI footer shows `[Defer]` beside `[Approve]` / `[Reject]`, and a retries-exhausted escalation says what failed (BUG-0004's reset rules are recorded as intended). Tool calls skipped after `submit_report` are reported (BUG-0008), TUI errors keep their cause (BUG-0003), `secret set` asks the store in use (BUG-0012), Compose paths resolve after layering (BUG-0006), and reset without a checkpoint is tested (part of TASK-0006). Done when Steps 148–157 are committed and the Phase W review passes. Design: spec §9.28 (`ORRERY_TECHNICAL_SPECIFICATION.md:1917-1965`).
+**Phase goal (Phase W — done 2026-11-21, reviewed; no next phase planned yet):** an operator can get out of a gate that never passes: the TUI footer shows `[Defer]` beside `[Approve]` / `[Reject]`, and a retries-exhausted escalation says what failed (BUG-0004's reset rules are recorded as intended). Tool calls skipped after `submit_report` are reported (BUG-0008), TUI errors keep their cause (BUG-0003), `secret set` asks the store in use (BUG-0012), Compose paths resolve after layering (BUG-0006), and reset without a checkpoint is tested (part of TASK-0006). Done when Steps 148–157 are committed and the Phase W review passes. Design: spec §9.28 (`ORRERY_TECHNICAL_SPECIFICATION.md:1917-1965`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -35,9 +35,6 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 152** | `/goal` | `render_error` moves to `orrery_core` | `crates/orrery-core/src/lib.rs`, `crates/orrery-cli/src/commands.rs` | STEP 148 |
-| 2 | **STEP 153** | `/goal` | TUI status messages keep the error chain | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` | STEP 152 |
-| 3 | **STEP 156** | `/goal` | CLI test: reset without a checkpoint | `crates/orrery-cli/src/commands.rs` | STEP 148 |
 
 ### Completed
 
@@ -200,8 +197,11 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 149** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `baac04e`; Claude phase review PASS) | `/goal` | TUI `[Defer]` footer button | `crates/orrery-tui/src/layout.rs`, `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/app.rs` |
 | **STEP 150** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `9f5e22e`; Claude phase review PASS) | `/goal` | Escalation reason names the last failure | `crates/orrery-core/src/engine.rs` |
 | **STEP 151** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `0af6831`; Claude phase review PASS) | `/goal` | Notice for tool calls after `submit_report` | `crates/orrery-core/src/llm.rs` |
+| **STEP 152** | **COMPLETED** (2026-11-21, phased via Orrery, rerun: host `check` PASS, commit `3427420` (POST_GATE grep fixed at the first review); Claude phase review PASS) | `/goal` | `render_error` moves to `orrery_core` | `crates/orrery-core/src/lib.rs`, `crates/orrery-cli/src/commands.rs` |
+| **STEP 153** | **COMPLETED** (2026-11-21, phased via Orrery, rerun: host `check` PASS, commit `6ad3fa4`; Claude phase review PASS) | `/goal` | TUI status messages keep the error chain | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` |
 | **STEP 154** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `64de2ef`; Claude phase review PASS) | `/goal` | Keyutils note asks the store in use | `crates/orrery-core/src/security.rs`, `crates/orrery-cli/src/commands.rs` |
 | **STEP 155** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `47bac1b`; Claude phase review PASS) | `/goal` | Compose paths resolve after layering | `crates/orrery-core/src/config.rs` |
+| **STEP 156** | **COMPLETED** (2026-11-21, phased via Orrery, rerun: host `check` PASS, commit `b50c966` (POST_GATE grep fixed at the first review); Claude phase review PASS) | `/goal` | CLI test: reset without a checkpoint | `crates/orrery-cli/src/commands.rs` |
 | **STEP 157** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `df6a8c0`; Claude phase review PASS) | `/goal` | README: Defer button, escalation reason | `README.md` |
 
 ### Future phases

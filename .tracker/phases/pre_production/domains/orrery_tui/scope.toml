@@ -17,7 +17,7 @@ tracked_files = [
 [[items.bugs]]
 id = "BUG-0003"
 title = "Keep the error source chain in TUI status messages"
-status = "pending"
+status = "closed"
 severity = "low"
 created_at = "2026-11-19T01:58:11Z"
 
