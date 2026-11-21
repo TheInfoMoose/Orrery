@@ -1,4 +1,5 @@
 pub mod checkpoint;
+pub mod cli_stream;
 pub mod config;
 pub mod docker;
 pub mod engine;
