@@ -708,7 +708,7 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
             render_settings_modal(frame, app, modal_rect);
         }
         Modal::Help => {
-            render_help_modal(frame, modal_rect);
+            render_help_modal(frame, app, modal_rect);
         }
         Modal::QuitConfirm => {
             let block = alert_block().title(" Confirm Quit ");
@@ -922,30 +922,54 @@ fn render_settings_modal(frame: &mut Frame, app: &App, modal_rect: Rect) {
     frame.render_widget(widget, modal_rect);
 }
 
-fn render_help_modal(frame: &mut Frame, modal_rect: Rect) {
+fn render_help_modal(frame: &mut Frame, app: &App, modal_rect: Rect) {
     let block = focused_block().title(" Help ");
     let primary = Style::default().fg(AMBER_PRIMARY).bg(PANEL_BG);
     let dim = Style::default().fg(AMBER_DIM).bg(PANEL_BG);
     let lines = vec![
         Line::from(Span::styled("Tab / Shift+Tab : Cycle panel focus", primary)),
+        Line::from(Span::styled(
+            "1-5             : Focus top, steps, stages, stream, footer",
+            primary,
+        )),
         Line::from(Span::styled("Arrows          : Navigate / scroll", primary)),
         Line::from(Span::styled("Enter / Space   : Activate / select", primary)),
-        Line::from(Span::styled("+ / -           : Adjust count", primary)),
+        Line::from(Span::styled("r               : Run", primary)),
+        Line::from(Span::styled("Ctrl+C          : Stop the run", primary)),
+        Line::from(Span::styled(
+            "a / x / d       : Approve / Reject / Defer the awaiting step",
+            primary,
+        )),
+        Line::from(Span::styled("i               : Ingest plan", primary)),
+        Line::from(Span::styled(
+            "l               : Toggle mode (Loop / Run)",
+            primary,
+        )),
+        Line::from(Span::styled(
+            "c               : Cycles (Loop mode)",
+            primary,
+        )),
+        Line::from(Span::styled("[ / ]           : Stages - / +", primary)),
+        Line::from(Span::styled(
+            "+ / -           : Adjust the focused count",
+            primary,
+        )),
         Line::from(Span::styled("Delete          : Unassign agent", primary)),
+        Line::from(Span::styled("s               : Settings", primary)),
+        Line::from(Span::styled("F5              : Refresh from disk", primary)),
         Line::from(Span::styled(
             "m               : Toggle mouse capture",
             primary,
         )),
         Line::from(Span::styled("?               : Open help", primary)),
-        Line::from(Span::styled(
-            "d               : Defer the awaiting step",
-            primary,
-        )),
         Line::from(Span::styled("q               : Quit", primary)),
-        Line::from(Span::styled("Ctrl+C          : Interrupt run", primary)),
+        Line::from(Span::styled("Up / Down       : Scroll this help", dim)),
         Line::from(Span::styled("Esc             : Close modal", dim)),
     ];
-    let widget = Paragraph::new(lines).block(block).style(primary);
+    let widget = Paragraph::new(lines)
+        .block(block)
+        .style(primary)
+        .scroll((app.help_scroll, 0));
     frame.render_widget(widget, modal_rect);
 }
 
@@ -1646,5 +1670,21 @@ mod tests {
         assert!(footer_awaiting.contains("[Approve]"));
         assert!(footer_awaiting.contains("[Reject]"));
         assert!(footer_awaiting.contains("[Defer]"));
+    }
+
+    #[test]
+    fn help_lists_new_keys() {
+        let mut app = test_app();
+        app.modal = Modal::Help;
+        let (buf, _) = draw_app(&app, 120, 60);
+        let text = buffer_text(&buf);
+        assert!(
+            text.contains("F5              : Refresh from disk"),
+            "expected F5 help line in:\n{text}"
+        );
+        assert!(
+            text.contains("1-5             : Focus top, steps, stages, stream, footer"),
+            "expected 1-5 help line in:\n{text}"
+        );
     }
 }

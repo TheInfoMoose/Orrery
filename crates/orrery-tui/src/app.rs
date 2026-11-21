@@ -148,6 +148,7 @@ pub struct App {
     pub run_passed: usize,
     pub warnings: Vec<String>,
     pub settings_scroll: u16,
+    pub help_scroll: u16,
 }
 
 impl App {
@@ -185,6 +186,7 @@ impl App {
             run_passed: 0,
             warnings: Vec::new(),
             settings_scroll: 0,
+            help_scroll: 0,
         };
         app.refresh_warnings();
         app
@@ -555,8 +557,17 @@ impl App {
             // Row 5: Help / Settings
             Modal::Help => {
                 return match key.code {
+                    KeyCode::Up => {
+                        self.help_scroll = self.help_scroll.saturating_sub(1);
+                        Vec::new()
+                    }
+                    KeyCode::Down => {
+                        self.help_scroll = self.help_scroll.saturating_add(1).min(500);
+                        Vec::new()
+                    }
                     KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => {
                         self.modal = Modal::None;
+                        self.help_scroll = 0;
                         Vec::new()
                     }
                     _ => Vec::new(),
@@ -2776,5 +2787,24 @@ mod tests {
                 input: "ras".to_string()
             }
         );
+    }
+
+    #[test]
+    fn help_scrolls_and_resets() {
+        let mut app = make_app();
+        assert!(app.handle_key_event(key(KeyCode::Char('?'))).is_empty());
+        assert_eq!(app.modal, Modal::Help);
+
+        for _ in 0..3 {
+            assert!(app.handle_key_event(key(KeyCode::Down)).is_empty());
+        }
+        assert_eq!(app.help_scroll, 3);
+
+        assert!(app.handle_key_event(key(KeyCode::Up)).is_empty());
+        assert_eq!(app.help_scroll, 2);
+
+        assert!(app.handle_key_event(key(KeyCode::Esc)).is_empty());
+        assert_eq!(app.modal, Modal::None);
+        assert_eq!(app.help_scroll, 0);
     }
 }
