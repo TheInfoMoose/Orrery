@@ -25,7 +25,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase S, frozen until the phase review):** the Live Stream is readable for AgentCli agents. agy and Claude Code stream-json is decoded into plain assistant lines, one line per tool call and a one-line result; every raw line is kept per agent under `.orrery/logs/raw/`; the TUI panel wraps to its width and scrolls by wrapped row. Done when Steps 139–144 are committed and the Phase S review passes. Design: spec §9.24 (`ORRERY_TECHNICAL_SPECIFICATION.md:1763-1863`). FEAT-0005.
+**Phase goal (Phase S — done 2026-11-21, reviewed; no next phase planned yet):** the Live Stream is readable for AgentCli agents. agy and Claude Code stream-json is decoded into plain assistant lines, one line per tool call and a one-line result; every raw line is kept per agent under `.orrery/logs/raw/`; the TUI panel wraps to its width and scrolls by wrapped row. Done when Steps 139–144 are committed and the Phase S review passes. Design: spec §9.24 (`ORRERY_TECHNICAL_SPECIFICATION.md:1763-1863`). FEAT-0005.
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -35,12 +35,6 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 139** | `/goal` | Step-heading count for Phase S | `crates/orrery-core/src/plan.rs` | — |
-| 2 | **STEP 140** | `/boost` | Stream-json decoder (`cli_stream.rs`) | `crates/orrery-core/src/cli_stream.rs` (NEW), `crates/orrery-core/src/lib.rs` | — |
-| 3 | **STEP 141** | `/goal` | Raw stream files (`emit_raw`) | `crates/orrery-core/src/stream_log.rs` | — |
-| 4 | **STEP 142** | `/goal` | Wrapped Live Stream | `crates/orrery-tui/src/widgets.rs` | — |
-| 5 | **STEP 143** | `/goal` | Decoding in the AgentCli driver | `crates/orrery-core/src/llm.rs` | STEP 140, STEP 141 |
-| 6 | **STEP 144** | `/goal` | README documents the readable Live Stream | `README.md` | STEP 142, STEP 143 |
 
 ### Completed
 
@@ -190,6 +184,12 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 136** | **COMPLETED** (2026-11-21, phased: Hydrogen `check` PASS, commit `07ed513`; Claude phase review PASS) | `/goal` | `orrery defer --reason` | `crates/orrery-cli/src/args.rs`, `crates/orrery-cli/src/commands.rs` |
 | **STEP 137** | **COMPLETED** (2026-11-21, phased: Hydrogen `check` PASS, commit `f0bcb71`, L1 amendment ratified (`grep -Fq`); Claude phase review PASS) | `/goal` | TUI Defer action (`d`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/bridge.rs`, `crates/orrery-cli/src/commands.rs` (test helper) |
 | **STEP 138** | **COMPLETED** (2026-11-21, phased: Hydrogen `check` PASS, commit `421d53c`; Claude phase review PASS) | `/goal` | README documents defer | `README.md` |
+| **STEP 139** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `9660209`; Claude phase review PASS) | `/goal` | Step-heading count for Phase S | `crates/orrery-core/src/plan.rs` |
+| **STEP 140** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `d7503c1`; Claude phase review PASS) | `/boost` | Stream-json decoder (`cli_stream.rs`) | `crates/orrery-core/src/cli_stream.rs` (NEW), `crates/orrery-core/src/lib.rs` |
+| **STEP 141** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `62690d9`; Claude phase review PASS) | `/goal` | Raw stream files (`emit_raw`) | `crates/orrery-core/src/stream_log.rs` |
+| **STEP 142** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `a1bdfb2`; Claude phase review PASS) | `/goal` | Wrapped Live Stream | `crates/orrery-tui/src/widgets.rs` |
+| **STEP 143** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `5251877`; Claude phase review PASS) | `/goal` | Decoding in the AgentCli driver | `crates/orrery-core/src/llm.rs` |
+| **STEP 144** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `36debf4`; Claude phase review PASS) | `/goal` | README documents the readable Live Stream | `README.md` |
 
 ### Future phases
 

@@ -9,3 +9,10 @@ tracked_files = ["scripts/validate-step.sh"]
 [items]
 bugs = []
 features = []
+
+[[items.tasks]]
+id = "TASK-0055"
+title = "phased-step.sh defer restores every path changed since the snapshot"
+status = "pending"
+severity = "medium"
+created_at = "2026-11-21T04:30:15Z"
