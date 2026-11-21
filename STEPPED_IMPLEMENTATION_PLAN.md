@@ -25,7 +25,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase W, frozen until the phase review):** an operator can get out of a gate that never passes: the TUI footer shows `[Defer]` beside `[Approve]` / `[Reject]`, and a retries-exhausted escalation says what failed (BUG-0004's reset rules are recorded as intended). Tool calls skipped after `submit_report` are reported (BUG-0008), TUI errors keep their cause (BUG-0003), `secret set` asks the store in use (BUG-0012), Compose paths resolve after layering (BUG-0006), and reset without a checkpoint is tested (part of TASK-0006). Done when Steps 148–157 are committed and the Phase W review passes. Design: spec §9.28 (`ORRERY_TECHNICAL_SPECIFICATION.md:1917-1965`).
+**Phase goal (Phase W, frozen until the phase review; rerun of 152, 153 and 156 after the 2026-11-21 review fixed two POST_GATE greps):** an operator can get out of a gate that never passes: the TUI footer shows `[Defer]` beside `[Approve]` / `[Reject]`, and a retries-exhausted escalation says what failed (BUG-0004's reset rules are recorded as intended). Tool calls skipped after `submit_report` are reported (BUG-0008), TUI errors keep their cause (BUG-0003), `secret set` asks the store in use (BUG-0012), Compose paths resolve after layering (BUG-0006), and reset without a checkpoint is tested (part of TASK-0006). Done when Steps 148–157 are committed and the Phase W review passes. Design: spec §9.28 (`ORRERY_TECHNICAL_SPECIFICATION.md:1917-1965`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -35,16 +35,9 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 148** | `/goal` | Step-heading count for Phase W | `crates/orrery-core/src/plan.rs` | — |
-| 2 | **STEP 149** | `/goal` | TUI `[Defer]` footer button | `crates/orrery-tui/src/layout.rs`, `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/app.rs` | STEP 148 |
-| 3 | **STEP 150** | `/goal` | Escalation reason names the last failure | `crates/orrery-core/src/engine.rs` | STEP 148 |
-| 4 | **STEP 151** | `/goal` | Notice for tool calls after `submit_report` | `crates/orrery-core/src/llm.rs` | STEP 148 |
-| 5 | **STEP 152** | `/goal` | `render_error` moves to `orrery_core` | `crates/orrery-core/src/lib.rs`, `crates/orrery-cli/src/commands.rs` | STEP 148 |
-| 6 | **STEP 153** | `/goal` | TUI status messages keep the error chain | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` | STEP 152 |
-| 7 | **STEP 154** | `/goal` | Keyutils note asks the store in use | `crates/orrery-core/src/security.rs`, `crates/orrery-cli/src/commands.rs` | STEP 148 |
-| 8 | **STEP 155** | `/goal` | Compose paths resolve after layering | `crates/orrery-core/src/config.rs` | STEP 148 |
-| 9 | **STEP 156** | `/goal` | CLI test: reset without a checkpoint | `crates/orrery-cli/src/commands.rs` | STEP 148 |
-| 10 | **STEP 157** | `/goal` | README: Defer button, escalation reason | `README.md` | STEP 149, STEP 150 |
+| 1 | **STEP 152** | `/goal` | `render_error` moves to `orrery_core` | `crates/orrery-core/src/lib.rs`, `crates/orrery-cli/src/commands.rs` | STEP 148 |
+| 2 | **STEP 153** | `/goal` | TUI status messages keep the error chain | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` | STEP 152 |
+| 3 | **STEP 156** | `/goal` | CLI test: reset without a checkpoint | `crates/orrery-cli/src/commands.rs` | STEP 148 |
 
 ### Completed
 
@@ -203,6 +196,13 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 145** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `728eced`, `use super::*;` deviation ratified; Claude phase review PASS) | `/goal` | Keyutils test behind `live-backends`; heading count; README | `crates/orrery-core/src/plan.rs`, `crates/orrery-core/src/security.rs`, `README.md` |
 | **STEP 146** | **COMPLETED** (2026-11-21, phased via Orrery with `.orrery/phase.toml`: host `check` PASS, commit `76454f0`; Claude phase review PASS) | `/goal` | Live Stream scroll upper bound; heading count | `crates/orrery-core/src/plan.rs`, `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/app.rs` |
 | **STEP 147** | **COMPLETED** (2026-11-21, phased via Orrery with `.orrery/phase.toml`: host `check` PASS, commit `1b42e28`; Claude phase review PASS) | `/goal` | Per-splitter line cap, 1 MiB for AgentCli; heading count | `crates/orrery-core/src/plan.rs`, `crates/orrery-core/src/docker.rs` |
+| **STEP 148** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `715c5f3`; Claude phase review PASS) | `/goal` | Step-heading count for Phase W | `crates/orrery-core/src/plan.rs` |
+| **STEP 149** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `baac04e`; Claude phase review PASS) | `/goal` | TUI `[Defer]` footer button | `crates/orrery-tui/src/layout.rs`, `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/app.rs` |
+| **STEP 150** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `9f5e22e`; Claude phase review PASS) | `/goal` | Escalation reason names the last failure | `crates/orrery-core/src/engine.rs` |
+| **STEP 151** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `0af6831`; Claude phase review PASS) | `/goal` | Notice for tool calls after `submit_report` | `crates/orrery-core/src/llm.rs` |
+| **STEP 154** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `64de2ef`; Claude phase review PASS) | `/goal` | Keyutils note asks the store in use | `crates/orrery-core/src/security.rs`, `crates/orrery-cli/src/commands.rs` |
+| **STEP 155** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `47bac1b`; Claude phase review PASS) | `/goal` | Compose paths resolve after layering | `crates/orrery-core/src/config.rs` |
+| **STEP 157** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `df6a8c0`; Claude phase review PASS) | `/goal` | README: Defer button, escalation reason | `README.md` |
 
 ### Future phases
 
@@ -8738,7 +8738,7 @@ pub fn render_error(err: &dyn std::error::Error) -> String {
 3. commands.rs:43-51 — replace the whole `pub fn render_error(err: &Error) -> String { .. }` function with the single line `pub use orrery_core::render_error;`.
 
 [POST_GATE]
-cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -Fq 'pub fn render_error(err: &dyn std::error::Error) -> String {' crates/orrery-core/src/lib.rs && grep -qx 'pub use orrery_core::render_error;' crates/orrery-cli/src/commands.rs && ! grep -q 'fn render_error' crates/orrery-cli/src/commands.rs && test "$(cargo test --workspace --locked -- --list 2>/dev/null | grep -cE '^(tests::render_error_joins_source_chain|commands::tests::render_error_includes_source): test$')" -eq 2
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -Fq 'pub fn render_error(err: &dyn std::error::Error) -> String {' crates/orrery-core/src/lib.rs && grep -qx 'pub use orrery_core::render_error;' crates/orrery-cli/src/commands.rs && ! grep -q 'fn render_error(' crates/orrery-cli/src/commands.rs && test "$(cargo test --workspace --locked -- --list 2>/dev/null | grep -cE '^(tests::render_error_joins_source_chain|commands::tests::render_error_includes_source): test$')" -eq 2
 
 [HALT_INVARIANT]
 Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
@@ -8964,6 +8964,7 @@ S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.28.8 ' $S && grep -q 'as
         .expect("reset --step 2");
         assert_eq!(code, 0);
         assert!(out.as_string().contains("Reset steps from step 2 to Pending"));
+        (rustfmt wraps this assert across lines; keep what `cargo fmt` produces.)
 
         let state = checkpoints
             .load_state()
@@ -8976,7 +8977,7 @@ S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.28.8 ' $S && grep -q 'as
     }
 
 [POST_GATE]
-cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'async fn reset_without_checkpoint_creates_one() {' crates/orrery-cli/src/commands.rs && grep -Fq 'assert!(out.as_string().contains("Reset steps from step 2 to Pending"));' crates/orrery-cli/src/commands.rs && test "$(cargo test -p orrery-cli --locked -- --list 2>/dev/null | grep -cE '^commands::tests::(reset_without_checkpoint_creates_one|reset_step_one_marks_pending): test$')" -eq 2
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'async fn reset_without_checkpoint_creates_one() {' crates/orrery-cli/src/commands.rs && grep -Fq '.contains("Reset steps from step 2 to Pending")' crates/orrery-cli/src/commands.rs && test "$(cargo test -p orrery-cli --locked -- --list 2>/dev/null | grep -cE '^commands::tests::(reset_without_checkpoint_creates_one|reset_step_one_marks_pending): test$')" -eq 2
 
 [HALT_INVARIANT]
 Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
