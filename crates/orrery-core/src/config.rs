@@ -2502,57 +2502,49 @@ impl ConfigStore {
     }
 
     pub fn load_inference(&self) -> Result<Vec<InferenceConfig>> {
-        let mut layered: Vec<InferenceConfig> = Vec::new();
+        // Layer first, resolve Compose paths after: an entry a later layer
+        // overrides is never resolved, so its missing file can't fail the load.
+        let mut layered: Vec<(InferenceConfig, ConfigScope)> = Vec::new();
         let global_dir = self.global_dir();
 
         if let Some(ref gdir) = global_dir {
             let global_inf_path = gdir.join("inference.toml");
-            for mut inf in Self::read_inference_file(gdir, &global_inf_path)? {
-                if let InferenceLifecycle::Compose { ref mut file, .. } = inf.lifecycle {
-                    *file = resolve_compose_file(
-                        file,
-                        ConfigScope::Machine,
-                        &self.project_root,
-                        Some(gdir.as_path()),
-                    )?;
-                }
-                upsert_by_key(&mut layered, inf, |i| &i.inference_id);
+            for inf in Self::read_inference_file(gdir, &global_inf_path)? {
+                upsert_by_key(&mut layered, (inf, ConfigScope::Machine), |entry| {
+                    &entry.0.inference_id
+                });
             }
         }
 
         let project_orrery = self.orrery_dir();
         let project_inf_path = project_orrery.join("inference.toml");
-        for mut inf in Self::read_inference_file(&project_orrery, &project_inf_path)? {
+        for inf in Self::read_inference_file(&project_orrery, &project_inf_path)? {
             inf.validate_project_scope()?;
-            if let InferenceLifecycle::Compose { ref mut file, .. } = inf.lifecycle {
-                *file = resolve_compose_file(
-                    file,
-                    ConfigScope::Project,
-                    &self.project_root,
-                    global_dir.as_deref(),
-                )?;
-            }
-            upsert_by_key(&mut layered, inf, |i| &i.inference_id);
+            upsert_by_key(&mut layered, (inf, ConfigScope::Project), |entry| {
+                &entry.0.inference_id
+            });
         }
 
         let project_toml_path = project_orrery.join("project.toml");
         if project_toml_path.exists() {
             let project = self.load_project()?;
-            for mut inf in project.inference {
+            for inf in project.inference {
                 inf.validate_project_scope()?;
-                if let InferenceLifecycle::Compose { ref mut file, .. } = inf.lifecycle {
-                    *file = resolve_compose_file(
-                        file,
-                        ConfigScope::Project,
-                        &self.project_root,
-                        global_dir.as_deref(),
-                    )?;
-                }
-                upsert_by_key(&mut layered, inf, |i| &i.inference_id);
+                upsert_by_key(&mut layered, (inf, ConfigScope::Project), |entry| {
+                    &entry.0.inference_id
+                });
             }
         }
 
-        Ok(layered)
+        let mut resolved = Vec::with_capacity(layered.len());
+        for (mut inf, scope) in layered {
+            if let InferenceLifecycle::Compose { ref mut file, .. } = inf.lifecycle {
+                *file =
+                    resolve_compose_file(file, scope, &self.project_root, global_dir.as_deref())?;
+            }
+            resolved.push(inf);
+        }
+        Ok(resolved)
     }
 
     pub fn save_inference(&self, inference: &InferenceConfig) -> Result<()> {
@@ -4189,6 +4181,47 @@ lifecycle = { type = "External" }
                 service: Some("llama".to_string()),
             }
         );
+    }
+
+    #[test]
+    fn overridden_machine_compose_file_is_not_resolved() {
+        let proj_tmp = tempfile::TempDir::new().unwrap();
+        let xdg_tmp = tempfile::TempDir::new().unwrap();
+        let store = ConfigStore::new(proj_tmp.path(), Some(xdg_tmp.path().to_path_buf())).unwrap();
+        let global_dir = store.global_dir().unwrap();
+
+        let router = InferenceConfig {
+            inference_id: "router".to_string(),
+            endpoint_url: "http://127.0.0.1:8081".to_string(),
+            mode: InferenceMode::Router,
+            lifecycle: InferenceLifecycle::Compose {
+                file: PathBuf::from("missing/compose.yaml"),
+                service: None,
+            },
+            unload_after_stage: true,
+            startup_timeout_secs: 300,
+        };
+        atomic_write(
+            &global_dir.join("inference.toml"),
+            toml::to_string_pretty(&InferenceFile {
+                inference: vec![router],
+            })
+            .unwrap()
+            .as_bytes(),
+        )
+        .unwrap();
+
+        let project_router = InferenceConfig {
+            inference_id: "router".to_string(),
+            endpoint_url: "http://127.0.0.1:18081".to_string(),
+            mode: InferenceMode::Single,
+            lifecycle: InferenceLifecycle::External,
+            unload_after_stage: false,
+            startup_timeout_secs: 120,
+        };
+        store.save_inference(&project_router).unwrap();
+
+        assert_eq!(store.load_inference().unwrap(), vec![project_router]);
     }
 
     #[test]
