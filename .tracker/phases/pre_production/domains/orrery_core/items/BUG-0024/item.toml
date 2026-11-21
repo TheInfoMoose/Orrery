@@ -2,11 +2,11 @@
 id = "BUG-0024"
 type = "bug"
 title = "Stream-json lines over 4 KB reach the decoder in pieces and show raw"
-status = "pending"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-11-21T05:43:15Z"
-updated_at = "2026-11-21T05:43:16Z"
+updated_at = "2026-11-21T06:07:01Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-21"
+commit = "1b42e28"
+summary = "Closed via neb CLI"

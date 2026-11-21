@@ -25,7 +25,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase V, frozen until the phase review):** stream-json lines from AgentCli containers reach the decoder whole, up to 1 MiB, so large tool-output events no longer show as raw JSON fragments. Done when Step 147 is committed and the Phase V review passes. Design: spec §9.27 (`ORRERY_TECHNICAL_SPECIFICATION.md:1896-1915`). BUG-0024.
+**Phase goal (Phase V — done 2026-11-21, reviewed; no next phase planned yet):** stream-json lines from AgentCli containers reach the decoder whole, up to 1 MiB, so large tool-output events no longer show as raw JSON fragments. Done when Step 147 is committed and the Phase V review passes. Design: spec §9.27 (`ORRERY_TECHNICAL_SPECIFICATION.md:1896-1915`). BUG-0024.
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -35,7 +35,6 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 147** | `/goal` | Per-splitter line cap, 1 MiB for AgentCli; heading count | `crates/orrery-core/src/plan.rs`, `crates/orrery-core/src/docker.rs` | — |
 
 ### Completed
 
@@ -193,6 +192,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 144** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `36debf4`; Claude phase review PASS) | `/goal` | README documents the readable Live Stream | `README.md` |
 | **STEP 145** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `728eced`, `use super::*;` deviation ratified; Claude phase review PASS) | `/goal` | Keyutils test behind `live-backends`; heading count; README | `crates/orrery-core/src/plan.rs`, `crates/orrery-core/src/security.rs`, `README.md` |
 | **STEP 146** | **COMPLETED** (2026-11-21, phased via Orrery with `.orrery/phase.toml`: host `check` PASS, commit `76454f0`; Claude phase review PASS) | `/goal` | Live Stream scroll upper bound; heading count | `crates/orrery-core/src/plan.rs`, `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/app.rs` |
+| **STEP 147** | **COMPLETED** (2026-11-21, phased via Orrery with `.orrery/phase.toml`: host `check` PASS, commit `1b42e28`; Claude phase review PASS) | `/goal` | Per-splitter line cap, 1 MiB for AgentCli; heading count | `crates/orrery-core/src/plan.rs`, `crates/orrery-core/src/docker.rs` |
 
 ### Future phases
 
