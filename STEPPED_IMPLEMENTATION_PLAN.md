@@ -16,7 +16,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (145). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (146). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Claude** writes each phase: full step blocks to the zero-judgment bar, with PRE_GATEs that carry each step's dependency. It reviews the phase once at the end. It never builds or tests code in this repo.
@@ -25,7 +25,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase T — done 2026-11-21, reviewed; no next phase planned yet):** the default test gate passes inside the agent container. The keyutils keyring unit test moves behind the `live-backends` feature with the other real-OS-backend tests, and the README says so. Done when Step 145 is committed and the Phase T review passes. Design: spec §9.25 (`ORRERY_TECHNICAL_SPECIFICATION.md:1865-1877`). BUG-0022.
+**Phase goal (Phase U, frozen until the phase review):** the Live Stream scroll stops at the top: scrolling past the oldest row clamps, so `Down` moves at once. First phase run with `.orrery/phase.toml` (written by `phased-step.sh new-phase`), so Orrery and its TUI list only this phase's step. Done when Step 146 is committed and the Phase U review passes. Design: spec §9.26 (`ORRERY_TECHNICAL_SPECIFICATION.md:1879-1894`). BUG-0023.
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -35,6 +35,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
+| 1 | **STEP 146** | `/goal` | Live Stream scroll upper bound; heading count | `crates/orrery-core/src/plan.rs`, `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/app.rs` | — |
 
 ### Completed
 
@@ -8260,6 +8261,75 @@ S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.25.2 ' $S && test "$(gre
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'assert_eq!(plan.steps.len(), 145);' crates/orrery-core/src/plan.rs && grep -q 'assert_eq!(numbers, (1..=145).collect::<Vec<_>>());' crates/orrery-core/src/plan.rs && ! grep -qE '\b144\)' crates/orrery-core/src/plan.rs && test "$(grep -B2 'fn os_keyring_store_constructed_from_keyutils_exercises_store_ops' crates/orrery-core/src/security.rs | head -1)" = '    #[cfg(feature = "live-backends")]' && test "$(grep -c 'cfg(feature = "live-backends")' crates/orrery-core/src/security.rs)" -eq 1 && grep -Fq 'runs under the same feature and needs kernel `keyutils`, which Docker'"'"'s default seccomp profile blocks.' README.md && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -c '^security::tests::os_keyring_store_constructed_from_keyutils_exercises_store_ops: test$')" -eq 0 && test "$(cargo test -p orrery-core --lib --locked --features live-backends -- --list 2>/dev/null | grep -c '^security::tests::os_keyring_store_constructed_from_keyutils_exercises_store_ops: test$')" -eq 1
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+## Phase U — Live Stream scroll bound (Step 146) (BUG-0023)
+
+**Phase goal (frozen until the phase review):** see the roadmap header. Design: spec §9.26 (`ORRERY_TECHNICAL_SPECIFICATION.md:1879-1894`).
+
+- Runs **through Orrery** (`gemini-phased`, Loop mode), with `.orrery/phase.toml` listing STEP 146 only. One step: the heading count lands in the same change.
+- Line numbers are as of this plan's commit; every item also names a unique anchor.
+
+### STEP 146: Live Stream Scroll Upper Bound
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 146: keep_selection_visible clamps stream_scroll to the Live Stream's wrapped rows (live_stream_rows in widgets.rs); acceptance_fixture_counts_plan_steps expects 146 headings
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+  - crates/orrery-tui/src/widgets.rs
+  - crates/orrery-tui/src/app.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1879-1894 (§9.26; binding)
+  - crates/orrery-core/src/plan.rs:525-536 (`acceptance_fixture_counts_plan_steps`)
+  - crates/orrery-tui/src/widgets.rs:1-3 (imports), 459-515 (`WRAP_INDENT`, `wrap_stream_text`, `format_stream_event`), 517-560 (`render_live_stream`)
+  - crates/orrery-tui/src/app.rs:945-969 (`handle_live_stream_key`), 1038-1071 (`keep_selection_visible`), 1317 (`make_app`), 1713-1738 (`live_stream_scroll_and_end_follows`)
+  - crates/orrery-tui/src/bridge.rs:626-645 (`compute_regions_with_selection`: calls `keep_selection_visible` before every draw)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. `render_live_stream`, `wrap_stream_text`, `format_stream_event` and `handle_live_stream_key` are unchanged. No new dependency.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.26.3 ' $S && test "$(grep -c '^### STEP ' STEPPED_IMPLEMENTATION_PLAN.md)" -eq 146 && grep -q 'assert_eq!(plan.steps.len(), 145);' crates/orrery-core/src/plan.rs && grep -q 'fn wrap_stream_text' crates/orrery-tui/src/widgets.rs && ! grep -q 'fn live_stream_rows' crates/orrery-tui/src/widgets.rs
+
+[MUTATION_SPEC]
+1. plan.rs:532 — `        assert_eq!(plan.steps.len(), 145);` → `        assert_eq!(plan.steps.len(), 146);`
+2. plan.rs:534 — `        assert_eq!(numbers, (1..=145).collect::<Vec<_>>());` → `        assert_eq!(numbers, (1..=146).collect::<Vec<_>>());`
+3. widgets.rs:1 — insert `use std::collections::VecDeque;` and a blank line above `use orrery_core::checkpoint::StepStatus;`.
+4. widgets.rs — directly after the closing `}` of `fn format_stream_event(`, insert a blank line and:
+/// Wrapped Live Stream rows, newest event first, counted up to `limit`.
+pub(crate) fn live_stream_rows(stream: &VecDeque<StreamEvent>, width: usize, limit: usize) -> usize {
+    let mut rows = 0;
+    for event in stream.iter().rev() {
+        if rows >= limit {
+            break;
+        }
+        rows += wrap_stream_text(&format_stream_event(event), width).len();
+    }
+    rows.min(limit)
+}
+   (rustfmt may wrap the signature; keep whatever `cargo fmt` produces.)
+5. app.rs `keep_selection_visible` — insert as its first lines, before `if regions.too_small || regions.stage_columns.is_empty() {`:
+        if !regions.too_small {
+            let height = usize::from(regions.live_stream.height.saturating_sub(2));
+            let width = usize::from(regions.live_stream.width.saturating_sub(2));
+            let limit = self.stream_scroll.saturating_add(height);
+            let rows = crate::widgets::live_stream_rows(&self.stream, width, limit);
+            self.stream_scroll = self.stream_scroll.min(rows.saturating_sub(height));
+        }
+
+6. Tests:
+   a. widgets.rs `mod tests`, after `live_stream_wraps_long_lines`: `live_stream_rows_counts_wrapped_rows_up_to_limit`. `let mut stream = std::collections::VecDeque::new();`, push `StreamEvent::notice("alpha beta gamma")` then `StreamEvent::notice("short")`. `live_stream_rows(&stream, 11, 100)` == 3; `live_stream_rows(&stream, 11, 1)` == 1; `live_stream_rows(&stream, 0, 100)` == 0; `live_stream_rows(&std::collections::VecDeque::new(), 11, 100)` == 0.
+   b. app.rs `mod tests`, directly after `live_stream_scroll_and_end_follows`: `live_stream_scroll_clamps_to_wrapped_rows`. `let mut app = make_app();`, `let regions = UiLayoutRegions::compute(ratatui::layout::Rect::new(0, 0, 120, 40), app.config.stages.len(), 0, 0);`, `let height = usize::from(regions.live_stream.height - 2);`. Push `StreamEvent::notice(format!("event {i}"))` for `i in 0..3`; set `app.stream_scroll = 500`; `app.keep_selection_visible(&regions)`; `app.stream_scroll` == 0. Push the same for `i in 3..height + 10`; set `app.stream_scroll = 500`; `app.keep_selection_visible(&regions)`; `app.stream_scroll` == 10. Then `app.handle_live_stream_key(KeyCode::Down)`; `app.stream_scroll` == 9.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'assert_eq!(plan.steps.len(), 146);' crates/orrery-core/src/plan.rs && grep -q 'assert_eq!(numbers, (1..=146).collect::<Vec<_>>());' crates/orrery-core/src/plan.rs && ! grep -qE '\b145\)' crates/orrery-core/src/plan.rs && grep -qx 'use std::collections::VecDeque;' crates/orrery-tui/src/widgets.rs && grep -Fq 'pub(crate) fn live_stream_rows(' crates/orrery-tui/src/widgets.rs && grep -Fq 'let rows = crate::widgets::live_stream_rows(&self.stream, width, limit);' crates/orrery-tui/src/app.rs && grep -Fq 'self.stream_scroll = self.stream_scroll.min(rows.saturating_sub(height));' crates/orrery-tui/src/app.rs && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^(widgets::tests::live_stream_rows_counts_wrapped_rows_up_to_limit|app::tests::live_stream_scroll_clamps_to_wrapped_rows|app::tests::live_stream_scroll_and_end_follows): test$')" -eq 3
 
 [HALT_INVARIANT]
 Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.

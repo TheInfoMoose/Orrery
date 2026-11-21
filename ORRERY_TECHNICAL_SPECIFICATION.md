@@ -1875,3 +1875,20 @@ fn wrap_stream_text(text: &str, width: usize) -> Vec<String>;
 
 #### 9.25.3 README (Step 145)
 - The `live_keyring` bullet under "Required environment variables and keychain setup" gains: the unit test `security::tests::os_keyring_store_constructed_from_keyutils_exercises_store_ops` runs under the same feature and needs kernel `keyutils` (blocked in Docker's default seccomp profile).
+
+### 9.26 Phase U: Live Stream scroll has an upper bound (Step 146) (BUG-0023)
+`App::stream_scroll` counts wrapped rows from the bottom (§9.24.5), but the scroll keys and the mouse wheel add to it with no cap, and only `render_live_stream` clamps it, for drawing. Scrolled past the top, `Down` / `PageDown` do nothing until the value falls back under the row count. The fix clamps the stored value once per frame, where the TUI already keeps the other selections visible.
+
+#### 9.26.1 Step-heading count (Step 146) (adds to §9.2)
+- plan.rs `acceptance_fixture_counts_plan_steps`: `plan.steps.len()` is `146` and the step numbers are `(1..=146)`.
+
+#### 9.26.2 Counting wrapped rows (Step 146) (adds to §9.24.5)
+```rust
+// widgets.rs
+pub(crate) fn live_stream_rows(stream: &VecDeque<StreamEvent>, width: usize, limit: usize) -> usize;
+```
+- Walks `stream` newest first and adds `wrap_stream_text(&format_stream_event(event), width).len()` per event, stopping once the count reaches `limit`. Returns the count, capped at `limit`. `width == 0` gives `0`, because `wrap_stream_text` returns no rows.
+
+#### 9.26.3 The clamp (Step 146) (adds to §6 `App::keep_selection_visible`)
+- At the top of `keep_selection_visible`, before its early return, when `!regions.too_small`: `height` and `width` are `regions.live_stream`'s height and width minus 2 (the panel border, saturating), `rows = live_stream_rows(&self.stream, width, stream_scroll + height)`, and `stream_scroll = stream_scroll.min(rows.saturating_sub(height))`.
+- `bridge.rs` calls `keep_selection_visible` before every draw, so the stored value never exceeds the top by more than one frame. The keys, the mouse wheel and `End` are unchanged.

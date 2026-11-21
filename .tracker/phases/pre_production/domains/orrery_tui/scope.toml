@@ -125,3 +125,10 @@ title = "Wrapped Live Stream"
 status = "closed"
 severity = "medium"
 created_at = "2026-11-21T03:14:50Z"
+
+[[items.tasks]]
+id = "TASK-0058"
+title = "Live Stream scroll upper bound; heading count"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T05:36:47Z"
