@@ -60,7 +60,7 @@ created_at = "2026-11-21T03:14:50Z"
 [[items.tasks]]
 id = "TASK-0064"
 title = "render_error moves to orrery_core"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-21T14:50:22Z"
 
