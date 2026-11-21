@@ -970,7 +970,7 @@ impl App {
 
     // Row 11: Focus FooterMenu
     fn handle_footer_menu_key(&mut self, code: KeyCode) -> Vec<AppAction> {
-        if !self.approve_visible() && (1..=2).contains(&self.footer_index) {
+        if !self.approve_visible() && (1..=3).contains(&self.footer_index) {
             self.footer_index = 0;
             if matches!(code, KeyCode::Enter | KeyCode::Char(' ')) {
                 return Vec::new();
@@ -979,18 +979,18 @@ impl App {
         match code {
             KeyCode::Left => {
                 self.footer_index = self.footer_index.saturating_sub(1);
-                while !self.approve_visible() && (1..=2).contains(&self.footer_index) {
+                while !self.approve_visible() && (1..=3).contains(&self.footer_index) {
                     self.footer_index = self.footer_index.saturating_sub(1);
                 }
                 Vec::new()
             }
             KeyCode::Right => {
-                if self.footer_index < 6 {
+                if self.footer_index < 7 {
                     self.footer_index += 1;
                 }
                 while !self.approve_visible()
-                    && (1..=2).contains(&self.footer_index)
-                    && self.footer_index < 6
+                    && (1..=3).contains(&self.footer_index)
+                    && self.footer_index < 7
                 {
                     self.footer_index += 1;
                 }
@@ -1020,15 +1020,23 @@ impl App {
                     Vec::new()
                 }
                 3 => {
-                    self.modal = Modal::Settings;
+                    if self.approve_visible() {
+                        self.modal = Modal::DeferReason {
+                            input: String::new(),
+                        };
+                    }
                     Vec::new()
                 }
                 4 => {
+                    self.modal = Modal::Settings;
+                    Vec::new()
+                }
+                5 => {
                     self.modal = Modal::Help;
                     Vec::new()
                 }
-                5 => self.toggle_mouse_capture(),
-                6 => self.activate_quit(),
+                6 => self.toggle_mouse_capture(),
+                7 => self.activate_quit(),
                 _ => Vec::new(),
             },
             _ => Vec::new(),
@@ -1189,24 +1197,33 @@ impl App {
                         Vec::new()
                     }
                 }
-                UiRegion::SettingsButton => {
-                    self.focus = Focus::FooterMenu;
-                    self.footer_index = 3;
-                    self.handle_footer_menu_key(KeyCode::Enter)
+                UiRegion::DeferButton => {
+                    if self.approve_visible() {
+                        self.focus = Focus::FooterMenu;
+                        self.footer_index = 3;
+                        self.handle_footer_menu_key(KeyCode::Enter)
+                    } else {
+                        Vec::new()
+                    }
                 }
-                UiRegion::HelpButton => {
+                UiRegion::SettingsButton => {
                     self.focus = Focus::FooterMenu;
                     self.footer_index = 4;
                     self.handle_footer_menu_key(KeyCode::Enter)
                 }
-                UiRegion::MouseToggle => {
+                UiRegion::HelpButton => {
                     self.focus = Focus::FooterMenu;
                     self.footer_index = 5;
                     self.handle_footer_menu_key(KeyCode::Enter)
                 }
-                UiRegion::QuitButton => {
+                UiRegion::MouseToggle => {
                     self.focus = Focus::FooterMenu;
                     self.footer_index = 6;
+                    self.handle_footer_menu_key(KeyCode::Enter)
+                }
+                UiRegion::QuitButton => {
+                    self.focus = Focus::FooterMenu;
+                    self.footer_index = 7;
                     self.handle_footer_menu_key(KeyCode::Enter)
                 }
             },
@@ -1869,6 +1886,47 @@ mod tests {
     }
 
     #[test]
+    fn footer_defer_opens_reason_modal() {
+        let mut app = make_app();
+        app.awaiting_operator = true;
+        app.focus = Focus::FooterMenu;
+        app.footer_index = 3;
+        assert!(app.handle_key_event(key(KeyCode::Enter)).is_empty());
+        assert_eq!(
+            app.modal,
+            Modal::DeferReason {
+                input: String::new(),
+            }
+        );
+
+        app.modal = Modal::None;
+        app.awaiting_operator = false;
+        app.footer_index = 3;
+        assert!(app.handle_key_event(key(KeyCode::Enter)).is_empty());
+        assert_eq!(app.modal, Modal::None);
+
+        let regions = layout_120x40(app.config.stages.len());
+        let rect = find_region_rect(&regions, UiRegion::DeferButton);
+        assert!(
+            app.handle_mouse_event(left_click(rect.x, rect.y), &regions)
+                .is_empty()
+        );
+        assert_eq!(app.modal, Modal::None);
+
+        app.awaiting_operator = true;
+        assert!(
+            app.handle_mouse_event(left_click(rect.x, rect.y), &regions)
+                .is_empty()
+        );
+        assert_eq!(
+            app.modal,
+            Modal::DeferReason {
+                input: String::new(),
+            }
+        );
+    }
+
+    #[test]
     fn engine_events_update_status() {
         let mut app = make_app();
         app.step_statuses = vec![StepStatus::Pending, StepStatus::Pending];
@@ -1966,25 +2024,25 @@ mod tests {
         );
         app.status = RunStatus::Idle;
 
-        app.footer_index = 3;
+        app.footer_index = 4;
         app.handle_key_event(key(KeyCode::Enter));
         assert_eq!(app.modal, Modal::Settings);
         app.handle_key_event(key(KeyCode::Char('q')));
         assert_eq!(app.modal, Modal::None);
 
-        app.footer_index = 4;
+        app.footer_index = 5;
         app.handle_key_event(key(KeyCode::Enter));
         assert_eq!(app.modal, Modal::Help);
         app.handle_key_event(key(KeyCode::Enter));
         assert_eq!(app.modal, Modal::None);
 
-        app.footer_index = 5;
+        app.footer_index = 6;
         assert_eq!(
             app.handle_key_event(key(KeyCode::Enter)),
             vec![AppAction::SetMouseCapture(false)]
         );
         app.handle_key_event(key(KeyCode::Right));
-        assert_eq!(app.footer_index, 6);
+        assert_eq!(app.footer_index, 7);
         assert_eq!(
             app.handle_key_event(key(KeyCode::Enter)),
             vec![AppAction::Quit]
@@ -2504,7 +2562,7 @@ mod tests {
     fn settings_scroll_keys() {
         let mut app = make_app();
         app.focus = Focus::FooterMenu;
-        app.footer_index = 3;
+        app.footer_index = 4;
         app.handle_key_event(key(KeyCode::Enter));
         assert_eq!(app.modal, Modal::Settings);
         assert_eq!(app.settings_scroll, 0);
@@ -2553,14 +2611,14 @@ mod tests {
         app.footer_index = 0;
 
         app.handle_key_event(key(KeyCode::Right));
-        assert_eq!(app.footer_index, 3);
+        assert_eq!(app.footer_index, 4);
 
         app.handle_key_event(key(KeyCode::Left));
         assert_eq!(app.footer_index, 0);
 
         app.footer_index = 2;
         app.handle_key_event(key(KeyCode::Right));
-        assert_eq!(app.footer_index, 3);
+        assert_eq!(app.footer_index, 4);
 
         app.awaiting_operator = true;
         app.footer_index = 0;

@@ -20,6 +20,7 @@ pub enum UiRegion {
     RunStopButton,
     ApproveButton,
     RejectButton,
+    DeferButton,
     SettingsButton,
     HelpButton,
     MouseToggle,
@@ -65,6 +66,7 @@ const FOOTER_MENU_SPEC: &[(UiRegion, &str)] = &[
     (UiRegion::RunStopButton, "[Stop]"),
     (UiRegion::ApproveButton, "[Approve]"),
     (UiRegion::RejectButton, "[Reject]"),
+    (UiRegion::DeferButton, "[Defer]"),
     (UiRegion::SettingsButton, "[Settings]"),
     (UiRegion::HelpButton, "[Help]"),
     (UiRegion::MouseToggle, "[Mouse: OFF]"),
@@ -421,7 +423,7 @@ mod tests {
     fn hit_test_corners() {
         let r = UiLayoutRegions::compute(Rect::new(0, 0, 120, 40), 4, 0, 0);
         assert_eq!(r.top_items.len(), 6);
-        assert_eq!(r.footer_items.len(), 7);
+        assert_eq!(r.footer_items.len(), 8);
         for &(region, rect) in &r.top_items {
             assert_four_corners(&r, rect, region);
         }

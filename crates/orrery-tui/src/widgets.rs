@@ -606,6 +606,12 @@ fn render_footer_menu(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
                 }
                 "[Reject]"
             }
+            UiRegion::DeferButton => {
+                if !approve_visible {
+                    continue;
+                }
+                "[Defer]"
+            }
             UiRegion::SettingsButton => "[Settings]",
             UiRegion::HelpButton => "[Help]",
             UiRegion::MouseToggle => {
@@ -931,6 +937,10 @@ fn render_help_modal(frame: &mut Frame, modal_rect: Rect) {
             primary,
         )),
         Line::from(Span::styled("?               : Open help", primary)),
+        Line::from(Span::styled(
+            "d               : Defer the awaiting step",
+            primary,
+        )),
         Line::from(Span::styled("q               : Quit", primary)),
         Line::from(Span::styled("Ctrl+C          : Interrupt run", primary)),
         Line::from(Span::styled("Esc             : Close modal", dim)),
@@ -1618,5 +1628,23 @@ mod tests {
             live_stream_rows(&std::collections::VecDeque::new(), 11, 100),
             0
         );
+    }
+
+    #[test]
+    fn footer_defer_shown_only_while_awaiting() {
+        let mut app = test_app();
+        app.mouse_capture = false;
+
+        let (buf_idle, regions_idle) = draw_app(&app, 100, 30);
+        let footer_idle = rect_text(&buf_idle, regions_idle.footer_menu);
+        assert!(!footer_idle.contains("[Defer]"));
+
+        app.awaiting_operator = true;
+        app.status = RunStatus::AwaitingOperator;
+        let (buf_awaiting, regions_awaiting) = draw_app(&app, 100, 30);
+        let footer_awaiting = rect_text(&buf_awaiting, regions_awaiting.footer_menu);
+        assert!(footer_awaiting.contains("[Approve]"));
+        assert!(footer_awaiting.contains("[Reject]"));
+        assert!(footer_awaiting.contains("[Defer]"));
     }
 }
