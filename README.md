@@ -93,7 +93,7 @@ Launch the TUI with `orrery` (or `orrery <PATH>`).
 | `Esc` | Close the active modal or cancel text entry (in `Help` and `Settings`, `Esc`, `Enter`, or `q` close the modal) |
 | `Ctrl+C` | Interrupt the running workflow cleanly (does nothing when idle; does not quit) |
 | `m` | Toggle mouse capture (`[Mouse: ON\|OFF]`); turn off to use native terminal text selection in the live stream |
-| `d` | While a step awaits the operator: open the `Defer Step` modal; type a reason and press `Enter` to defer the step (an empty reason is ignored), or `Esc` to cancel |
+| `d` | While a step awaits the operator (or the `[Defer]` footer button, shown next to `[Approve]` / `[Reject]`): open the `Defer Step` modal; type a reason and press `Enter` to defer the step (an empty reason is ignored), or `Esc` to cancel |
 | `q` | Quit when not editing text (prompts for confirmation while a workflow is running) |
 | `?` | Open the Help modal |
 | Mouse left-click / wheel | Focus and activate controls via hit-testing; scroll the panel under the cursor (when mouse capture is on) |
@@ -158,7 +158,7 @@ orrery gate args neb:gate_run '{"profile":"ci"}'
 
 `orrery gate args <tool> '{}'` removes a gate's args; `gate set` drops args for tools no longer listed; `gate clear` clears them.
 
-Defer sets a step aside and moves on. The operator decides it (`orrery defer --reason <TEXT>`, or `d` in the TUI); `on_retries_exhausted = "Defer"` decides it when retries run out; a start hook with `on_failure = "Defer"` decides it when the hook fails. Before the step becomes `Deferred` (`[»]` in the TUI), the `on_step_defer` hook runs with the reason in `orrery.defer_reason`; if that hook fails with `on_failure = "Halt"`, the step awaits the operator instead. `on_failure = "Defer"` is valid only on `on_step_start`. In `Run` mode a deferred step ends the run with exit code 4. In `Loop` mode the run moves on to the next pending step, and stops with exit code 3 once more than `limits.max_deferred_steps` steps were deferred in the run (`0`, the default, means no limit). `orrery reset --step <ID>` makes a deferred step pending again, and so does editing its block.
+Defer sets a step aside and moves on. The operator decides it (`orrery defer --reason <TEXT>`, or `d` in the TUI); `on_retries_exhausted = "Defer"` decides it when retries run out; a start hook with `on_failure = "Defer"` decides it when the hook fails. Before the step becomes `Deferred` (`[»]` in the TUI), the `on_step_defer` hook runs with the reason in `orrery.defer_reason`; if that hook fails with `on_failure = "Halt"`, the step awaits the operator instead. `on_failure = "Defer"` is valid only on `on_step_start`. In `Run` mode a deferred step ends the run with exit code 4. In `Loop` mode the run moves on to the next pending step, and stops with exit code 3 once more than `limits.max_deferred_steps` steps were deferred in the run (`0`, the default, means no limit). `orrery reset --step <ID>` makes a deferred step pending again, and so does editing its block. When retries run out and the step awaits the operator instead, the reason ends with `; last failure: <note>` (the last gate or protocol failure, cut at 300 characters); `Approve` or `Reject` there grants a fresh round of retries, so a step whose gate can never pass needs `Defer`.
 
 A commit hook on `on_step_pass` must treat "nothing new to commit" as success: a rerun after `orrery reset` can pass a step without new changes, and Orrery does not special-case it (BUG-0021).
 
