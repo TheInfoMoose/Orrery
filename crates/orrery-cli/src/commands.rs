@@ -3766,6 +3766,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reset_without_checkpoint_creates_one() {
+        let dir = TempDir::new().expect("tempdir");
+        let driver = Arc::new(MockAgentDriver::new());
+        let secrets = Arc::new(InMemorySecretStore::new());
+        let (mut ctx, out, _err) = setup_runnable_project(
+            dir.path(),
+            "## Step 1: First\nb1\n## Step 2: Second\nb2\n",
+            driver,
+            secrets,
+        )
+        .await;
+
+        let store = ConfigStore::new(dir.path(), Some(test_config_home())).expect("store");
+        let checkpoints = CheckpointManager::new(store.orrery_dir().join("checkpoints"));
+        assert!(checkpoints.load_state().expect("load_state").is_none());
+
+        let code = dispatch(
+            Command::Reset {
+                step: "2".to_string(),
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("reset --step 2");
+        assert_eq!(code, 0);
+        assert!(
+            out.as_string()
+                .contains("Reset steps from step 2 to Pending")
+        );
+
+        let state = checkpoints
+            .load_state()
+            .expect("load_state")
+            .expect("checkpoint");
+        assert_eq!(
+            state.step_statuses,
+            vec![StepStatus::Pending, StepStatus::Pending]
+        );
+    }
+
+    #[tokio::test]
     async fn status_json_shape() {
         let dir = TempDir::new().expect("tempdir");
         let driver = Arc::new(MockAgentDriver::new());
