@@ -1913,3 +1913,53 @@ impl LineSplitter { pub(crate) fn with_cap(cap: usize) -> Self; /* push, finish 
 - `BollardContainerBackend::run_to_completion` (only `CliContainerDriver` calls it) builds both its stdout and stderr splitters with `LineSplitter::with_cap(AGENT_CLI_MAX_LINE_BYTES)`.
 - **Bound:** at most 2 × 1 MiB of pending bytes per running agent.
 - **Known limit:** a plain-text (non-JSON) line up to 1 MiB becomes one Live Stream event, and the TUI wraps it on every frame. stream-json lines don't hit this, because tool `DONE` events decode to nothing (§9.24.2).
+
+### 9.28 Phase W: operator escape from failing gates, and parked bugs (Steps 148–157)
+A gate that can never pass loops forever under the default `on_retries_exhausted = AwaitOperator`. Retries run out and the step escalates (`HaltOrEscalation`). `Approve` and `Reject` both set `retry_count = 0` and restart the orchestrator turn (§9.8, §9.11.7), so the step fails, retries and escalates again. The TUI footer offers only `[Approve]` and `[Reject]`. Defer (§9.22) is reachable only through the `d` key, and the escalation reason doesn't say what failed. This phase makes Defer visible, puts the last failure in the reason, records the reset rules (BUG-0004), and fixes five parked bugs.
+
+#### 9.28.1 Step-heading count (Step 148) (adds to §9.2)
+- plan.rs `acceptance_fixture_counts_plan_steps`: `plan.steps.len()` is `157` and the step numbers are `(1..=157)`.
+
+#### 9.28.2 TUI `[Defer]` footer button (Step 149) (overrides §9.13.1 footer, §9.14.11)
+- `UiRegion::DeferButton`, label `"[Defer]"`, placed directly after `[Reject]` in `FOOTER_MENU_SPEC`. The footer then has 8 items at footer indexes 0 Run/Stop, 1 Approve, 2 Reject, **3 Defer**, 4 Settings, 5 Help, 6 Mouse, 7 Quit (71 columns with gaps; it fits the 78-column inner row at 80×24).
+- It's drawn, and it acts, only when `App::approve_visible()`, as Approve and Reject are. Activating it (Enter / Space on index 3, or a click) opens `Modal::DeferReason { input: String::new() }`, the same modal as the `d` key.
+- Footer `Left` / `Right` skip indexes 1–3 while `!approve_visible()`, and a footer key press first moves `footer_index` off 1–3 when they're hidden.
+- The Help modal gains the line `d               : Defer the awaiting step`, after the `?` line.
+
+#### 9.28.3 Escalation reason names the last failure (Step 150) (adds to §9.8; BUG-0004)
+```rust
+// engine.rs (private)
+const ESCALATION_NOTE_MAX_CHARS: usize = 300;
+fn retries_exhausted_reason(max_step_retries: usize, notes: &[String]) -> String;
+```
+- `retries_exhausted_reason` returns `max step retries (<n>) exhausted` when `notes` is empty or its last note is blank after whitespace collapse. Otherwise it returns `max step retries (<n>) exhausted; last failure: <note>`, where `<note>` is the last note whitespace-collapsed and, when longer than `ESCALATION_NOTE_MAX_CHARS` chars, cut to `ESCALATION_NOTE_MAX_CHARS - 1` chars plus `…`.
+- The retries-exhausted escalation to the operator (`AwaitingContext::HaltOrEscalation`) uses `retries_exhausted_reason(max_step_retries, &step_state.notes)`. The `on_retries_exhausted = Defer` path keeps the bare `max step retries (<n>) exhausted` reason (§9.22), which phased deferral notes and the existing test rely on.
+- Gate failures push their note (`gate failed …`) to `step_state.notes`, so a failing gate's output reaches the operator in the reason, the TUI status line and `orrery status`.
+- **Reset rules (decided 2026-11-21, BUG-0004):** these are intended and stay as they are.
+  - After a `HaltOrEscalation`, `Approve` grants a fresh round of retries (`retry_count = 0`). `Reject` does the same and adds the feedback note.
+  - Every operator decision resets `consecutive_violations`.
+  - Resume rebuilds the step's run state with `consecutive_violations = 0` and `stage_ran_since_gate_failure = true`.
+  - The way out of a step that can't pass is `Defer` (button, `d` or `orrery defer`), not a cap on approvals.
+
+#### 9.28.4 Tool calls after `submit_report` (Step 151) (adds to §9.10; BUG-0008)
+- In `HttpChatDriver`'s tool-call loop, a valid `submit_report` still ends the turn at once, and later calls in the same batch still aren't executed. Before returning the report, when the batch holds later calls whose name isn't `submit_report`, the driver emits one `SystemNotice` (`step_number`, `stage_index` and `agent_id` as for its other events): `submit_report ended the turn; <n> later tool call(s) not run: <name>, <name>`.
+
+#### 9.28.5 One error-chain renderer (Steps 152–153) (adds to §9.5; BUG-0003)
+- `orrery_core::render_error(err: &dyn std::error::Error) -> String`: `err.to_string()`, then `": <source>"` for each error in the `source()` chain.
+- The CLI's own `render_error` is replaced by `pub use orrery_core::render_error;` in commands.rs, so `main.rs` and every CLI call site are unchanged.
+- Every TUI `status_message = Some(err.to_string())` / `Some(e.to_string())` for an `orrery_core::Error` uses `render_error` instead, in app.rs (5 sites) and bridge.rs (3 sites).
+
+#### 9.28.6 The keyutils note asks the store in use (Step 154) (BUG-0012)
+- `SecretStore` gains `fn keyring_backend(&self) -> Option<KeyringBackend> { None }`. `OsKeyringStore` returns `Some(self.backend)`.
+- `orrery secret set` prints the keyutils reboot note when `ctx.secrets.keyring_backend() == Some(KeyringBackend::Keyutils)`, instead of opening a second `OsKeyringStore`. With the in-memory test store, it never prints.
+
+#### 9.28.7 Compose paths resolve after layering (Step 155) (overrides §9.9 `load_inference`; BUG-0006)
+- `load_inference` layers machine `inference.toml`, project `inference.toml` and `project.toml` `[[inference]]` by `inference_id` first, keeping each entry's scope (`ConfigScope::Machine` or `ConfigScope::Project`). Only then does it resolve each surviving `Compose` entry's `file` with `resolve_compose_file(file, scope, project_root, global_dir)`.
+- An entry that a later layer overrides is never resolved, so a missing machine Compose file no longer fails the load when the project overrides its `inference_id`. `validate_project_scope` still runs on every project entry as it's read. The result order is the same as before.
+
+#### 9.28.8 CLI test: reset without a checkpoint (Step 156) (part of TASK-0006)
+- `commands::tests::reset_without_checkpoint_creates_one`. The other TASK-0006 tests (`logs --follow`, `run --step`, exit 130) stay parked: each needs cancellation or a follow loop in the harness.
+
+#### 9.28.9 README (Step 157)
+- The TUI keys table `d` row also names the `[Defer]` footer button.
+- The defer paragraph adds that a retries-exhausted escalation's reason ends with `; last failure: <note>`, and that `Approve` / `Reject` on it grant a fresh round of retries.

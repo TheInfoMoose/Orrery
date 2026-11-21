@@ -344,3 +344,31 @@ title = "Per-splitter line cap, 1 MiB for AgentCli; heading count"
 status = "closed"
 severity = "medium"
 created_at = "2026-11-21T05:54:13Z"
+
+[[items.tasks]]
+id = "TASK-0060"
+title = "Step-heading count for Phase W"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T14:50:22Z"
+
+[[items.tasks]]
+id = "TASK-0062"
+title = "Escalation reason names the last failure"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T14:50:22Z"
+
+[[items.tasks]]
+id = "TASK-0063"
+title = "Notice for tool calls after submit_report"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T14:50:22Z"
+
+[[items.tasks]]
+id = "TASK-0067"
+title = "Compose paths resolve after layering"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T14:50:22Z"

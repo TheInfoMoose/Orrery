@@ -16,7 +16,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (147). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (157). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Claude** writes each phase: full step blocks to the zero-judgment bar, with PRE_GATEs that carry each step's dependency. It reviews the phase once at the end. It never builds or tests code in this repo.
@@ -25,7 +25,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase V — done 2026-11-21, reviewed; no next phase planned yet):** stream-json lines from AgentCli containers reach the decoder whole, up to 1 MiB, so large tool-output events no longer show as raw JSON fragments. Done when Step 147 is committed and the Phase V review passes. Design: spec §9.27 (`ORRERY_TECHNICAL_SPECIFICATION.md:1896-1915`). BUG-0024.
+**Phase goal (Phase W, frozen until the phase review):** an operator can get out of a gate that never passes: the TUI footer shows `[Defer]` beside `[Approve]` / `[Reject]`, and a retries-exhausted escalation says what failed (BUG-0004's reset rules are recorded as intended). Tool calls skipped after `submit_report` are reported (BUG-0008), TUI errors keep their cause (BUG-0003), `secret set` asks the store in use (BUG-0012), Compose paths resolve after layering (BUG-0006), and reset without a checkpoint is tested (part of TASK-0006). Done when Steps 148–157 are committed and the Phase W review passes. Design: spec §9.28 (`ORRERY_TECHNICAL_SPECIFICATION.md:1917-1965`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -35,6 +35,16 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
+| 1 | **STEP 148** | `/goal` | Step-heading count for Phase W | `crates/orrery-core/src/plan.rs` | — |
+| 2 | **STEP 149** | `/goal` | TUI `[Defer]` footer button | `crates/orrery-tui/src/layout.rs`, `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/app.rs` | STEP 148 |
+| 3 | **STEP 150** | `/goal` | Escalation reason names the last failure | `crates/orrery-core/src/engine.rs` | STEP 148 |
+| 4 | **STEP 151** | `/goal` | Notice for tool calls after `submit_report` | `crates/orrery-core/src/llm.rs` | STEP 148 |
+| 5 | **STEP 152** | `/goal` | `render_error` moves to `orrery_core` | `crates/orrery-core/src/lib.rs`, `crates/orrery-cli/src/commands.rs` | STEP 148 |
+| 6 | **STEP 153** | `/goal` | TUI status messages keep the error chain | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` | STEP 152 |
+| 7 | **STEP 154** | `/goal` | Keyutils note asks the store in use | `crates/orrery-core/src/security.rs`, `crates/orrery-cli/src/commands.rs` | STEP 148 |
+| 8 | **STEP 155** | `/goal` | Compose paths resolve after layering | `crates/orrery-core/src/config.rs` | STEP 148 |
+| 9 | **STEP 156** | `/goal` | CLI test: reset without a checkpoint | `crates/orrery-cli/src/commands.rs` | STEP 148 |
+| 10 | **STEP 157** | `/goal` | README: Defer button, escalation reason | `README.md` | STEP 149, STEP 150 |
 
 ### Completed
 
@@ -8448,6 +8458,556 @@ impl LineSplitter {
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'assert_eq!(plan.steps.len(), 147);' crates/orrery-core/src/plan.rs && grep -q 'assert_eq!(numbers, (1..=147).collect::<Vec<_>>());' crates/orrery-core/src/plan.rs && ! grep -qE '\b146\)' crates/orrery-core/src/plan.rs && grep -Fq 'pub(crate) const AGENT_CLI_MAX_LINE_BYTES: usize = 1024 * 1024;' crates/orrery-core/src/docker.rs && grep -Fq 'cap: cap.max(MIN_LINE_CAP_BYTES),' crates/orrery-core/src/docker.rs && test "$(grep -c 'LineSplitter::with_cap(AGENT_CLI_MAX_LINE_BYTES);' crates/orrery-core/src/docker.rs)" -eq 3 && ! grep -B1 'pub(crate) struct LineSplitter {' crates/orrery-core/src/docker.rs | grep -q 'derive(Default)' && grep -q 'crate::docker::LineSplitter::default()' crates/orrery-core/src/mcp.rs && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -cE '^docker::tests::(line_splitter_with_cap_keeps_long_json_line_whole|line_splitter_with_cap_caps_at_the_cap|line_splitter_caps_long_lines|line_splitter_exact_multiple_has_no_empty_piece): test$')" -eq 4
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+## Phase W — operator escape from failing gates, and parked bugs (Steps 148–157)
+
+**Phase goal (frozen until the phase review):** see the roadmap header. Design: spec §9.28 (`ORRERY_TECHNICAL_SPECIFICATION.md:1917-1965`).
+
+- Runs **through Orrery** (`gemini-phased`, Loop mode), with `.orrery/phase.toml` listing Steps 148–157. Deferral limit `max(2, ⌈10/3⌉) = 4`.
+- Step 148 must land first (ten new headings break `acceptance_fixture_counts_plan_steps` until it does). 153 needs 152; 157 needs 149 and 150. The rest depend only on 148. Each PRE_GATE checks exactly that.
+- Line numbers are as of this plan's commit. Earlier steps shift them, so every item also names a unique anchor: when the lines have moved, find the anchor.
+- Code steps' POST_GATE is the Base gate plus `cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80`.
+
+### STEP 148: Step-Heading Count for Phase W
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 148: acceptance_fixture_counts_plan_steps expects the 157 step headings this plan now has
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1920-1921 (§9.28.1; binding)
+  - crates/orrery-core/src/plan.rs:525-536 (`acceptance_fixture_counts_plan_steps`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Only the two lines below change.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.28.1 ' $S && test "$(grep -c '^### STEP ' STEPPED_IMPLEMENTATION_PLAN.md)" -eq 157 && grep -q 'assert_eq!(plan.steps.len(), 147);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+1. plan.rs:532 — `        assert_eq!(plan.steps.len(), 147);` → `        assert_eq!(plan.steps.len(), 157);`
+2. plan.rs:534 — `        assert_eq!(numbers, (1..=147).collect::<Vec<_>>());` → `        assert_eq!(numbers, (1..=157).collect::<Vec<_>>());`
+3. No new tests. The existing test is the check.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'assert_eq!(plan.steps.len(), 157);' crates/orrery-core/src/plan.rs && grep -q 'assert_eq!(numbers, (1..=157).collect::<Vec<_>>());' crates/orrery-core/src/plan.rs && ! grep -qE '\b147\)' crates/orrery-core/src/plan.rs
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 149: TUI Defer Footer Button
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 149: the TUI footer gains [Defer] (UiRegion::DeferButton, footer index 3) next to [Approve]/[Reject]; it opens the Defer Step modal; Help lists d
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/layout.rs
+  - crates/orrery-tui/src/widgets.rs
+  - crates/orrery-tui/src/app.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1923-1927 (§9.28.2; binding)
+  - crates/orrery-tui/src/layout.rs:9-27 (`UiRegion`), 64-72 (`FOOTER_MENU_SPEC`), 420-432 (`hit_test_corners`)
+  - crates/orrery-tui/src/widgets.rs:585-620 (footer drawing), 919-940 (`render_help_modal`), 1320-1356 (footer Approve/Reject test)
+  - crates/orrery-tui/src/app.rs:228-230 (`approve_visible`), 605-610 (`d` key opening `Modal::DeferReason`), 972-1036 (`handle_footer_menu_key`), 1165-1212 (mouse footer arms), 1955-1990 (footer test block), 2504-2510 (`settings_scroll_keys`), 2549-2570 (`footer_nav_skips_hidden_buttons`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. The `d` key, `Modal::DeferReason` and its key handling are unchanged. Only the footer-index literals named below change in existing tests.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.28.2 ' $S && grep -q 'assert_eq!(plan.steps.len(), 157);' crates/orrery-core/src/plan.rs && ! grep -q 'DeferButton' crates/orrery-tui/src/layout.rs
+
+[MUTATION_SPEC]
+1. layout.rs `enum UiRegion` — directly after `    RejectButton,` insert `    DeferButton,`.
+2. layout.rs `FOOTER_MENU_SPEC` — directly after `    (UiRegion::RejectButton, "[Reject]"),` insert `    (UiRegion::DeferButton, "[Defer]"),`.
+3. layout.rs `hit_test_corners` — `        assert_eq!(r.footer_items.len(), 7);` → `        assert_eq!(r.footer_items.len(), 8);`
+4. widgets.rs footer drawing — directly after the `UiRegion::RejectButton => { .. "[Reject]" }` arm, insert:
+            UiRegion::DeferButton => {
+                if !approve_visible {
+                    continue;
+                }
+                "[Defer]"
+            }
+5. widgets.rs `render_help_modal` — directly after the line `        Line::from(Span::styled("?               : Open help", primary)),` insert `        Line::from(Span::styled("d               : Defer the awaiting step", primary)),` (rustfmt may wrap it; keep what `cargo fmt` produces).
+6. app.rs `handle_footer_menu_key`:
+   - every `(1..=2).contains(&self.footer_index)` (3 places) → `(1..=3).contains(&self.footer_index)`;
+   - `if self.footer_index < 6 {` → `if self.footer_index < 7 {` and `&& self.footer_index < 6` → `&& self.footer_index < 7`;
+   - in the `KeyCode::Enter | KeyCode::Char(' ') => match self.footer_index {` arms, directly after the `2 => { .. RejectFeedback .. }` arm insert:
+                3 => {
+                    if self.approve_visible() {
+                        self.modal = Modal::DeferReason {
+                            input: String::new(),
+                        };
+                    }
+                    Vec::new()
+                }
+     and renumber the arms after it: `3 => {` (Settings) → `4 => {`, `4 => {` (Help) → `5 => {`, `5 => self.toggle_mouse_capture(),` → `6 => self.toggle_mouse_capture(),`, `6 => self.activate_quit(),` → `7 => self.activate_quit(),`.
+7. app.rs mouse footer arms — directly after the `UiRegion::RejectButton => { .. }` arm insert:
+                UiRegion::DeferButton => {
+                    if self.approve_visible() {
+                        self.focus = Focus::FooterMenu;
+                        self.footer_index = 3;
+                        self.handle_footer_menu_key(KeyCode::Enter)
+                    } else {
+                        Vec::new()
+                    }
+                }
+   and in the arms after it: `UiRegion::SettingsButton` `self.footer_index = 3;` → `4`, `UiRegion::HelpButton` `= 4;` → `5`, `UiRegion::MouseToggle` `= 5;` → `6`, `UiRegion::QuitButton` `= 6;` → `7`.
+8. Existing tests in `app::tests` (these index Settings/Help/Mouse/Quit, which move up by one):
+   - the `// FooterMenu navigation & actions.` block: `app.footer_index = 3;` → `4`, `app.footer_index = 4;` → `5`, `app.footer_index = 5;` → `6`, `assert_eq!(app.footer_index, 6);` → `7`;
+   - `settings_scroll_keys`: `app.footer_index = 3;` → `4`;
+   - `footer_nav_skips_hidden_buttons`: both `assert_eq!(app.footer_index, 3);` → `assert_eq!(app.footer_index, 4);` (the start values `0` and `2` and the final `assert_eq!(app.footer_index, 1);` are unchanged).
+9. New tests:
+   a. widgets.rs `widgets::tests`, after `live_stream_rows_counts_wrapped_rows_up_to_limit`: `footer_defer_shown_only_while_awaiting`. `let mut app = test_app(); app.mouse_capture = false;` The footer text of `draw_app(&app, 100, 30)` (`rect_text(&buf, regions.footer_menu)`) does not contain `[Defer]`. Set `app.awaiting_operator = true; app.status = RunStatus::AwaitingOperator;` and draw again: the footer text contains `[Approve]`, `[Reject]` and `[Defer]`.
+   b. app.rs `app::tests`, directly after `approve_visible_whenever_awaiting`: `footer_defer_opens_reason_modal`. `let mut app = make_app(); app.awaiting_operator = true; app.focus = Focus::FooterMenu; app.footer_index = 3;` `app.handle_key_event(key(KeyCode::Enter))` is empty and `app.modal == Modal::DeferReason { input: String::new() }`. Then `app.modal = Modal::None; app.awaiting_operator = false; app.footer_index = 3;` `app.handle_key_event(key(KeyCode::Enter))` is empty and `app.modal == Modal::None`. Then `let regions = layout_120x40(app.config.stages.len()); let rect = find_region_rect(&regions, UiRegion::DeferButton);` `app.handle_mouse_event(left_click(rect.x, rect.y), &regions)` is empty and `app.modal == Modal::None` (hidden). Set `app.awaiting_operator = true` and click again: `app.modal == Modal::DeferReason { input: String::new() }`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -Fq '    (UiRegion::DeferButton, "[Defer]"),' crates/orrery-tui/src/layout.rs && grep -q 'assert_eq!(r.footer_items.len(), 8);' crates/orrery-tui/src/layout.rs && grep -Fq '"[Defer]"' crates/orrery-tui/src/widgets.rs && grep -Fq 'd               : Defer the awaiting step' crates/orrery-tui/src/widgets.rs && test "$(grep -c '(1..=3).contains(&self.footer_index)' crates/orrery-tui/src/app.rs)" -eq 3 && ! grep -q '(1..=2).contains(&self.footer_index)' crates/orrery-tui/src/app.rs && grep -q '7 => self.activate_quit(),' crates/orrery-tui/src/app.rs && grep -q 'UiRegion::DeferButton => {' crates/orrery-tui/src/app.rs && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^(widgets::tests::footer_defer_shown_only_while_awaiting|app::tests::footer_defer_opens_reason_modal|app::tests::footer_nav_skips_hidden_buttons|app::tests::settings_scroll_keys|layout::tests::hit_test_corners): test$')" -eq 5
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 150: Escalation Reason Names the Last Failure
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 150: a retries-exhausted escalation's reason ends with "; last failure: <last note>" (retries_exhausted_reason in engine.rs); the Defer path keeps the bare reason
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/engine.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1929-1942 (§9.28.3; binding)
+  - crates/orrery-core/src/engine.rs:35-39 (module consts), 300-310 (`StepRunState::notes`), 816-853 (retry limit: `let reason = format!("max step retries ({}) exhausted", ..)`, the Defer branch and the `enter_awaiting_operator(.., reason, AwaitingContext::HaltOrEscalation, ..)` call), 1026-1034 and 1070-1073 (gate notes pushed), 3507-3545 (`retries_exhausted_defer_policy_defers_step`: bare reason, must still pass), 3708-3745 (`retries_exhausted_awaits_operator`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. `apply_operator_decision`, the retry counting and the Defer path's reason are unchanged. No existing test changes.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.28.3 ' $S && grep -q 'assert_eq!(plan.steps.len(), 157);' crates/orrery-core/src/plan.rs && ! grep -q 'fn retries_exhausted_reason' crates/orrery-core/src/engine.rs
+
+[MUTATION_SPEC]
+1. engine.rs — directly after `const MAX_HOOK_OUTPUT_BYTES: usize = 4096;` insert a blank line and:
+const ESCALATION_NOTE_MAX_CHARS: usize = 300;
+
+/// The reason for a retries-exhausted escalation: the bare limit message, plus
+/// the last failure note (whitespace-collapsed, cut at `ESCALATION_NOTE_MAX_CHARS`).
+fn retries_exhausted_reason(max_step_retries: usize, notes: &[String]) -> String {
+    let base = format!("max step retries ({max_step_retries}) exhausted");
+    let Some(last) = notes.last() else {
+        return base;
+    };
+    let collapsed = last.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        return base;
+    }
+    let note = if collapsed.chars().count() > ESCALATION_NOTE_MAX_CHARS {
+        let mut cut: String = collapsed
+            .chars()
+            .take(ESCALATION_NOTE_MAX_CHARS - 1)
+            .collect();
+        cut.push('…');
+        cut
+    } else {
+        collapsed
+    };
+    format!("{base}; last failure: {note}")
+}
+2. engine.rs retry limit (the `if state.retry_count > self.ctx.project.max_step_retries {` block) — directly after the `let reason = format!( "max step retries ({}) exhausted", self.ctx.project.max_step_retries );` statement insert:
+                                let escalation_reason = retries_exhausted_reason(
+                                    self.ctx.project.max_step_retries,
+                                    &step_state.notes,
+                                );
+   and in that block's `self.enter_awaiting_operator(` call, replace the argument line `reason,` (the one before `AwaitingContext::HaltOrEscalation,`) with `escalation_reason,`. The Defer branch keeps `reason`.
+3. Test in `engine::tests`, directly after `retries_exhausted_awaits_operator`: `retries_exhausted_reason_names_last_failure` (a plain `#[test]`):
+   - `retries_exhausted_reason(2, &[])` == `"max step retries (2) exhausted"`;
+   - `retries_exhausted_reason(2, &["   ".to_string()])` == `"max step retries (2) exhausted"`;
+   - `retries_exhausted_reason(2, &["first".to_string(), "gate failed:\n  phased:step_check\tFAIL".to_string()])` == `"max step retries (2) exhausted; last failure: gate failed: phased:step_check FAIL"`;
+   - for `retries_exhausted_reason(1, &["x".repeat(400)])`: it starts with `"max step retries (1) exhausted; last failure: "`, ends with `'…'`, and the part after `"; last failure: "` has `ESCALATION_NOTE_MAX_CHARS` chars.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -Fq 'const ESCALATION_NOTE_MAX_CHARS: usize = 300;' crates/orrery-core/src/engine.rs && grep -Fq 'fn retries_exhausted_reason(max_step_retries: usize, notes: &[String]) -> String {' crates/orrery-core/src/engine.rs && grep -Fq 'format!("{base}; last failure: {note}")' crates/orrery-core/src/engine.rs && grep -q 'let escalation_reason = retries_exhausted_reason(' crates/orrery-core/src/engine.rs && grep -q '^ *escalation_reason,$' crates/orrery-core/src/engine.rs && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -cE '^engine::tests::(retries_exhausted_reason_names_last_failure|retries_exhausted_defer_policy_defers_step|retries_exhausted_awaits_operator): test$')" -eq 3
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 151: Notice for Tool Calls After submit_report
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 151: when a valid submit_report ends a batch, HttpChatDriver emits a SystemNotice naming the later tool calls it didn't run
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/llm.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1944-1945 (§9.28.4; binding)
+  - crates/orrery-core/src/llm.rs:30 (`SUBMIT_REPORT_TOOL`), 916-1076 (`finish_response`: `for call in calls {`, `Ok(report) => return Ok(Some(report)),`, the `stream.emit(StreamEvent { .. })?` pattern), 2177-2197 (`tool_call_chunk`), 2200-2234 (`submit_report_ends_turn`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Calls before submit_report, the invalid-report reprompt and the tool-call limit behave as before. `submit_report_ends_turn` is unchanged and must still pass.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.28.4 ' $S && grep -q 'assert_eq!(plan.steps.len(), 157);' crates/orrery-core/src/plan.rs && test "$(grep -c 'for call in calls {' crates/orrery-core/src/llm.rs)" -eq 1 && grep -q 'Ok(report) => return Ok(Some(report)),' crates/orrery-core/src/llm.rs
+
+[MUTATION_SPEC]
+1. llm.rs `finish_response` — directly before `        for call in calls {` insert `        let call_names: Vec<String> = calls.iter().map(|c| c.name.clone()).collect();`, and change that loop header to `        for (idx, call) in calls.into_iter().enumerate() {`.
+2. Same loop — replace `                    Ok(report) => return Ok(Some(report)),` with:
+                    Ok(report) => {
+                        let skipped: Vec<&str> = call_names[idx + 1..]
+                            .iter()
+                            .map(String::as_str)
+                            .filter(|name| *name != SUBMIT_REPORT_TOOL)
+                            .collect();
+                        if !skipped.is_empty() {
+                            stream.emit(StreamEvent {
+                                timestamp: Timestamp::now(),
+                                step_number: Some(inv.step_number),
+                                stage_index: Some(inv.stage_index),
+                                agent_id: Some(inv.agent.agent_id.clone()),
+                                kind: StreamEventKind::SystemNotice,
+                                text: format!(
+                                    "submit_report ended the turn; {} later tool call(s) not run: {}",
+                                    skipped.len(),
+                                    skipped.join(", ")
+                                ),
+                            })?;
+                        }
+                        return Ok(Some(report));
+                    }
+3. Test in `llm::tests`, directly after `submit_report_ends_turn`: `submit_report_reports_later_calls_not_run`, set up exactly like `submit_report_ends_turn` (hub, mcp, driver, `sample_invocation("coder-1")`, `new_turn_state`). Items: `tool_call_chunk(0, Some("call_rep_1"), SUBMIT_REPORT_TOOL, <the same report JSON as submit_report_ends_turn>)`, `tool_call_chunk(1, Some("call_fs_1"), "fs__read_file", "{}")`, `tool_call_chunk(2, Some("call_git_1"), "git__status", "{}")`, `SseItem::Done`. `handle_sse_response(..)` returns `Some(report)` with `report.status == ReportStatus::Complete`. `hub.recent(50).unwrap()` filtered to `kind == StreamEventKind::SystemNotice`, mapped to `text`, equals `vec!["submit_report ended the turn; 2 later tool call(s) not run: fs__read_file, git__status".to_string()]`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -Fq 'let call_names: Vec<String> = calls.iter().map(|c| c.name.clone()).collect();' crates/orrery-core/src/llm.rs && grep -Fq 'for (idx, call) in calls.into_iter().enumerate() {' crates/orrery-core/src/llm.rs && grep -Fq '"submit_report ended the turn; {} later tool call(s) not run: {}",' crates/orrery-core/src/llm.rs && ! grep -q 'Ok(report) => return Ok(Some(report)),' crates/orrery-core/src/llm.rs && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -cE '^llm::tests::(submit_report_ends_turn|submit_report_reports_later_calls_not_run): test$')" -eq 2
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 152: render_error Moves to orrery_core
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 152: orrery_core::render_error(&dyn std::error::Error) renders the whole source chain; the CLI re-exports it instead of defining its own
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/lib.rs
+  - crates/orrery-cli/src/commands.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1947-1950 (§9.28.5; binding)
+  - crates/orrery-core/src/lib.rs:14-63 (`Error`, `Result`), 65-75 (`mod tests`)
+  - crates/orrery-cli/src/commands.rs:43-51 (`pub fn render_error`), 992 (`render_error(&err)`), 3989-3998 (`render_error_includes_source`)
+  - crates/orrery-cli/src/main.rs:15 (`use crate::commands::{.., render_error};`; unchanged)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. main.rs is unchanged. `render_error_includes_source` is unchanged and must still pass.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.28.5 ' $S && grep -q 'assert_eq!(plan.steps.len(), 157);' crates/orrery-core/src/plan.rs && grep -q '^pub fn render_error(err: &Error) -> String {' crates/orrery-cli/src/commands.rs && ! grep -q 'pub fn render_error' crates/orrery-core/src/lib.rs
+
+[MUTATION_SPEC]
+1. lib.rs — directly after `pub type Result<T> = std::result::Result<T, Error>;` insert a blank line and:
+/// The error and its whole `source()` chain, joined with `": "`.
+pub fn render_error(err: &dyn std::error::Error) -> String {
+    let mut out = err.to_string();
+    let mut current = std::error::Error::source(err);
+    while let Some(source) = current {
+        out.push_str(&format!(": {source}"));
+        current = source.source();
+    }
+    out
+}
+2. lib.rs `mod tests` — add `render_error_joins_source_chain`: `let err = Error::Io { path: PathBuf::from("plan.md"), source: io::Error::new(io::ErrorKind::NotFound, "missing") };` `let rendered = super::render_error(&err);` `rendered` starts with `err.to_string()` and ends with `": missing"`.
+3. commands.rs:43-51 — replace the whole `pub fn render_error(err: &Error) -> String { .. }` function with the single line `pub use orrery_core::render_error;`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -Fq 'pub fn render_error(err: &dyn std::error::Error) -> String {' crates/orrery-core/src/lib.rs && grep -qx 'pub use orrery_core::render_error;' crates/orrery-cli/src/commands.rs && ! grep -q 'fn render_error' crates/orrery-cli/src/commands.rs && test "$(cargo test --workspace --locked -- --list 2>/dev/null | grep -cE '^(tests::render_error_joins_source_chain|commands::tests::render_error_includes_source): test$')" -eq 2
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 153: TUI Status Messages Keep the Error Chain
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 153: every TUI status_message built from an orrery_core::Error uses orrery_core::render_error, so the source chain is kept
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/app.rs
+  - crates/orrery-tui/src/bridge.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1947-1950 (§9.28.5; binding)
+  - crates/orrery-tui/src/app.rs:658, 680, 704, 739, 898 (`self.status_message = Some(err.to_string());`)
+  - crates/orrery-tui/src/bridge.rs:666, 672 (`app.status_message = Some(e.to_string());`), 798 (`app.status_message = Some(err.to_string());`)
+  - crates/orrery-core/src/lib.rs (`render_error`, added by STEP 152)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Only those eight lines change. Other status messages (plain strings) are unchanged.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.28.5 ' $S && grep -q 'assert_eq!(plan.steps.len(), 157);' crates/orrery-core/src/plan.rs && grep -q 'pub fn render_error(err: &dyn std::error::Error) -> String' crates/orrery-core/src/lib.rs && test "$(grep -c 'self.status_message = Some(err.to_string());' crates/orrery-tui/src/app.rs)" -eq 5
+
+[MUTATION_SPEC]
+1. app.rs — every `self.status_message = Some(err.to_string());` (5 lines) → `self.status_message = Some(orrery_core::render_error(&err));`
+2. bridge.rs — both `app.status_message = Some(e.to_string());` → `app.status_message = Some(orrery_core::render_error(&e));`, and `app.status_message = Some(err.to_string());` → `app.status_message = Some(orrery_core::render_error(&err));`
+3. No new tests: the renderer is tested in STEP 152, and these are call-site swaps checked by POST_GATE.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && test "$(grep -c 'self.status_message = Some(orrery_core::render_error(&err));' crates/orrery-tui/src/app.rs)" -eq 5 && ! grep -qE 'status_message = Some\((err|e)\.to_string\(\)\);' crates/orrery-tui/src/app.rs crates/orrery-tui/src/bridge.rs && test "$(grep -cE 'app\.status_message = Some\(orrery_core::render_error\(&(e|err)\)\);' crates/orrery-tui/src/bridge.rs)" -eq 3
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 154: Keyutils Note Asks the Store in Use
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 154: SecretStore::keyring_backend() (default None; OsKeyringStore returns its backend); orrery secret set prints the keyutils note from ctx.secrets instead of opening a second OsKeyringStore
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/security.rs
+  - crates/orrery-cli/src/commands.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1952-1954 (§9.28.6; binding)
+  - crates/orrery-core/src/security.rs:44-48 (`trait SecretStore`), 50-54 (`KeyringBackend`), 81-106 (`impl SecretStore for OsKeyringStore`), 122-150 (`InMemorySecretStore`), 297-305 (`in_memory_missing_is_keychain_no_entry`)
+  - crates/orrery-cli/src/commands.rs:18 (`use orrery_core::security::{..}`), 895-922 (`SecretCmd::Set`), 1330-1345 (`test_ctx`), 3138-3175 (`secret_set_and_delete`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. The note's text and `secret_set_and_delete` are unchanged.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.28.6 ' $S && grep -q 'assert_eq!(plan.steps.len(), 157);' crates/orrery-core/src/plan.rs && grep -q 'if let Ok(os_store) = OsKeyringStore::new()' crates/orrery-cli/src/commands.rs && ! grep -q 'fn keyring_backend' crates/orrery-core/src/security.rs
+
+[MUTATION_SPEC]
+1. security.rs `trait SecretStore` — directly after `    fn delete(&self, service: &str, account: &str) -> Result<()>;` insert:
+    /// The OS keyring backend behind this store, when there is one.
+    fn keyring_backend(&self) -> Option<KeyringBackend> {
+        None
+    }
+2. security.rs `impl SecretStore for OsKeyringStore` — after the closing `}` of its `fn delete(`, insert a blank line and:
+    fn keyring_backend(&self) -> Option<KeyringBackend> {
+        Some(self.backend)
+    }
+3. security.rs `mod tests`, after `in_memory_missing_is_keychain_no_entry`: `in_memory_store_has_no_keyring_backend`: `assert_eq!(InMemorySecretStore::new().keyring_backend(), None);`
+4. commands.rs `SecretCmd::Set` — replace
+            if let Ok(os_store) = OsKeyringStore::new()
+                && os_store.backend() == KeyringBackend::Keyutils
+            {
+   with `            if ctx.secrets.keyring_backend() == Some(KeyringBackend::Keyutils) {` (the body is unchanged).
+5. commands.rs:18 — `use orrery_core::security::{KeyringBackend, OsKeyringStore, SecretStore, SecretValue};` → `use orrery_core::security::{KeyringBackend, SecretStore, SecretValue};`
+6. commands.rs `mod tests`, directly after `secret_set_and_delete`:
+   - a test-only `struct KeyutilsStore(InMemorySecretStore);` with `impl SecretStore for KeyutilsStore` delegating `set`, `get` and `delete` to `self.0`, and `fn keyring_backend(&self) -> Option<KeyringBackend> { Some(KeyringBackend::Keyutils) }`;
+   - `#[tokio::test] async fn secret_set_keyutils_note_follows_ctx_store()`: `let dir = TempDir::new().expect("tempdir");` `let (mut ctx, out, _err) = test_ctx();` `ctx.read_secret = Box::new(|| Ok("top-secret-token-value-11111".to_string()));`. Dispatch `Command::Secret { command: SecretCmd::Set { service: "orrery.cloud".to_string(), account: "testuser".to_string() } }` as in `secret_set_and_delete`: exit 0, and `out.as_string()` does not contain `does not survive reboot`. Then `ctx.secrets = Arc::new(KeyutilsStore(InMemorySecretStore::new()));` and dispatch the same command again: exit 0, and `out.as_string()` contains `does not survive reboot`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -Fq 'fn keyring_backend(&self) -> Option<KeyringBackend> {' crates/orrery-core/src/security.rs && grep -Fq 'Some(self.backend)' crates/orrery-core/src/security.rs && grep -Fq 'if ctx.secrets.keyring_backend() == Some(KeyringBackend::Keyutils) {' crates/orrery-cli/src/commands.rs && ! grep -q 'OsKeyringStore' crates/orrery-cli/src/commands.rs && test "$(cargo test --workspace --locked -- --list 2>/dev/null | grep -cE '^(security::tests::in_memory_store_has_no_keyring_backend|commands::tests::secret_set_keyutils_note_follows_ctx_store|commands::tests::secret_set_and_delete): test$')" -eq 3
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 155: Compose Paths Resolve After Layering
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 155: ConfigStore::load_inference layers inference entries by id first and resolves Compose files after, so an overridden machine entry's missing Compose file no longer fails the load
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/config.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1956-1958 (§9.28.7; binding)
+  - crates/orrery-core/src/config.rs:1226-1240 (`ConfigScope`, `resolve_compose_file`), 2504-2556 (`load_inference`), 2558-2575 (`save_inference`), 2942-2955 (`upsert_by_key`), 3937-3950 and 4112-4192 (`config_store_layering_global_first_project_replaces_by_id`: store setup, global `inference.toml`, `save_inference` override; must still pass)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. `resolve_compose_file`, `read_inference_file`, `upsert_by_key` and `save_inference` are unchanged.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.28.7 ' $S && grep -q 'assert_eq!(plan.steps.len(), 157);' crates/orrery-core/src/plan.rs && grep -q 'pub fn load_inference(&self) -> Result<Vec<InferenceConfig>> {' crates/orrery-core/src/config.rs && ! grep -q 'let mut layered: Vec<(InferenceConfig, ConfigScope)>' crates/orrery-core/src/config.rs
+
+[MUTATION_SPEC]
+1. config.rs — replace the whole `pub fn load_inference(&self) -> Result<Vec<InferenceConfig>> { .. }` function (through its closing `}`, directly above `pub fn save_inference(`) with:
+    pub fn load_inference(&self) -> Result<Vec<InferenceConfig>> {
+        // Layer first, resolve Compose paths after: an entry a later layer
+        // overrides is never resolved, so its missing file can't fail the load.
+        let mut layered: Vec<(InferenceConfig, ConfigScope)> = Vec::new();
+        let global_dir = self.global_dir();
+
+        if let Some(ref gdir) = global_dir {
+            let global_inf_path = gdir.join("inference.toml");
+            for inf in Self::read_inference_file(gdir, &global_inf_path)? {
+                upsert_by_key(&mut layered, (inf, ConfigScope::Machine), |entry| {
+                    &entry.0.inference_id
+                });
+            }
+        }
+
+        let project_orrery = self.orrery_dir();
+        let project_inf_path = project_orrery.join("inference.toml");
+        for inf in Self::read_inference_file(&project_orrery, &project_inf_path)? {
+            inf.validate_project_scope()?;
+            upsert_by_key(&mut layered, (inf, ConfigScope::Project), |entry| {
+                &entry.0.inference_id
+            });
+        }
+
+        let project_toml_path = project_orrery.join("project.toml");
+        if project_toml_path.exists() {
+            let project = self.load_project()?;
+            for inf in project.inference {
+                inf.validate_project_scope()?;
+                upsert_by_key(&mut layered, (inf, ConfigScope::Project), |entry| {
+                    &entry.0.inference_id
+                });
+            }
+        }
+
+        let mut resolved = Vec::with_capacity(layered.len());
+        for (mut inf, scope) in layered {
+            if let InferenceLifecycle::Compose { ref mut file, .. } = inf.lifecycle {
+                *file = resolve_compose_file(
+                    file,
+                    scope,
+                    &self.project_root,
+                    global_dir.as_deref(),
+                )?;
+            }
+            resolved.push(inf);
+        }
+        Ok(resolved)
+    }
+   (Keep whatever `cargo fmt` produces for the closure lines.)
+2. Test in `config::tests`, directly after `config_store_layering_global_first_project_replaces_by_id`: `overridden_machine_compose_file_is_not_resolved`.
+   - Store setup as in that test: `proj_tmp`, `xdg_tmp`, `ConfigStore::new(proj_tmp.path(), Some(xdg_tmp.path().to_path_buf()))`, `let global_dir = store.global_dir().unwrap();`.
+   - Write the global `inference.toml` with `atomic_write(&global_dir.join("inference.toml"), toml::to_string_pretty(&InferenceFile { inference: vec![<router>] }).unwrap().as_bytes())`. `<router>` is an `InferenceConfig` with `inference_id: "router"`, `endpoint_url: "http://127.0.0.1:8081"`, `mode: InferenceMode::Router`, `lifecycle: InferenceLifecycle::Compose { file: PathBuf::from("missing/compose.yaml"), service: None }`, `unload_after_stage: true`, `startup_timeout_secs: 300`. The Compose file is never created.
+   - Then `store.save_inference(&<project_router>)`, where `<project_router>` has the same `inference_id: "router"`, `endpoint_url: "http://127.0.0.1:18081"`, `mode: InferenceMode::Single`, `lifecycle: InferenceLifecycle::External`, `unload_after_stage: false`, `startup_timeout_secs: 120`.
+   - `store.load_inference().unwrap()` == `vec![<project_router>]`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -Fq 'let mut layered: Vec<(InferenceConfig, ConfigScope)> = Vec::new();' crates/orrery-core/src/config.rs && grep -Fq 'for (mut inf, scope) in layered {' crates/orrery-core/src/config.rs && test "$(sed -n '/pub fn load_inference(&self)/,/pub fn save_inference(/p' crates/orrery-core/src/config.rs | grep -c 'resolve_compose_file(')" -eq 1 && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -cE '^config::tests::(overridden_machine_compose_file_is_not_resolved|config_store_layering_global_first_project_replaces_by_id): test$')" -eq 2
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 156: CLI Test: Reset Without a Checkpoint
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 156: commands::tests::reset_without_checkpoint_creates_one proves orrery reset --step with no checkpoint builds one from the plan and resets from that step
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-cli/src/commands.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1960-1961 (§9.28.8; binding)
+  - crates/orrery-cli/src/commands.rs:1090-1110 (`dispatch_reset`: no checkpoint → `WorkflowCheckpoint::new(&plan)`, prints `Reset steps from step <id> to Pending`), 3274-3360 (`setup_runnable_project`: no checkpoint written), 3669-3716 (`reset_step_one_marks_pending`: dispatch and checkpoint-read pattern)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Test code only: `dispatch_reset` and every other non-test line are unchanged.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.28.8 ' $S && grep -q 'assert_eq!(plan.steps.len(), 157);' crates/orrery-core/src/plan.rs && grep -q 'fn reset_step_one_marks_pending' crates/orrery-cli/src/commands.rs && ! grep -q 'fn reset_without_checkpoint_creates_one' crates/orrery-cli/src/commands.rs
+
+[MUTATION_SPEC]
+1. commands.rs `mod tests`, directly after `reset_step_one_marks_pending`:
+    #[tokio::test]
+    async fn reset_without_checkpoint_creates_one() {
+        let dir = TempDir::new().expect("tempdir");
+        let driver = Arc::new(MockAgentDriver::new());
+        let secrets = Arc::new(InMemorySecretStore::new());
+        let (mut ctx, out, _err) = setup_runnable_project(
+            dir.path(),
+            "## Step 1: First\nb1\n## Step 2: Second\nb2\n",
+            driver,
+            secrets,
+        )
+        .await;
+
+        let store = ConfigStore::new(dir.path(), Some(test_config_home())).expect("store");
+        let checkpoints = CheckpointManager::new(store.orrery_dir().join("checkpoints"));
+        assert!(checkpoints.load_state().expect("load_state").is_none());
+
+        let code = dispatch(
+            Command::Reset {
+                step: "2".to_string(),
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("reset --step 2");
+        assert_eq!(code, 0);
+        assert!(out.as_string().contains("Reset steps from step 2 to Pending"));
+
+        let state = checkpoints
+            .load_state()
+            .expect("load_state")
+            .expect("checkpoint");
+        assert_eq!(
+            state.step_statuses,
+            vec![StepStatus::Pending, StepStatus::Pending]
+        );
+    }
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'async fn reset_without_checkpoint_creates_one() {' crates/orrery-cli/src/commands.rs && grep -Fq 'assert!(out.as_string().contains("Reset steps from step 2 to Pending"));' crates/orrery-cli/src/commands.rs && test "$(cargo test -p orrery-cli --locked -- --list 2>/dev/null | grep -cE '^commands::tests::(reset_without_checkpoint_creates_one|reset_step_one_marks_pending): test$')" -eq 2
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 157: README Documents the Defer Button and the Escalation Reason
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 157: the README names the [Defer] footer button and says a retries-exhausted escalation's reason carries the last failure
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - README.md
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1963-1965 (§9.28.9; binding)
+  - README.md:96 (the `d` row), 161 (the defer paragraph)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. No other README line changes.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.28.9 ' $S && grep -q 'assert_eq!(plan.steps.len(), 157);' crates/orrery-core/src/plan.rs && grep -q 'UiRegion::DeferButton' crates/orrery-tui/src/layout.rs && grep -q 'fn retries_exhausted_reason' crates/orrery-core/src/engine.rs && ! grep -Fq '[Defer]' README.md
+
+[MUTATION_SPEC]
+1. README.md:96 — in the `` | `d` | `` row, `` While a step awaits the operator: open the `Defer Step` modal; `` → `` While a step awaits the operator (or the `[Defer]` footer button, shown next to `[Approve]` / `[Reject]`): open the `Defer Step` modal; ``
+2. README.md:161 — at the end of the defer paragraph (after `and so does editing its block.`), append one space and: `` When retries run out and the step awaits the operator instead, the reason ends with `; last failure: <note>` (the last gate or protocol failure, cut at 300 characters); `Approve` or `Reject` there grants a fresh round of retries, so a step whose gate can never pass needs `Defer`. ``
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'While a step awaits the operator (or the `[Defer]` footer button, shown next to `[Approve]` / `[Reject]`): open the `Defer Step` modal;' README.md && grep -Fq 'the reason ends with `; last failure: <note>`' README.md && grep -Fq 'so a step whose gate can never pass needs `Defer`.' README.md
 
 [HALT_INVARIANT]
 Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.

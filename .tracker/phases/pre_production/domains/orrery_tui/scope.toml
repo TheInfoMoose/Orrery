@@ -132,3 +132,17 @@ title = "Live Stream scroll upper bound; heading count"
 status = "closed"
 severity = "medium"
 created_at = "2026-11-21T05:36:47Z"
+
+[[items.tasks]]
+id = "TASK-0061"
+title = "TUI [Defer] footer button"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T14:50:22Z"
+
+[[items.tasks]]
+id = "TASK-0065"
+title = "TUI status messages keep the error chain"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T14:50:22Z"

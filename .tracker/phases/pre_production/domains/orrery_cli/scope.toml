@@ -123,3 +123,10 @@ title = "orrery defer --reason"
 status = "closed"
 severity = "medium"
 created_at = "2026-11-20T22:51:03Z"
+
+[[items.tasks]]
+id = "TASK-0068"
+title = "CLI test: reset without a checkpoint"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T14:50:22Z"
