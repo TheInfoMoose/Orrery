@@ -1,10 +1,11 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
+use std::time::SystemTime;
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,8 @@ use crate::security::SecretRedactor;
 use crate::{Error, Result};
 
 pub const LOG_FILE: &str = "live_stream.log";
+pub const RAW_DIR: &str = "raw";
+pub const RAW_RUNS_KEPT: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StreamEventKind {
@@ -68,6 +71,7 @@ impl Default for LiveStreamConfig {
 
 enum WriterMsg {
     Line(String),
+    Raw { path: PathBuf, line: String },
     Flush(mpsc::Sender<Option<String>>),
 }
 
@@ -77,6 +81,7 @@ struct LogWriter {
     max_files: usize,
     current_size: u64,
     file: Option<File>,
+    raw_sizes: HashMap<PathBuf, u64>,
     kept_error: Option<String>,
     shared_error: Arc<Mutex<Option<String>>>,
 }
@@ -121,6 +126,110 @@ impl LogWriter {
                 return;
             }
             self.current_size += line_len;
+        }
+    }
+
+    fn write_raw(&mut self, path: &Path, line: &str) {
+        if let Some(parent) = path.parent()
+            && !parent.exists()
+        {
+            if let Err(err) = fs::create_dir_all(parent) {
+                self.record_error(parent, &err);
+                return;
+            }
+            self.prune_raw_runs();
+        }
+
+        let mut size = match self.raw_sizes.get(path).copied() {
+            Some(s) => s,
+            None => {
+                let initial = match fs::metadata(path) {
+                    Ok(meta) => meta.len(),
+                    Err(err) if err.kind() == io::ErrorKind::NotFound => 0,
+                    Err(err) => {
+                        self.record_error(path, &err);
+                        return;
+                    }
+                };
+                self.raw_sizes.insert(path.to_path_buf(), initial);
+                initial
+            }
+        };
+
+        let write_len = (line.len() as u64).saturating_add(1);
+        if size.saturating_add(write_len) > self.max_file_bytes {
+            let mut rotated = path.as_os_str().to_os_string();
+            rotated.push(".1");
+            let rotated = PathBuf::from(rotated);
+            if let Err((err_path, err)) = rename_if_exists(path, &rotated) {
+                self.record_error(&err_path, &err);
+                return;
+            }
+            size = 0;
+            self.raw_sizes.insert(path.to_path_buf(), 0);
+        }
+
+        let mut file = match OpenOptions::new().create(true).append(true).open(path) {
+            Ok(file) => file,
+            Err(err) => {
+                self.record_error(path, &err);
+                return;
+            }
+        };
+
+        if let Err(err) = file
+            .write_all(line.as_bytes())
+            .and_then(|()| file.write_all(b"\n"))
+            .and_then(|()| file.flush())
+        {
+            self.record_error(path, &err);
+            return;
+        }
+        self.raw_sizes.insert(path.to_path_buf(), size + write_len);
+    }
+
+    fn prune_raw_runs(&mut self) {
+        let raw_root = self.log_dir.join(RAW_DIR);
+        let entries = match fs::read_dir(&raw_root) {
+            Ok(entries) => entries,
+            Err(err) => {
+                self.record_error(&raw_root, &err);
+                return;
+            }
+        };
+
+        let mut dirs = Vec::new();
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(err) => {
+                    self.record_error(&raw_root, &err);
+                    continue;
+                }
+            };
+            let entry_path = entry.path();
+            let meta = match entry.metadata() {
+                Ok(meta) => meta,
+                Err(err) => {
+                    self.record_error(&entry_path, &err);
+                    continue;
+                }
+            };
+            if !meta.is_dir() {
+                continue;
+            }
+            let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+            dirs.push((modified, entry.file_name(), entry_path));
+        }
+
+        dirs.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+
+        for (_, _, old_dir) in dirs.into_iter().skip(RAW_RUNS_KEPT) {
+            if let Err(err) = fs::remove_dir_all(&old_dir) {
+                self.record_error(&old_dir, &err);
+            } else {
+                self.raw_sizes.retain(|p, _| !p.starts_with(&old_dir));
+            }
         }
     }
 }
@@ -174,12 +283,14 @@ impl LiveStreamHub {
                     max_files,
                     current_size,
                     file: None,
+                    raw_sizes: HashMap::new(),
                     kept_error: None,
                     shared_error,
                 };
                 while let Ok(msg) = rx.recv() {
                     match msg {
                         WriterMsg::Line(line) => writer.write_line(&line),
+                        WriterMsg::Raw { path, line } => writer.write_raw(&path, &line),
                         WriterMsg::Flush(reply) => {
                             let _ = reply.send(writer.kept_error.take());
                         }
@@ -299,6 +410,35 @@ impl LiveStreamHub {
                 message: "LiveStreamHub writer stopped".into(),
             }),
         }
+    }
+
+    pub fn raw_path(&self, run_id: &uuid::Uuid, agent_id: &str) -> PathBuf {
+        self.log_dir
+            .join(RAW_DIR)
+            .join(run_id.to_string())
+            .join(format!("{agent_id}.jsonl"))
+    }
+
+    pub fn emit_raw(&self, run_id: &uuid::Uuid, agent_id: &str, line: &str) -> Result<()> {
+        if self.config.max_files == 0 {
+            return Ok(());
+        }
+        let redacted = self.redactor.redact(line)?;
+        let path = self.raw_path(run_id, agent_id);
+        let guard = self.writer_tx.lock().map_err(|_| Error::Security {
+            message: "LiveStreamHub lock poisoned".into(),
+        })?;
+        let tx = guard.as_ref().ok_or_else(|| Error::Security {
+            message: "LiveStreamHub writer stopped".into(),
+        })?;
+        tx.send(WriterMsg::Raw {
+            path,
+            line: redacted,
+        })
+        .map_err(|_| Error::Security {
+            message: "LiveStreamHub writer stopped".into(),
+        })?;
+        Ok(())
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<StreamEvent> {
@@ -556,13 +696,15 @@ mod tests {
     use std::fs::{self, OpenOptions};
     use std::io::Write;
     use std::sync::Arc;
+    use std::time::Duration;
 
     use jiff::Timestamp;
     use tempfile::TempDir;
+    use uuid::Uuid;
 
     use super::{
-        LOG_FILE, LiveStreamConfig, LiveStreamHub, LogFollower, StreamEvent, StreamEventKind,
-        rotated_log_path, tail_log,
+        LOG_FILE, LiveStreamConfig, LiveStreamHub, LogFollower, RAW_DIR, RAW_RUNS_KEPT,
+        StreamEvent, StreamEventKind, rotated_log_path, tail_log,
     };
     use crate::security::{REDACTED, SecretRedactor, SecretValue};
 
@@ -1106,5 +1248,115 @@ mod tests {
             assert_eq!(decoded.timestamp, text.parse::<Timestamp>().unwrap());
             assert_eq!(serde_json::to_value(&decoded).unwrap()["timestamp"], text);
         }
+    }
+
+    #[test]
+    fn raw_lines_append_per_agent_redacted() {
+        let dir = TempDir::new().expect("tempdir");
+        let redactor = Arc::new(SecretRedactor::new());
+        redactor
+            .register(&SecretValue::new("secret-token-abcdef"))
+            .expect("register");
+        let hub = LiveStreamHub::new(dir.path().to_path_buf(), test_config(), redactor)
+            .expect("create hub");
+
+        let run_id = Uuid::from_u128(1);
+        hub.emit_raw(&run_id, "agy-a", r#"{"t":"secret-token-abcdef"}"#)
+            .expect("emit_raw a");
+        hub.emit_raw(&run_id, "agy-b", "two").expect("emit_raw b");
+        hub.flush().unwrap();
+
+        let path_a = hub.raw_path(&run_id, "agy-a");
+        let path_b = hub.raw_path(&run_id, "agy-b");
+        assert_eq!(
+            fs::read_to_string(&path_a).expect("read agy-a"),
+            "{\"t\":\"[REDACTED]\"}\n"
+        );
+        assert_eq!(fs::read_to_string(&path_b).expect("read agy-b"), "two\n");
+        assert!(path_a.ends_with(format!(
+            "{RAW_DIR}/00000000-0000-0000-0000-000000000001/agy-a.jsonl"
+        )));
+        assert!(hub.recent(10).expect("recent").is_empty());
+    }
+
+    #[test]
+    fn raw_file_rotates_at_max_file_bytes() {
+        let dir = TempDir::new().expect("tempdir");
+        let hub = make_hub(&dir);
+        let run_id = Uuid::from_u128(1);
+        let payload = "a".repeat(100);
+
+        for _ in 0..6 {
+            hub.emit_raw(&run_id, "agy-a", &payload).expect("emit_raw");
+        }
+        hub.flush().unwrap();
+
+        let active = hub.raw_path(&run_id, "agy-a");
+        let rotated = active.with_file_name("agy-a.jsonl.1");
+        assert_eq!(
+            fs::read_to_string(&rotated)
+                .expect("read rotated")
+                .lines()
+                .count(),
+            5
+        );
+        assert_eq!(
+            fs::read_to_string(&active)
+                .expect("read active")
+                .lines()
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn raw_runs_pruned_to_kept() {
+        let dir = TempDir::new().expect("tempdir");
+        let hub = make_hub(&dir);
+
+        for i in 1..=7u128 {
+            hub.emit_raw(&Uuid::from_u128(i), "agy-a", "x")
+                .expect("emit_raw");
+            hub.flush().unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        let raw_dir = dir.path().join(RAW_DIR);
+        let count = fs::read_dir(&raw_dir).expect("read raw dir").count();
+        assert_eq!(count, RAW_RUNS_KEPT);
+        for i in 1..=2u128 {
+            assert!(
+                !raw_dir.join(Uuid::from_u128(i).to_string()).exists(),
+                "run {i} should be pruned"
+            );
+        }
+        for i in 3..=7u128 {
+            assert!(
+                raw_dir.join(Uuid::from_u128(i).to_string()).exists(),
+                "run {i} should be kept"
+            );
+        }
+    }
+
+    #[test]
+    fn raw_disabled_when_max_files_zero() {
+        let dir = TempDir::new().expect("tempdir");
+        let cfg = LiveStreamConfig {
+            ring_capacity: 4,
+            max_file_bytes: 512,
+            max_files: 0,
+        };
+        let hub = LiveStreamHub::new(
+            dir.path().to_path_buf(),
+            cfg,
+            Arc::new(SecretRedactor::new()),
+        )
+        .expect("create hub");
+
+        hub.emit_raw(&Uuid::from_u128(1), "agy-a", "hello")
+            .expect("emit_raw when max_files == 0");
+        hub.flush().unwrap();
+
+        assert!(!dir.path().join(RAW_DIR).exists());
     }
 }
