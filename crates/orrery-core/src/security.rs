@@ -45,6 +45,10 @@ pub trait SecretStore: Send + Sync {
     fn set(&self, service: &str, account: &str, secret: &SecretValue) -> Result<()>;
     fn get(&self, service: &str, account: &str) -> Result<SecretValue>;
     fn delete(&self, service: &str, account: &str) -> Result<()>;
+    /// The OS keyring backend behind this store, when there is one.
+    fn keyring_backend(&self) -> Option<KeyringBackend> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,6 +109,10 @@ impl SecretStore for OsKeyringStore {
             Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
             Err(err) => Err(Error::Keychain(err)),
         }
+    }
+
+    fn keyring_backend(&self) -> Option<KeyringBackend> {
+        Some(self.backend)
     }
 }
 
@@ -301,6 +309,11 @@ mod tests {
             res,
             Err(Error::Keychain(keyring_core::Error::NoEntry))
         ));
+    }
+
+    #[test]
+    fn in_memory_store_has_no_keyring_backend() {
+        assert_eq!(InMemorySecretStore::new().keyring_backend(), None);
     }
 
     #[test]

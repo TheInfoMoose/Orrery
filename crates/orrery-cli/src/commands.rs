@@ -15,7 +15,7 @@ use orrery_core::config::{
 use orrery_core::engine::{Backends, RunOptions, RunOutcome, build_engine};
 use orrery_core::phase::load_run_plan;
 use orrery_core::plan::{ImplementationPlan, StepKind};
-use orrery_core::security::{KeyringBackend, OsKeyringStore, SecretStore, SecretValue};
+use orrery_core::security::{KeyringBackend, SecretStore, SecretValue};
 use orrery_core::stream_log::{LogFollower, StreamEvent, tail_log};
 use orrery_core::{Error, Result};
 use tokio_util::sync::CancellationToken;
@@ -910,9 +910,7 @@ fn dispatch_secret(command: SecretCmd, ctx: &mut CliContext) -> Result<u8> {
                 ctx,
                 &format!("Stored secret for service '{service}' account '{account}'"),
             )?;
-            if let Ok(os_store) = OsKeyringStore::new()
-                && os_store.backend() == KeyringBackend::Keyutils
-            {
+            if ctx.secrets.keyring_backend() == Some(KeyringBackend::Keyutils) {
                 write_stdout_line(
                     ctx,
                     "Note: kernel keyutils keyring does not survive reboot; re-run `orrery secret set` after reboot.",
@@ -3179,6 +3177,64 @@ mod tests {
         .expect("secret delete");
         assert_eq!(del_code, 0);
         assert!(ctx.secrets.get("orrery.cloud", "testuser").is_err());
+    }
+
+    struct KeyutilsStore(InMemorySecretStore);
+
+    impl SecretStore for KeyutilsStore {
+        fn set(&self, service: &str, account: &str, secret: &SecretValue) -> Result<()> {
+            self.0.set(service, account, secret)
+        }
+
+        fn get(&self, service: &str, account: &str) -> Result<SecretValue> {
+            self.0.get(service, account)
+        }
+
+        fn delete(&self, service: &str, account: &str) -> Result<()> {
+            self.0.delete(service, account)
+        }
+
+        fn keyring_backend(&self) -> Option<KeyringBackend> {
+            Some(KeyringBackend::Keyutils)
+        }
+    }
+
+    #[tokio::test]
+    async fn secret_set_keyutils_note_follows_ctx_store() {
+        let dir = TempDir::new().expect("tempdir");
+        let (mut ctx, out, _err) = test_ctx();
+        ctx.read_secret = Box::new(|| Ok("top-secret-token-value-11111".to_string()));
+
+        let first_code = dispatch(
+            Command::Secret {
+                command: SecretCmd::Set {
+                    service: "orrery.cloud".to_string(),
+                    account: "testuser".to_string(),
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("secret set with in-memory store");
+        assert_eq!(first_code, 0);
+        assert!(!out.as_string().contains("does not survive reboot"));
+
+        ctx.secrets = Arc::new(KeyutilsStore(InMemorySecretStore::new()));
+        let second_code = dispatch(
+            Command::Secret {
+                command: SecretCmd::Set {
+                    service: "orrery.cloud".to_string(),
+                    account: "testuser".to_string(),
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("secret set with keyutils store");
+        assert_eq!(second_code, 0);
+        assert!(out.as_string().contains("does not survive reboot"));
     }
 
     #[tokio::test]
