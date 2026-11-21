@@ -323,3 +323,10 @@ title = "Decoding in the AgentCli driver"
 status = "closed"
 severity = "medium"
 created_at = "2026-11-21T03:14:50Z"
+
+[[items.tasks]]
+id = "TASK-0056"
+title = "Keyutils test behind live-backends; heading count; README"
+status = "open"
+severity = "medium"
+created_at = "2026-11-21T04:55:28Z"

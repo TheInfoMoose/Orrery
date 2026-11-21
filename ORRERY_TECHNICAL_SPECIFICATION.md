@@ -1861,3 +1861,17 @@ fn wrap_stream_text(text: &str, width: usize) -> Vec<String>;
 - "Project layout": `logs/raw/<run_id>/<agent_id>.jsonl` (+ `.1`), and the raw-stream bullet.
 - TUI keys: the `LiveStream` row says wrapped rows (`Up` / `Down` scroll one row).
 - A "Live Stream" paragraph: AgentCli stream-json is decoded (agy, Claude Code), the raw lines are kept per agent, and other lines pass through.
+
+### 9.25 Phase T: keyring unit test joins the live-backend tier (Step 145) (BUG-0022)
+`security::tests::os_keyring_store_constructed_from_keyutils_exercises_store_ops` builds a real `linux_keyutils_keyring_store::Store` and writes to the kernel keyring. It's the only test in the default suite that needs a real OS backend, which breaks the rule in README "Live-backend integration tests" (such tests sit behind the `live-backends` feature and aren't run in the default gate). Inside the agent container, Docker's default seccomp profile blocks `add_key` / `keyctl`, so the test fails there with `Keychain(NoStorageAccess(PermissionDenied))` while the host gate passes.
+
+#### 9.25.1 Step-heading count (Step 145) (adds to §9.2)
+- plan.rs `acceptance_fixture_counts_plan_steps`: `plan.steps.len()` is `145` and the step numbers are `(1..=145)`.
+
+#### 9.25.2 Feature-gated keyutils test (Step 145)
+- The test keeps its name, body and place in `security::tests`. It gains `#[cfg(feature = "live-backends")]` on the line directly above its `#[test]`.
+- The default gate (`cargo test --workspace --locked`) no longer runs it. `cargo test --workspace --locked --features orrery-core/live-backends` (the full live suite) does.
+- **Trade-off (approved with the Phase T plan):** a keyutils regression in `OsKeyringStore` is caught by the live suite only, not by every step's gate. Line coverage stays well above the 80% floor (93.76% at Step 143).
+
+#### 9.25.3 README (Step 145)
+- The `live_keyring` bullet under "Required environment variables and keychain setup" gains: the unit test `security::tests::os_keyring_store_constructed_from_keyutils_exercises_store_ops` runs under the same feature and needs kernel `keyutils` (blocked in Docker's default seccomp profile).

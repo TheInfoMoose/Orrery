@@ -16,7 +16,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (144). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (145). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Claude** writes each phase: full step blocks to the zero-judgment bar, with PRE_GATEs that carry each step's dependency. It reviews the phase once at the end. It never builds or tests code in this repo.
@@ -25,7 +25,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase S — done 2026-11-21, reviewed; no next phase planned yet):** the Live Stream is readable for AgentCli agents. agy and Claude Code stream-json is decoded into plain assistant lines, one line per tool call and a one-line result; every raw line is kept per agent under `.orrery/logs/raw/`; the TUI panel wraps to its width and scrolls by wrapped row. Done when Steps 139–144 are committed and the Phase S review passes. Design: spec §9.24 (`ORRERY_TECHNICAL_SPECIFICATION.md:1763-1863`). FEAT-0005.
+**Phase goal (Phase T, frozen until the phase review):** the default test gate passes inside the agent container. The keyutils keyring unit test moves behind the `live-backends` feature with the other real-OS-backend tests, and the README says so. Done when Step 145 is committed and the Phase T review passes. Design: spec §9.25 (`ORRERY_TECHNICAL_SPECIFICATION.md:1865-1877`). BUG-0022.
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -35,6 +35,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
+| 1 | **STEP 145** | `/goal` | Keyutils test behind `live-backends`; heading count; README | `crates/orrery-core/src/plan.rs`, `crates/orrery-core/src/security.rs`, `README.md` | — |
 
 ### Completed
 
@@ -8213,6 +8214,52 @@ AgentCli agents that print `--output-format stream-json` (agy and Claude Code) a
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq '`Up` / `Down` scroll one row, `PageUp` / `PageDown` scroll 10 rows (`STREAM_PAGE_STEP`); long events wrap to the panel width' README.md && grep -Fq '└── logs/live_stream.log, .log.1, .log.2, raw/<run_id>/<agent_id>.jsonl' README.md && grep -Fq 'the newest 5 run dirs are kept.' README.md && grep -Fq 'AgentCli agents that print `--output-format stream-json` (agy and Claude Code) are decoded for the Live Stream' README.md && ! grep -Fq 'scroll one line, `PageUp`' README.md
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+## Phase T — keyring test in the live-backend tier (Step 145) (BUG-0022)
+
+**Phase goal (frozen until the phase review):** see the roadmap header. Design: spec §9.25 (`ORRERY_TECHNICAL_SPECIFICATION.md:1865-1877`).
+
+- Runs **through Orrery** (`gemini-phased`, Loop mode). One step: the heading count has to land in the same change, because the new heading breaks `acceptance_fixture_counts_plan_steps` until it does.
+- Line numbers are as of this plan's commit; every item also names a unique anchor.
+
+### STEP 145: Keyutils Test Behind live-backends
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 145: the keyutils keyring unit test runs only under the live-backends feature; acceptance_fixture_counts_plan_steps expects 145 headings; the README live_keyring bullet says so
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+  - crates/orrery-core/src/security.rs
+  - README.md
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1865-1877 (§9.25; binding)
+  - crates/orrery-core/src/plan.rs:525-536 (`acceptance_fixture_counts_plan_steps`)
+  - crates/orrery-core/src/security.rs:341-374 (`os_keyring_store_constructed_from_keyutils_exercises_store_ops`)
+  - crates/orrery-core/Cargo.toml:8-9 (`[features]`, `live-backends = []`)
+  - README.md:275 (`live_keyring` bullet)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Cargo.toml is unchanged (the feature already exists). The test's name and body are unchanged; only the one attribute line is added. No other test, README line or plan.rs line changes.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.25.2 ' $S && test "$(grep -c '^### STEP ' STEPPED_IMPLEMENTATION_PLAN.md)" -eq 145 && grep -q 'assert_eq!(plan.steps.len(), 144);' crates/orrery-core/src/plan.rs && ! grep -Fq 'cfg(feature = "live-backends")' crates/orrery-core/src/security.rs && grep -q '^live-backends = \[\]' crates/orrery-core/Cargo.toml
+
+[MUTATION_SPEC]
+1. plan.rs:532 — `        assert_eq!(plan.steps.len(), 144);` → `        assert_eq!(plan.steps.len(), 145);`
+2. plan.rs:534 — `        assert_eq!(numbers, (1..=144).collect::<Vec<_>>());` → `        assert_eq!(numbers, (1..=145).collect::<Vec<_>>());`
+3. security.rs:341 — directly above the `    #[test]` line that precedes `    fn os_keyring_store_constructed_from_keyutils_exercises_store_ops() {`, insert the line `    #[cfg(feature = "live-backends")]` (four-space indent, as the `#[test]` line).
+4. README.md:275 — at the end of the `` - `live_keyring`: `` bullet (after `or kernel `keyutils`.`), append one space and: `` The unit test `security::tests::os_keyring_store_constructed_from_keyutils_exercises_store_ops` runs under the same feature and needs kernel `keyutils`, which Docker's default seccomp profile blocks. ``
+5. No new tests. The test lists in POST_GATE are the check.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'assert_eq!(plan.steps.len(), 145);' crates/orrery-core/src/plan.rs && grep -q 'assert_eq!(numbers, (1..=145).collect::<Vec<_>>());' crates/orrery-core/src/plan.rs && ! grep -qE '\b144\)' crates/orrery-core/src/plan.rs && test "$(grep -B2 'fn os_keyring_store_constructed_from_keyutils_exercises_store_ops' crates/orrery-core/src/security.rs | head -1)" = '    #[cfg(feature = "live-backends")]' && test "$(grep -c 'cfg(feature = "live-backends")' crates/orrery-core/src/security.rs)" -eq 1 && grep -Fq 'runs under the same feature and needs kernel `keyutils`, which Docker'"'"'s default seccomp profile blocks.' README.md && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -c '^security::tests::os_keyring_store_constructed_from_keyutils_exercises_store_ops: test$')" -eq 0 && test "$(cargo test -p orrery-core --lib --locked --features live-backends -- --list 2>/dev/null | grep -c '^security::tests::os_keyring_store_constructed_from_keyutils_exercises_store_ops: test$')" -eq 1
 
 [HALT_INVARIANT]
 Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
