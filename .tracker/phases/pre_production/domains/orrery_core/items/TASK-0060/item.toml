@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0060"
 type = "task"
 title = "Step-heading count for Phase W"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-11-21T14:50:22Z"
-updated_at = "2026-11-21T14:50:22Z"
+updated_at = "2026-11-21T14:55:59Z"
 source_ref = "STEP 148"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 1
 iteration_count = 1
+last_timer_session = "TASK-0060@2026-11-21T14:54:16Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-21"
+commit = "715c5f3"
+summary = "STEP 148: Step-Heading Count for Phase W (phased check PASS)"
