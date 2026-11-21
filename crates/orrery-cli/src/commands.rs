@@ -40,15 +40,7 @@ pub struct CliContext {
     pub config_home: Option<PathBuf>,
 }
 
-pub fn render_error(err: &Error) -> String {
-    let mut out = err.to_string();
-    let mut current = std::error::Error::source(err);
-    while let Some(source) = current {
-        out.push_str(&format!(": {source}"));
-        current = source.source();
-    }
-    out
-}
+pub use orrery_core::render_error;
 
 pub fn exit_code_for(err: &Error) -> u8 {
     match err {

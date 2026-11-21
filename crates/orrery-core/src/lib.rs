@@ -62,6 +62,17 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// The error and its whole `source()` chain, joined with `": "`.
+pub fn render_error(err: &dyn std::error::Error) -> String {
+    let mut out = err.to_string();
+    let mut current = std::error::Error::source(err);
+    while let Some(source) = current {
+        out.push_str(&format!(": {source}"));
+        current = source.source();
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use std::error::Error as StdError;
@@ -194,5 +205,16 @@ mod tests {
             assert!(err.source().is_none(), "expected no source for {err:?}");
             assert!(!err.to_string().is_empty());
         }
+    }
+
+    #[test]
+    fn render_error_joins_source_chain() {
+        let err = Error::Io {
+            path: PathBuf::from("plan.md"),
+            source: io::Error::new(io::ErrorKind::NotFound, "missing"),
+        };
+        let rendered = super::render_error(&err);
+        assert!(rendered.starts_with(&err.to_string()));
+        assert!(rendered.ends_with(": missing"));
     }
 }
