@@ -4,11 +4,11 @@ schema_version = 2
 id = "TASK-0065"
 type = "task"
 title = "TUI status messages keep the error chain"
-status = "open"
+status = "pending"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-11-21T14:50:22Z"
-updated_at = "2026-11-21T14:50:22Z"
+updated_at = "2026-11-21T15:11:40Z"
 source_ref = "STEP 153"
 
 [effort]
