@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0073"
 type = "task"
 title = "Hard refresh on F5"
-status = "pending"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-11-21T20:03:21Z"
-updated_at = "2026-11-21T20:32:25Z"
+updated_at = "2026-11-21T21:03:46Z"
 source_ref = "STEP 159"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 38
 iteration_count = 1
+last_timer_session = "TASK-0073@2026-11-21T20:25:27Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-21"
+commit = "a355b73"
+summary = "STEP 159: Hard Refresh on F5 (phased check PASS)"
