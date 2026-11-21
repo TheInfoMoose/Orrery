@@ -3,10 +3,6 @@
 phase = "X"
 
 [[queue]]
-step = "158"
-item = "TASK-0072"
-
-[[queue]]
 step = "159"
 item = "TASK-0073"
 

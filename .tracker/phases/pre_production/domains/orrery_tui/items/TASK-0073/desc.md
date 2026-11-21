@@ -6,6 +6,8 @@ Imported from roadmap step `STEP 159`: Hard refresh on F5
 - Target files:
   - `crates/orrery-tui/src/app.rs`
   - `crates/orrery-tui/src/bridge.rs`
+  - `crates/orrery-cli/src/commands.rs`
+Advances: TASK-0078
 
 ## Reproduction Steps
 1. Inspect `crates/orrery-tui`.

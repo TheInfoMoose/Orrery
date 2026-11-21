@@ -25,7 +25,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase X, frozen until the phase review):** the TUI shows what's on disk, and every control has a direct key. `F5` reloads config, plan, phase queue and checkpoint and repaints the whole screen; the TUI also reloads before each Run and every 2 s while idle when those files change. `r a x s i l c [ ] 1-5` reach every control without Tab, Help lists and scrolls them, and clicking keeps working. Done when Steps 158–163 are committed and the Phase X review passes. Design: spec §9.29 (`ORRERY_TECHNICAL_SPECIFICATION.md:1967-2005`).
+**Phase goal (Phase X, frozen until the phase review; rerun of 159–163 after the 2026-11-21 review added `crates/orrery-cli/src/commands.rs` to STEP 159's scope):** the TUI shows what's on disk, and every control has a direct key. `F5` reloads config, plan, phase queue and checkpoint and repaints the whole screen; the TUI also reloads before each Run and every 2 s while idle when those files change. `r a x s i l c [ ] 1-5` reach every control without Tab, Help lists and scrolls them, and clicking keeps working. Done when Steps 158–163 are committed and the Phase X review passes. Design: spec §9.29 (`ORRERY_TECHNICAL_SPECIFICATION.md:1967-2005`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -35,12 +35,11 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 158** | `/goal` | Step-heading count for Phase X | `crates/orrery-core/src/plan.rs` | — |
-| 2 | **STEP 159** | `/goal` | Hard refresh on `F5` | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` | STEP 158 |
-| 3 | **STEP 160** | `/goal` | Reload before Run and while idle | `crates/orrery-tui/src/bridge.rs` | STEP 159 |
-| 4 | **STEP 161** | `/goal` | Direct keys for every control | `crates/orrery-tui/src/app.rs` | STEP 159 |
-| 5 | **STEP 162** | `/goal` | Help lists every key and scrolls | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` | STEP 161 |
-| 6 | **STEP 163** | `/goal` | README: refresh and direct keys | `README.md` | STEP 160, STEP 162 |
+| 1 | **STEP 159** | `/goal` | Hard refresh on `F5` | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs`, `crates/orrery-cli/src/commands.rs` | STEP 158 |
+| 2 | **STEP 160** | `/goal` | Reload before Run and while idle | `crates/orrery-tui/src/bridge.rs` | STEP 159 |
+| 3 | **STEP 161** | `/goal` | Direct keys for every control | `crates/orrery-tui/src/app.rs` | STEP 159 |
+| 4 | **STEP 162** | `/goal` | Help lists every key and scrolls | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` | STEP 161 |
+| 5 | **STEP 163** | `/goal` | README: refresh and direct keys | `README.md` | STEP 160, STEP 162 |
 
 ### Completed
 
@@ -209,6 +208,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 155** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `47bac1b`; Claude phase review PASS) | `/goal` | Compose paths resolve after layering | `crates/orrery-core/src/config.rs` |
 | **STEP 156** | **COMPLETED** (2026-11-21, phased via Orrery, rerun: host `check` PASS, commit `b50c966` (POST_GATE grep fixed at the first review); Claude phase review PASS) | `/goal` | CLI test: reset without a checkpoint | `crates/orrery-cli/src/commands.rs` |
 | **STEP 157** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `df6a8c0`; Claude phase review PASS) | `/goal` | README: Defer button, escalation reason | `README.md` |
+| **STEP 158** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `509fac5`; Claude phase review PASS) | `/goal` | Step-heading count for Phase X | `crates/orrery-core/src/plan.rs` |
 
 ### Future phases
 
@@ -9067,14 +9067,16 @@ Halt and report if any POST_GATE command fails after two fix attempts, if a chan
 
 ```text
 [STEP_ID]
-STEP 159: F5 sends AppAction::Refresh; the controller reloads config, plan, phase queue and checkpoint from disk (reload_app_from_disk); run_tui clears the terminal at startup and on each Refresh so every cell is repainted
+STEP 159: F5 sends AppAction::Refresh; the controller reloads config, plan, phase queue and checkpoint from disk (reload_app_from_disk); run_tui clears the terminal at startup and on each Refresh so every cell is repainted; orrery-cli's tui_action_parity lists Refresh as a TUI-only action
 
 [SCOPE_LOCK]
 ALLOWED_FILES:
   - crates/orrery-tui/src/app.rs
   - crates/orrery-tui/src/bridge.rs
+  - crates/orrery-cli/src/commands.rs
 READ_ONLY_REFS:
-  - ORRERY_TECHNICAL_SPECIFICATION.md:1973-1977 (§9.29.2; binding)
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1973-1977 (§9.29.2; binding), 28 (CLI + TUI parity: UI-only actions such as `Quit` have no CLI equivalent)
+  - crates/orrery-cli/src/commands.rs:3952-4023 (`fn cli_equivalent`: its `match a {` is exhaustive; the `None` arm is at 4021), 4025-4075 (`fn tui_action_parity`: the `let actions = [` list ending `AppAction::Quit,` at 4054, and the `matches!` list of actions allowed to return `None` at 4070)
   - crates/orrery-tui/src/app.rs:104-119 (`enum AppAction`), 123-150 (`App` fields), 192 (`refresh_warnings`), 584-611 (no-modal global keys: `Tab`, `q`, `?`, `m`, `d`)
   - crates/orrery-tui/src/bridge.rs:110-130 (`merge_action_into`: `_ => {}`), 244 (`has_running_task`), 400-485 (`EngineController::handle`), 646-706 (`load_step_statuses`, `load_initial_app`), 720-810 (`run_tui`: `Terminal::new`, the action loop with `if let AppAction::SetMouseCapture(enable) = action {`), 2316-2380 (`tui_plan_follows_phase_queue`: project setup), 1063-1086 (controller test setup with `make_mock_backends`)
 FORBIDDEN_SCOPE:
@@ -9150,9 +9152,19 @@ fn reload_app_from_disk(store: &ConfigStore, app: &mut App) -> Option<String> {
    - Write `store.orrery_dir().join("phase.toml")` = `"[[queue]]\nstep = \"2\"\n"`.
    - `let mut controller = EngineController::new(ConfigStore::new(&project_dir, Some(global_dir.clone())).expect("store"), Box::new(move || Ok(make_mock_backends(Arc::new(MockAgentDriver::new()) as _))));` (clone `global_dir` before the first `ConfigStore::new` uses it).
    - `controller.handle(&AppAction::Refresh, &mut app).await.expect("refresh")`: step IDs are `["2"]`, `app.step_statuses == vec![StepStatus::Pending]`, `app.status_message == Some("Reloaded from disk".to_string())`.
+8. commands.rs (orrery-cli `tests`; Refresh is TUI-only, like `Quit`, so it maps to `None`). Three edits, nothing else in the file changes:
+   a. `fn cli_equivalent` — replace the arm
+            AppAction::Interrupt | AppAction::SetMouseCapture(_) | AppAction::Quit => None,
+      with
+            AppAction::Interrupt
+            | AppAction::SetMouseCapture(_)
+            | AppAction::Quit
+            | AppAction::Refresh => None,
+   b. `fn tui_action_parity` `let actions = [` — directly after `            AppAction::Quit,` insert `            AppAction::Refresh,`.
+   c. `fn tui_action_parity` `None =>` branch — in the `matches!` pattern, after `AppAction::Quit` add ` | AppAction::Refresh` (let `cargo fmt` lay it out).
 
 [POST_GATE]
-cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -qx '    Refresh,' crates/orrery-tui/src/app.rs && grep -q 'KeyCode::F(5) => {' crates/orrery-tui/src/app.rs && grep -Fq 'fn reload_app_from_disk(store: &ConfigStore, app: &mut App) -> Option<String> {' crates/orrery-tui/src/bridge.rs && grep -Fq '"refresh skipped: a run is in progress"' crates/orrery-tui/src/bridge.rs && grep -Fq '"Reloaded from disk"' crates/orrery-tui/src/bridge.rs && test "$(grep -c 'terminal.clear()' crates/orrery-tui/src/bridge.rs)" -eq 2 && grep -q 'if \*action == AppAction::Refresh {' crates/orrery-tui/src/bridge.rs && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^(app::tests::f5_sends_refresh|bridge::tests::refresh_reloads_phase_queue_from_disk|bridge::tests::tui_plan_follows_phase_queue): test$')" -eq 3
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -qx '            | AppAction::Refresh => None,' crates/orrery-cli/src/commands.rs && grep -qx '            AppAction::Refresh,' crates/orrery-cli/src/commands.rs && test "$(grep -c 'AppAction::Refresh' crates/orrery-cli/src/commands.rs)" -eq 3 && grep -qx '    Refresh,' crates/orrery-tui/src/app.rs && grep -q 'KeyCode::F(5) => {' crates/orrery-tui/src/app.rs && grep -Fq 'fn reload_app_from_disk(store: &ConfigStore, app: &mut App) -> Option<String> {' crates/orrery-tui/src/bridge.rs && grep -Fq '"refresh skipped: a run is in progress"' crates/orrery-tui/src/bridge.rs && grep -Fq '"Reloaded from disk"' crates/orrery-tui/src/bridge.rs && test "$(grep -c 'terminal.clear()' crates/orrery-tui/src/bridge.rs)" -eq 2 && grep -q 'if \*action == AppAction::Refresh {' crates/orrery-tui/src/bridge.rs && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^(app::tests::f5_sends_refresh|bridge::tests::refresh_reloads_phase_queue_from_disk|bridge::tests::tui_plan_follows_phase_queue): test$')" -eq 3
 
 [HALT_INVARIANT]
 Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
