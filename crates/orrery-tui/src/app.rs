@@ -116,6 +116,7 @@ pub enum AppAction {
     UnassignAgent { stage: usize, agent_id: String },
     SetMouseCapture(bool),
     Quit,
+    Refresh,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -607,6 +608,9 @@ impl App {
                     input: String::new(),
                 };
                 return Vec::new();
+            }
+            KeyCode::F(5) => {
+                return vec![AppAction::Refresh];
             }
             _ => {}
         }
@@ -2624,5 +2628,16 @@ mod tests {
         app.footer_index = 0;
         app.handle_key_event(key(KeyCode::Right));
         assert_eq!(app.footer_index, 1);
+    }
+
+    #[test]
+    fn f5_sends_refresh() {
+        let mut app = make_app();
+        assert_eq!(
+            app.handle_key_event(key(KeyCode::F(5))),
+            vec![AppAction::Refresh]
+        );
+        app.modal = Modal::Help;
+        assert!(app.handle_key_event(key(KeyCode::F(5))).is_empty());
     }
 }

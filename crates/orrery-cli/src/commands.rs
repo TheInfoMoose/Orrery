@@ -4018,7 +4018,10 @@ mod tests {
                 stage.to_string(),
                 agent_id.clone(),
             ]),
-            AppAction::Interrupt | AppAction::SetMouseCapture(_) | AppAction::Quit => None,
+            AppAction::Interrupt
+            | AppAction::SetMouseCapture(_)
+            | AppAction::Quit
+            | AppAction::Refresh => None,
         }
     }
 
@@ -4052,6 +4055,7 @@ mod tests {
             },
             AppAction::SetMouseCapture(false),
             AppAction::Quit,
+            AppAction::Refresh,
         ];
 
         for action in &actions {
@@ -4067,7 +4071,10 @@ mod tests {
                     assert!(
                         matches!(
                             action,
-                            AppAction::Interrupt | AppAction::SetMouseCapture(_) | AppAction::Quit
+                            AppAction::Interrupt
+                                | AppAction::SetMouseCapture(_)
+                                | AppAction::Quit
+                                | AppAction::Refresh
                         ),
                         "unexpected None for {action:?}"
                     );

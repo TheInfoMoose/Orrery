@@ -480,6 +480,16 @@ impl EngineController {
                     app,
                 )?;
             }
+            AppAction::Refresh => {
+                if self.has_running_task() {
+                    app.status_message = Some("refresh skipped: a run is in progress".into());
+                    return Ok(());
+                }
+                app.status_message = Some(
+                    reload_app_from_disk(&self.store, app)
+                        .unwrap_or_else(|| "Reloaded from disk".to_string()),
+                );
+            }
             AppAction::SetMouseCapture(_) | AppAction::Quit => {}
         }
         Ok(())
@@ -675,6 +685,34 @@ fn load_step_statuses(
     }
 }
 
+/// Re-reads what `load_initial_app` reads and copies it into `app`, keeping
+/// focus, modal, the Live Stream and mouse capture. Returns the message to
+/// show (a load note, the awaiting reason, or the load error), if any.
+fn reload_app_from_disk(store: &ConfigStore, app: &mut App) -> Option<String> {
+    let fresh = match load_initial_app(store, store.project_root()) {
+        Ok(fresh) => fresh,
+        Err(err) => return Some(orrery_core::render_error(&err)),
+    };
+    app.config = fresh.config;
+    app.roles = fresh.roles;
+    app.agents = fresh.agents;
+    app.mcp_servers = fresh.mcp_servers;
+    app.plan = fresh.plan;
+    app.step_statuses = fresh.step_statuses;
+    if fresh.awaiting_operator {
+        app.status = RunStatus::AwaitingOperator;
+        app.awaiting_operator = true;
+    } else if app.awaiting_operator {
+        app.status = RunStatus::Idle;
+        app.awaiting_operator = false;
+    }
+    let last = app.step_statuses.len().saturating_sub(1);
+    app.step_selected = app.step_selected.min(last);
+    app.step_scroll = app.step_scroll.min(last);
+    app.refresh_warnings();
+    fresh.status_message
+}
+
 fn load_initial_app(store: &ConfigStore, project_root: &Path) -> Result<App> {
     let config = store.load_project()?;
     let roles = store.load_roles()?;
@@ -720,6 +758,10 @@ pub async fn run_tui(project_root: PathBuf) -> Result<()> {
     let mut guard = TerminalGuard::enter(app.mouse_capture)?;
     let backend = CrosstermBackend::new(std::io::stdout());
     let mut terminal = Terminal::new(backend).map_err(|source| Error::Io {
+        path: PathBuf::from("<terminal>"),
+        source,
+    })?;
+    terminal.clear().map_err(|source| Error::Io {
         path: PathBuf::from("<terminal>"),
         source,
     })?;
@@ -793,6 +835,12 @@ pub async fn run_tui(project_root: PathBuf) -> Result<()> {
             for action in &effects.actions {
                 if let AppAction::SetMouseCapture(enable) = action {
                     guard.set_mouse_capture(*enable)?;
+                }
+                if *action == AppAction::Refresh {
+                    terminal.clear().map_err(|source| Error::Io {
+                        path: PathBuf::from("<terminal>"),
+                        source,
+                    })?;
                 }
                 if let Err(err) = controller.handle(action, &mut app).await {
                     app.status_message = Some(orrery_core::render_error(&err));
@@ -2376,5 +2424,67 @@ mod tests {
             app.step_statuses,
             vec![StepStatus::Pending, StepStatus::Pending]
         );
+    }
+
+    #[tokio::test]
+    async fn refresh_reloads_phase_queue_from_disk() {
+        let tmp = TempDir::new().expect("tempdir");
+        let global_dir = tmp.path().join("global");
+        let project_dir = tmp.path().join("project");
+        std::fs::create_dir_all(&project_dir).expect("create project dir");
+        std::fs::create_dir_all(&global_dir).expect("create global dir");
+
+        let store = ConfigStore::new(&project_dir, Some(global_dir.clone())).expect("config store");
+        store.init_project("demo").expect("init project");
+
+        std::fs::write(
+            project_dir.join("PLAN.md"),
+            "### Completed\n| STEP 1 | done |\n### STEP 1: a\nA\n### STEP 2: b\nB\n",
+        )
+        .expect("write plan");
+
+        let mut cfg = store.load_project().expect("load project");
+        cfg.plan_path = PathBuf::from("PLAN.md");
+        cfg.step_marker = "### STEP ".into();
+        store.save_project(&cfg).expect("save project");
+
+        let mut app = load_initial_app(&store, &project_dir).expect("load initial app");
+        let step_ids: Vec<&str> = app
+            .plan
+            .as_ref()
+            .expect("plan loaded")
+            .steps
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect();
+        assert_eq!(step_ids, vec!["1", "2"]);
+
+        std::fs::write(
+            store.orrery_dir().join("phase.toml"),
+            "[[queue]]\nstep = \"2\"\n",
+        )
+        .expect("write phase.toml");
+
+        let mut controller = EngineController::new(
+            ConfigStore::new(&project_dir, Some(global_dir)).expect("store"),
+            Box::new(move || Ok(make_mock_backends(Arc::new(MockAgentDriver::new()) as _))),
+        );
+
+        controller
+            .handle(&AppAction::Refresh, &mut app)
+            .await
+            .expect("refresh");
+
+        let step_ids: Vec<&str> = app
+            .plan
+            .as_ref()
+            .expect("plan loaded")
+            .steps
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect();
+        assert_eq!(step_ids, vec!["2"]);
+        assert_eq!(app.step_statuses, vec![StepStatus::Pending]);
+        assert_eq!(app.status_message, Some("Reloaded from disk".to_string()));
     }
 }
