@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0040"
 type = "task"
 title = "Defer hook event, retries policy, defer limit"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-11-20T22:51:03Z"
-updated_at = "2026-11-20T22:51:03Z"
+updated_at = "2026-11-21T00:54:02Z"
 source_ref = "STEP 132"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 14
 iteration_count = 1
+last_timer_session = "TASK-0040@2026-11-21T00:39:51Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-21"
+commit = "b61f483"
+summary = "STEP 132: Defer Hook Event, Retries Policy and Defer Limit (phased check PASS)"
