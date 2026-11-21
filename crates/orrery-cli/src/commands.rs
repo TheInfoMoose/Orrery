@@ -1009,6 +1009,23 @@ async fn dispatch_run(opts: RunOptions, project: &Path, ctx: &mut CliContext) ->
             Ok(3)
         }
         RunOutcome::Interrupted => Ok(130),
+        RunOutcome::Deferred {
+            step_number,
+            reason,
+        } => {
+            write_stdout_line(
+                ctx,
+                &format!("Step {step_number} deferred: {}", engine.redact(&reason)),
+            )?;
+            Ok(4)
+        }
+        RunOutcome::DeferLimitReached { deferred, limit } => {
+            write_stdout_line(
+                ctx,
+                &format!("Stopped: {deferred} steps deferred (limit {limit})."),
+            )?;
+            Ok(3)
+        }
     }
 }
 

@@ -328,6 +328,21 @@ impl App {
                     self.status = RunStatus::Idle;
                     self.awaiting_operator = false;
                 }
+                RunOutcome::Deferred {
+                    step_number,
+                    reason,
+                } => {
+                    self.status = RunStatus::Idle;
+                    self.awaiting_operator = false;
+                    self.status_message = Some(format!("Step {step_number} deferred: {reason}"));
+                }
+                RunOutcome::DeferLimitReached { deferred, limit } => {
+                    self.status = RunStatus::Idle;
+                    self.awaiting_operator = false;
+                    self.status_message = Some(format!(
+                        "Stopped: {deferred} steps deferred (limit {limit})."
+                    ));
+                }
             },
         }
     }
@@ -1695,6 +1710,31 @@ mod tests {
             status: StepStatus::Deferred,
         });
         assert!(!app.awaiting_operator);
+    }
+
+    #[test]
+    fn run_finished_deferred_sets_message() {
+        let mut app = make_app();
+        app.awaiting_operator = true;
+        app.apply_engine_event(&EngineEvent::RunFinished(RunOutcome::Deferred {
+            step_number: 2,
+            reason: "park it".to_string(),
+        }));
+        assert_eq!(app.status, RunStatus::Idle);
+        assert!(!app.awaiting_operator);
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("Step 2 deferred: park it")
+        );
+
+        app.apply_engine_event(&EngineEvent::RunFinished(RunOutcome::DeferLimitReached {
+            deferred: 3,
+            limit: 2,
+        }));
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("Stopped: 3 steps deferred (limit 2).")
+        );
     }
 
     #[test]

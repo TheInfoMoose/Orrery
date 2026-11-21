@@ -81,6 +81,8 @@ pub enum RunOutcome {
     NoPendingSteps,
     AwaitingOperator { step_number: usize, reason: String },
     Interrupted,
+    Deferred { step_number: usize, reason: String },
+    DeferLimitReached { deferred: usize, limit: usize },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
