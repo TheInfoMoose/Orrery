@@ -1,0 +1,19 @@
+schema_version = 2
+
+[item]
+id = "TASK-0048"
+type = "task"
+title = "STEP 137 amendment (L1): use grep -Fq for vec!["
+status = "pending"
+severity = "medium"
+scope_ref = "orrery_tui"
+created_at = "2026-11-21T01:53:16Z"
+updated_at = "2026-11-21T01:53:21Z"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

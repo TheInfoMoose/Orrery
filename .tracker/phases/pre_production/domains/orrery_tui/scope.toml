@@ -94,6 +94,20 @@ created_at = "2026-11-20T22:51:03Z"
 [[items.tasks]]
 id = "TASK-0045"
 title = "TUI Defer action (d)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-20T22:51:03Z"
+
+[[items.tasks]]
+id = "TASK-0047"
+title = "Escape bracket in STEP 137 POST_GATE grep"
+status = "pending"
+severity = "high"
+created_at = "2026-11-21T01:52:32Z"
+
+[[items.tasks]]
+id = "TASK-0048"
+title = "STEP 137 amendment (L1): use grep -Fq for vec!["
+status = "pending"
+severity = "medium"
+created_at = "2026-11-21T01:53:16Z"
