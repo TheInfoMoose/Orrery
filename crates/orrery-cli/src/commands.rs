@@ -162,6 +162,15 @@ pub async fn dispatch(command: Command, project: &Path, ctx: &mut CliContext) ->
         Command::Reject { feedback } => {
             dispatch_operator_decision(OperatorDecision::Reject { feedback }, project, ctx)
         }
+        Command::Defer { reason } => {
+            if reason.trim().is_empty() {
+                return Err(Error::Validation {
+                    field: "reason".into(),
+                    message: "--reason must not be empty".into(),
+                });
+            }
+            dispatch_operator_decision(OperatorDecision::Defer { reason }, project, ctx)
+        }
         Command::Resume => {
             let opts = RunOptions {
                 wait_for_operator: false,
@@ -1004,7 +1013,7 @@ async fn dispatch_run(opts: RunOptions, project: &Path, ctx: &mut CliContext) ->
             )?;
             write_stdout_line(
                 ctx,
-                "Run 'orrery approve' or 'orrery reject --feedback <TEXT>', then 'orrery resume'.",
+                "Run 'orrery approve', 'orrery reject --feedback <TEXT>' or 'orrery defer --reason <TEXT>', then 'orrery resume'.",
             )?;
             Ok(3)
         }
@@ -3489,6 +3498,71 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn defer_records_reason_and_resume_defers_step() {
+        let dir = TempDir::new().expect("tempdir");
+        let driver = Arc::new(MockAgentDriver::new());
+        driver.push("orch-1", Ok(escalate_report("need guidance")));
+        let secrets = Arc::new(InMemorySecretStore::new());
+        let (mut ctx, out, _err) = setup_runnable_project(
+            dir.path(),
+            "## Step 1: First\nb1\n",
+            driver.clone(),
+            secrets,
+        )
+        .await;
+
+        let code_esc = dispatch(
+            Command::Run {
+                r#loop: false,
+                cycles: None,
+                step: None,
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("run escalates");
+        assert_eq!(code_esc, 3);
+
+        let err_empty = dispatch(
+            Command::Defer {
+                reason: "  ".to_string(),
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect_err("empty reason must fail");
+        assert_eq!(exit_code_for(&err_empty), 1);
+
+        let defer_code = dispatch(
+            Command::Defer {
+                reason: "re-plan at phase review".to_string(),
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("defer");
+        assert_eq!(defer_code, 0);
+
+        let resume_code = dispatch(Command::Resume, dir.path(), &mut ctx)
+            .await
+            .expect("resume");
+        assert_eq!(resume_code, 4);
+        let printed = out.as_string();
+        assert!(
+            printed.contains("Step 1 deferred: re-plan at phase review"),
+            "got: {printed}"
+        );
+        let state = CheckpointManager::new(dir.path().join(".orrery").join("checkpoints"))
+            .load_state()
+            .unwrap()
+            .unwrap();
+        assert_eq!(state.step_statuses[0], StepStatus::Deferred);
+    }
+
+    #[tokio::test]
     async fn reject_records_feedback() {
         let dir = TempDir::new().expect("tempdir");
         let driver = Arc::new(MockAgentDriver::new());
@@ -4192,7 +4266,7 @@ mod tests {
         );
         assert!(
             first_out.contains(
-                "Run 'orrery approve' or 'orrery reject --feedback <TEXT>', then 'orrery resume'."
+                "Run 'orrery approve', 'orrery reject --feedback <TEXT>' or 'orrery defer --reason <TEXT>', then 'orrery resume'."
             ),
             "got: {first_out}"
         );

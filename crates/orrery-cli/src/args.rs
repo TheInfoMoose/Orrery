@@ -104,6 +104,10 @@ pub enum Command {
         #[arg(long)]
         feedback: String,
     },
+    Defer {
+        #[arg(long)]
+        reason: String,
+    },
     Resume,
     Reset {
         #[arg(long)]
