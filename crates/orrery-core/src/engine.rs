@@ -252,6 +252,7 @@ fn hook_event_name(event: HookEvent) -> &'static str {
         HookEvent::StepPass => "step_pass",
         HookEvent::StepRetry => "step_retry",
         HookEvent::Halt => "halt",
+        HookEvent::StepDefer => "step_defer",
     }
 }
 
@@ -261,6 +262,7 @@ fn build_hook_role(hooks: &HooksConfig) -> RoleConfig {
         &hooks.on_step_pass,
         &hooks.on_step_retry,
         &hooks.on_halt,
+        &hooks.on_step_defer,
     ]
     .into_iter()
     .flatten()
@@ -1395,6 +1397,7 @@ impl WorkflowEngine {
             HookEvent::StepPass => "hooks.on_step_pass.tool",
             HookEvent::StepRetry => "hooks.on_step_retry.tool",
             HookEvent::Halt => "hooks.on_halt.tool",
+            HookEvent::StepDefer => "hooks.on_step_defer.tool",
         };
         let (server_id, tool) = validate_concrete_tool_ref(&hook_cfg.tool, field_name)?;
         let hook_role = build_hook_role(&self.ctx.project.hooks);
@@ -2086,6 +2089,7 @@ pub fn referenced_mcp_servers(project: &ProjectConfig, roles: &[RoleConfig]) -> 
         &project.hooks.on_step_pass,
         &project.hooks.on_step_retry,
         &project.hooks.on_halt,
+        &project.hooks.on_step_defer,
     ]
     .into_iter()
     .flatten()

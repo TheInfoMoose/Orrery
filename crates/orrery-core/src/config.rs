@@ -49,6 +49,7 @@ pub enum HookEvent {
     StepPass,
     StepRetry,
     Halt,
+    StepDefer,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,6 +89,8 @@ pub struct HooksConfig {
     pub on_step_retry: Option<HookConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_halt: Option<HookConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_step_defer: Option<HookConfig>,
 }
 
 impl HooksConfig {
@@ -96,6 +99,7 @@ impl HooksConfig {
             && self.on_step_pass.is_none()
             && self.on_step_retry.is_none()
             && self.on_halt.is_none()
+            && self.on_step_defer.is_none()
     }
 
     pub fn get(&self, event: HookEvent) -> Option<&HookConfig> {
@@ -104,6 +108,7 @@ impl HooksConfig {
             HookEvent::StepPass => self.on_step_pass.as_ref(),
             HookEvent::StepRetry => self.on_step_retry.as_ref(),
             HookEvent::Halt => self.on_halt.as_ref(),
+            HookEvent::StepDefer => self.on_step_defer.as_ref(),
         }
     }
 
@@ -113,6 +118,7 @@ impl HooksConfig {
             HookEvent::StepPass => self.on_step_pass = Some(hook),
             HookEvent::StepRetry => self.on_step_retry = Some(hook),
             HookEvent::Halt => self.on_halt = Some(hook),
+            HookEvent::StepDefer => self.on_step_defer = Some(hook),
         }
     }
 
@@ -122,6 +128,7 @@ impl HooksConfig {
             HookEvent::StepPass => self.on_step_pass = None,
             HookEvent::StepRetry => self.on_step_retry = None,
             HookEvent::Halt => self.on_halt = None,
+            HookEvent::StepDefer => self.on_step_defer = None,
         }
     }
 
@@ -137,6 +144,9 @@ impl HooksConfig {
         }
         if let Some(hook) = &self.on_halt {
             hook.validate("hooks.on_halt.tool")?;
+        }
+        if let Some(hook) = &self.on_step_defer {
+            hook.validate("hooks.on_step_defer.tool")?;
         }
         Ok(())
     }
@@ -163,6 +173,7 @@ pub struct RuntimeLimits {
     pub live_stream_ring_capacity: usize,
     pub live_stream_max_file_bytes: u64,
     pub live_stream_max_files: usize,
+    pub max_deferred_steps: usize,
 }
 
 impl Default for RuntimeLimits {
@@ -174,6 +185,7 @@ impl Default for RuntimeLimits {
             live_stream_ring_capacity: 2_000,
             live_stream_max_file_bytes: 10 * 1024 * 1024,
             live_stream_max_files: 3,
+            max_deferred_steps: 0,
         }
     }
 }
@@ -224,6 +236,17 @@ impl RuntimeLimits {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RetriesExhausted {
+    #[default]
+    AwaitOperator,
+    Defer,
+}
+
+fn is_default_retries_exhausted(value: &RetriesExhausted) -> bool {
+    *value == RetriesExhausted::AwaitOperator
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectConfig {
@@ -235,6 +258,8 @@ pub struct ProjectConfig {
     pub max_concurrent_agents: usize,
     pub max_step_retries: usize,
     pub validation_mode: ValidationMode,
+    #[serde(default, skip_serializing_if = "is_default_retries_exhausted")]
+    pub on_retries_exhausted: RetriesExhausted,
     #[serde(default)]
     pub gate_tools: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -248,16 +273,18 @@ pub struct ProjectConfig {
     pub limits: RuntimeLimits,
 }
 
-pub const SETTABLE_KEYS: [&str; 9] = [
+pub const SETTABLE_KEYS: [&str; 11] = [
     "validation_mode",
     "max_step_retries",
     "max_concurrent_agents",
+    "on_retries_exhausted",
     "limits.max_tool_calls",
     "limits.model_idle_timeout_secs",
     "limits.mcp_call_timeout_secs",
     "limits.live_stream_ring_capacity",
     "limits.live_stream_max_file_bytes",
     "limits.live_stream_max_files",
+    "limits.max_deferred_steps",
 ];
 
 impl ProjectConfig {
@@ -271,6 +298,7 @@ impl ProjectConfig {
             max_concurrent_agents: 2,
             max_step_retries: 3,
             validation_mode: ValidationMode::Auto,
+            on_retries_exhausted: RetriesExhausted::AwaitOperator,
             gate_tools: Vec::new(),
             gate_args: BTreeMap::new(),
             stages: vec![
@@ -676,6 +704,18 @@ impl ProjectConfig {
             "max_concurrent_agents" => {
                 self.max_concurrent_agents = value.parse::<usize>().map_err(|_| bad_int(key))?;
             }
+            "on_retries_exhausted" => {
+                self.on_retries_exhausted = match value {
+                    "await-operator" | "AwaitOperator" => RetriesExhausted::AwaitOperator,
+                    "defer" | "Defer" => RetriesExhausted::Defer,
+                    _ => {
+                        return Err(Error::Validation {
+                            field: "on_retries_exhausted".to_string(),
+                            message: format!("expected await-operator or defer, got '{value}'"),
+                        });
+                    }
+                };
+            }
             "limits.max_tool_calls" => {
                 self.limits.max_tool_calls = value.parse::<usize>().map_err(|_| bad_int(key))?;
             }
@@ -697,6 +737,10 @@ impl ProjectConfig {
             }
             "limits.live_stream_max_files" => {
                 self.limits.live_stream_max_files =
+                    value.parse::<usize>().map_err(|_| bad_int(key))?;
+            }
+            "limits.max_deferred_steps" => {
+                self.limits.max_deferred_steps =
                     value.parse::<usize>().map_err(|_| bad_int(key))?;
             }
             _ => {
@@ -729,6 +773,8 @@ pub struct ProjectProfile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub validation_mode: Option<ValidationMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_retries_exhausted: Option<RetriesExhausted>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate_tools: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate_args: Option<BTreeMap<String, serde_json::Map<String, serde_json::Value>>>,
@@ -759,6 +805,7 @@ impl ProjectProfile {
             max_concurrent_agents: Some(cfg.max_concurrent_agents),
             max_step_retries: Some(cfg.max_step_retries),
             validation_mode: Some(cfg.validation_mode),
+            on_retries_exhausted: Some(cfg.on_retries_exhausted),
             gate_tools: Some(cfg.gate_tools.clone()),
             gate_args: Some(cfg.gate_args.clone()),
             stages: Some(cfg.stages.clone()),
@@ -786,6 +833,9 @@ impl ProjectProfile {
         }
         if let Some(v) = self.validation_mode {
             cfg.validation_mode = v;
+        }
+        if let Some(v) = self.on_retries_exhausted {
+            cfg.on_retries_exhausted = v;
         }
         if let Some(v) = &self.gate_tools {
             cfg.gate_tools = v.clone();
@@ -5092,6 +5142,50 @@ max_context_tokens = 1024
     }
 
     #[test]
+    fn defer_hook_policy_and_limit_round_trip() {
+        let mut cfg = ProjectConfig::default_template("t");
+        assert_eq!(cfg.on_retries_exhausted, RetriesExhausted::AwaitOperator);
+        assert_eq!(cfg.limits.max_deferred_steps, 0);
+        assert!(
+            !toml::to_string(&cfg)
+                .unwrap()
+                .contains("on_retries_exhausted")
+        );
+
+        cfg.set_field("on_retries_exhausted", "defer").unwrap();
+        cfg.set_field("limits.max_deferred_steps", "2").unwrap();
+        cfg.hooks.set(
+            HookEvent::StepDefer,
+            HookConfig {
+                tool: "phased:step_defer".to_string(),
+                on_failure: HookFailure::Halt,
+                args: Default::default(),
+            },
+        );
+        let text = toml::to_string(&cfg).unwrap();
+        let back: ProjectConfig = toml::from_str(&text).unwrap();
+        assert_eq!(back.on_retries_exhausted, RetriesExhausted::Defer);
+        assert_eq!(back.limits.max_deferred_steps, 2);
+        assert_eq!(
+            back.hooks
+                .get(HookEvent::StepDefer)
+                .map(|h| h.tool.as_str()),
+            Some("phased:step_defer")
+        );
+        assert!(back.hooks.validate().is_ok());
+
+        assert!(matches!(
+            cfg.set_field("on_retries_exhausted", "skip"),
+            Err(Error::Validation { .. })
+        ));
+        let profile = ProjectProfile::from_project(&cfg, &[]);
+        assert_eq!(profile.on_retries_exhausted, Some(RetriesExhausted::Defer));
+        let mut fresh = ProjectConfig::default_template("u");
+        profile.apply(&mut fresh);
+        assert_eq!(fresh.on_retries_exhausted, RetriesExhausted::Defer);
+    }
+
+    #[test]
     fn role_skills_round_trip_and_validate() {
         let role = RoleConfig {
             role_id: "coder".to_string(),
@@ -5217,7 +5311,7 @@ max_context_tokens = 1024
     #[test]
     fn set_field_known_keys() {
         let mut cfg = ProjectConfig::default_template("t");
-        assert_eq!(SETTABLE_KEYS.len(), 9);
+        assert_eq!(SETTABLE_KEYS.len(), 11);
 
         cfg.set_field("validation_mode", "agents").unwrap();
         assert_eq!(cfg.validation_mode, ValidationMode::Agents);

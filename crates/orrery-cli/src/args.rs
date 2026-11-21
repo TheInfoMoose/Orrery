@@ -422,6 +422,7 @@ pub enum HookEventArg {
     Pass,
     Retry,
     Halt,
+    Defer,
 }
 
 impl From<HookEventArg> for HookEvent {
@@ -431,6 +432,7 @@ impl From<HookEventArg> for HookEvent {
             HookEventArg::Pass => Self::StepPass,
             HookEventArg::Retry => Self::StepRetry,
             HookEventArg::Halt => Self::Halt,
+            HookEventArg::Defer => Self::StepDefer,
         }
     }
 }
@@ -981,6 +983,7 @@ mod tests {
         assert_eq!(HookEvent::from(HookEventArg::Pass), HookEvent::StepPass);
         assert_eq!(HookEvent::from(HookEventArg::Retry), HookEvent::StepRetry);
         assert_eq!(HookEvent::from(HookEventArg::Halt), HookEvent::Halt);
+        assert_eq!(HookEvent::from(HookEventArg::Defer), HookEvent::StepDefer);
         assert_eq!(HookFailure::from(HookFailureArg::Halt), HookFailure::Halt);
         assert_eq!(HookFailure::from(HookFailureArg::Warn), HookFailure::Warn);
     }
