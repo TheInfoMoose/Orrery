@@ -86,7 +86,7 @@ Launch the TUI with `orrery` (or `orrery <PATH>`).
 | `Left` / `Right`, `Up` / `Down` | `StageCanvas`: `Left` / `Right` move between stages; `Up` / `Down` move between the stage header and agent slots |
 | `Delete` | `StageCanvas`: unassign the agent in the selected slot (not the header) |
 | `Up` / `Down`, `PageUp` / `PageDown`, `End` | `LiveStream`: `Up` / `Down` scroll one row, `PageUp` / `PageDown` scroll 10 rows (`STREAM_PAGE_STEP`); long events wrap to the panel width, `End` returns to follow mode |
-| `Up` / `Down` | Selector modal: move the choice; `Settings` modal: scroll (`Help` does not scroll) |
+| `Up` / `Down` | Selector modal: move the choice; `Settings` and `Help` modals: scroll |
 | `y` / `Enter`, `n` / `Esc` | Quit confirmation (shown by `q` while a workflow runs): `y` / `Enter` quits; `n` / `Esc` cancels |
 | `Enter` / `Space` | Activate the focused control, open a role/agent selector, open the `Cycles` modal in `Loop` mode, or confirm a modal |
 | `+` / `-` | Adjust the focused numeric control (`Cycles` in `Loop` mode, `Stages`) |
@@ -96,7 +96,18 @@ Launch the TUI with `orrery` (or `orrery <PATH>`).
 | `d` | While a step awaits the operator (or the `[Defer]` footer button, shown next to `[Approve]` / `[Reject]`): open the `Defer Step` modal; type a reason and press `Enter` to defer the step (an empty reason is ignored), or `Esc` to cancel |
 | `q` | Quit when not editing text (prompts for confirmation while a workflow is running) |
 | `?` | Open the Help modal |
+| `r` | Run (when no run is in progress) |
+| `a` / `x` | While a step awaits the operator: Approve, or open the `Reject Step` feedback modal |
+| `s` | Open the `Settings` modal |
+| `i` | Open the `Ingest` modal |
+| `l` | Toggle `Mode` between `Loop` and `Run` |
+| `c` | Open the `Cycles` modal (`Loop` mode) |
+| `[` / `]` | Stages − / + |
+| `1`–`5` | Focus `TopMenu`, `StepsPanel`, `StageCanvas`, `LiveStream`, `FooterMenu` |
+| `F5` | Hard refresh: reload `project.toml`, the plan, `phase.toml` and the checkpoint from disk, and repaint the whole screen (skipped while a run is in progress) |
 | Mouse left-click / wheel | Focus and activate controls via hit-testing; scroll the panel under the cursor (when mouse capture is on) |
+
+The TUI also reloads from disk on its own: before each Run, and every 2 seconds while no run is in progress when `project.toml`, `phase.toml`, the checkpoint or the plan file has changed. A phase started or a step reset from the CLI shows up without restarting the TUI.
 
 In the `Ingest` modal, `Tab` / `BackTab` switches between the plan path input and the step marker input.
 
