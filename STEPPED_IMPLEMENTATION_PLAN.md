@@ -16,7 +16,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (146). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (147). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Claude** writes each phase: full step blocks to the zero-judgment bar, with PRE_GATEs that carry each step's dependency. It reviews the phase once at the end. It never builds or tests code in this repo.
@@ -25,7 +25,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase U — done 2026-11-21, reviewed; no next phase planned yet):** the Live Stream scroll stops at the top: scrolling past the oldest row clamps, so `Down` moves at once. First phase run with `.orrery/phase.toml` (written by `phased-step.sh new-phase`), so Orrery and its TUI list only this phase's step. Done when Step 146 is committed and the Phase U review passes. Design: spec §9.26 (`ORRERY_TECHNICAL_SPECIFICATION.md:1879-1894`). BUG-0023.
+**Phase goal (Phase V, frozen until the phase review):** stream-json lines from AgentCli containers reach the decoder whole, up to 1 MiB, so large tool-output events no longer show as raw JSON fragments. Done when Step 147 is committed and the Phase V review passes. Design: spec §9.27 (`ORRERY_TECHNICAL_SPECIFICATION.md:1896-1915`). BUG-0024.
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -35,6 +35,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
+| 1 | **STEP 147** | `/goal` | Per-splitter line cap, 1 MiB for AgentCli; heading count | `crates/orrery-core/src/plan.rs`, `crates/orrery-core/src/docker.rs` | — |
 
 ### Completed
 
@@ -8330,6 +8331,123 @@ pub(crate) fn live_stream_rows(stream: &VecDeque<StreamEvent>, width: usize, lim
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'assert_eq!(plan.steps.len(), 146);' crates/orrery-core/src/plan.rs && grep -q 'assert_eq!(numbers, (1..=146).collect::<Vec<_>>());' crates/orrery-core/src/plan.rs && ! grep -qE '\b145\)' crates/orrery-core/src/plan.rs && grep -qx 'use std::collections::VecDeque;' crates/orrery-tui/src/widgets.rs && grep -Fq 'pub(crate) fn live_stream_rows(' crates/orrery-tui/src/widgets.rs && grep -Fq 'let rows = crate::widgets::live_stream_rows(&self.stream, width, limit);' crates/orrery-tui/src/app.rs && grep -Fq 'self.stream_scroll = self.stream_scroll.min(rows.saturating_sub(height));' crates/orrery-tui/src/app.rs && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^(widgets::tests::live_stream_rows_counts_wrapped_rows_up_to_limit|app::tests::live_stream_scroll_clamps_to_wrapped_rows|app::tests::live_stream_scroll_and_end_follows): test$')" -eq 3
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+## Phase V — whole stream-json lines (Step 147) (BUG-0024)
+
+**Phase goal (frozen until the phase review):** see the roadmap header. Design: spec §9.27 (`ORRERY_TECHNICAL_SPECIFICATION.md:1896-1915`).
+
+- Runs **through Orrery** (`gemini-phased`, Loop mode), with `.orrery/phase.toml` listing STEP 147 only. One step: the heading count lands in the same change.
+- Line numbers are as of this plan's commit; every item also names a unique anchor.
+
+### STEP 147: Per-splitter Line Cap
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 147: LineSplitter takes a per-splitter cap (default 4096); BollardContainerBackend::run_to_completion splits AgentCli output at AGENT_CLI_MAX_LINE_BYTES (1 MiB); acceptance_fixture_counts_plan_steps expects 147 headings
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+  - crates/orrery-core/src/docker.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1896-1915 (§9.27; binding)
+  - crates/orrery-core/src/plan.rs:525-536 (`acceptance_fixture_counts_plan_steps`)
+  - crates/orrery-core/src/docker.rs:1052-1105 (`MAX_OUTPUT_LINE_BYTES` through the end of `impl LineSplitter`), 1216-1275 (`run_to_completion`: the two `LineSplitter::default()` lines), 2597-2646 (`line_splitter_*` tests)
+  - crates/orrery-core/src/mcp.rs:676 (`LineSplitter::default()`; unchanged)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. mcp.rs is unchanged and keeps the 4096 default. The existing `line_splitter_*` tests are unchanged and must still pass. No new dependency.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.27.2 ' $S && test "$(grep -c '^### STEP ' STEPPED_IMPLEMENTATION_PLAN.md)" -eq 147 && grep -q 'assert_eq!(plan.steps.len(), 146);' crates/orrery-core/src/plan.rs && test "$(grep -c 'let mut \(out\|err\)_lines = LineSplitter::default();' crates/orrery-core/src/docker.rs)" -eq 2 && ! grep -q 'AGENT_CLI_MAX_LINE_BYTES' crates/orrery-core/src/docker.rs
+
+[MUTATION_SPEC]
+1. plan.rs:532 — `        assert_eq!(plan.steps.len(), 146);` → `        assert_eq!(plan.steps.len(), 147);`
+2. plan.rs:534 — `        assert_eq!(numbers, (1..=146).collect::<Vec<_>>());` → `        assert_eq!(numbers, (1..=147).collect::<Vec<_>>());`
+3. docker.rs:1052-1105 — replace everything from `const MAX_OUTPUT_LINE_BYTES: usize = 4096;` through the closing `}` of `impl LineSplitter` (the `}` directly above the blank line before `pub struct BollardContainerBackend {`) with exactly:
+const MAX_OUTPUT_LINE_BYTES: usize = 4096;
+/// Line cap for AgentCli output: stream-json events carry whole tool outputs.
+pub(crate) const AGENT_CLI_MAX_LINE_BYTES: usize = 1024 * 1024;
+/// The smallest cap: one UTF-8 char is at most 4 bytes.
+const MIN_LINE_CAP_BYTES: usize = 4;
+
+fn char_cut(bytes: &[u8], cap: usize) -> usize {
+    match std::str::from_utf8(&bytes[..cap]) {
+        Ok(_) => cap,
+        Err(e) if e.valid_up_to() > 0 => e.valid_up_to(),
+        Err(_) => cap,
+    }
+}
+
+fn push_capped(lines: &mut Vec<String>, raw: &[u8], cap: usize) {
+    let mut rest = raw;
+    while rest.len() > cap {
+        let cut = char_cut(rest, cap);
+        lines.push(String::from_utf8_lossy(&rest[..cut]).into_owned());
+        rest = &rest[cut..];
+    }
+    lines.push(String::from_utf8_lossy(rest).into_owned());
+}
+
+pub(crate) struct LineSplitter {
+    pending: Vec<u8>,
+    cap: usize,
+}
+
+impl Default for LineSplitter {
+    fn default() -> Self {
+        Self::with_cap(MAX_OUTPUT_LINE_BYTES)
+    }
+}
+
+impl LineSplitter {
+    pub(crate) fn with_cap(cap: usize) -> Self {
+        Self {
+            pending: Vec::new(),
+            cap: cap.max(MIN_LINE_CAP_BYTES),
+        }
+    }
+
+    pub(crate) fn push(&mut self, bytes: &[u8]) -> Vec<String> {
+        self.pending.extend_from_slice(bytes);
+        let mut lines = Vec::new();
+        while let Some(pos) = self.pending.iter().position(|&b| b == b'\n') {
+            let mut raw: Vec<u8> = self.pending.drain(..=pos).collect();
+            raw.pop();
+            if raw.last() == Some(&b'\r') {
+                raw.pop();
+            }
+            push_capped(&mut lines, &raw, self.cap);
+        }
+        while self.pending.len() >= self.cap {
+            let cut = char_cut(&self.pending, self.cap);
+            let raw: Vec<u8> = self.pending.drain(..cut).collect();
+            lines.push(String::from_utf8_lossy(&raw).into_owned());
+        }
+        lines
+    }
+
+    pub(crate) fn finish(&mut self) -> Option<String> {
+        if self.pending.is_empty() {
+            None
+        } else {
+            let raw = std::mem::take(&mut self.pending);
+            Some(String::from_utf8_lossy(&raw).into_owned())
+        }
+    }
+}
+4. docker.rs `run_to_completion` (in `impl ContainerBackend for BollardContainerBackend`) — `            let mut out_lines = LineSplitter::default();` → `            let mut out_lines = LineSplitter::with_cap(AGENT_CLI_MAX_LINE_BYTES);` and `            let mut err_lines = LineSplitter::default();` → `            let mut err_lines = LineSplitter::with_cap(AGENT_CLI_MAX_LINE_BYTES);`
+5. Tests in `docker::tests`, directly after `line_splitter_exact_multiple_has_no_empty_piece`:
+   a. `line_splitter_with_cap_keeps_long_json_line_whole`: `let mut s = LineSplitter::with_cap(AGENT_CLI_MAX_LINE_BYTES);`, `let line = format!("{{\"event\":\"step_update\",\"output\":\"{}\"}}", "a".repeat(100_000));`, `let mut input = line.clone().into_bytes(); input.push(b'\n');`. Push `input.chunks(4096)` one chunk at a time, collecting every returned line into `got: Vec<String>`. `got` == `vec![line]`; `s.finish()` == `None`.
+   b. `line_splitter_with_cap_caps_at_the_cap`: `LineSplitter::with_cap(8).push(b"abcdefghij\n")` == `vec!["abcdefgh".to_string(), "ij".to_string()]`; `LineSplitter::with_cap(1).push(b"abcdefg\n")` == `vec!["abcd".to_string(), "efg".to_string()]` (the cap is raised to `MIN_LINE_CAP_BYTES`).
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -q 'assert_eq!(plan.steps.len(), 147);' crates/orrery-core/src/plan.rs && grep -q 'assert_eq!(numbers, (1..=147).collect::<Vec<_>>());' crates/orrery-core/src/plan.rs && ! grep -qE '\b146\)' crates/orrery-core/src/plan.rs && grep -Fq 'pub(crate) const AGENT_CLI_MAX_LINE_BYTES: usize = 1024 * 1024;' crates/orrery-core/src/docker.rs && grep -Fq 'cap: cap.max(MIN_LINE_CAP_BYTES),' crates/orrery-core/src/docker.rs && test "$(grep -c 'LineSplitter::with_cap(AGENT_CLI_MAX_LINE_BYTES);' crates/orrery-core/src/docker.rs)" -eq 3 && ! grep -B1 'pub(crate) struct LineSplitter {' crates/orrery-core/src/docker.rs | grep -q 'derive(Default)' && grep -q 'crate::docker::LineSplitter::default()' crates/orrery-core/src/mcp.rs && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -cE '^docker::tests::(line_splitter_with_cap_keeps_long_json_line_whole|line_splitter_with_cap_caps_at_the_cap|line_splitter_caps_long_lines|line_splitter_exact_multiple_has_no_empty_piece): test$')" -eq 4
 
 [HALT_INVARIANT]
 Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.

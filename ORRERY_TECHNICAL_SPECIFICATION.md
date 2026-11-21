@@ -1892,3 +1892,24 @@ pub(crate) fn live_stream_rows(stream: &VecDeque<StreamEvent>, width: usize, lim
 #### 9.26.3 The clamp (Step 146) (adds to §6 `App::keep_selection_visible`)
 - At the top of `keep_selection_visible`, before its early return, when `!regions.too_small`: `height` and `width` are `regions.live_stream`'s height and width minus 2 (the panel border, saturating), `rows = live_stream_rows(&self.stream, width, stream_scroll + height)`, and `stream_scroll = stream_scroll.min(rows.saturating_sub(height))`.
 - `bridge.rs` calls `keep_selection_visible` before every draw, so the stored value never exceeds the top by more than one frame. The keys, the mouse wheel and `End` are unchanged.
+
+### 9.27 Phase V: whole stream-json lines from AgentCli containers (Step 147) (BUG-0024)
+`docker.rs` `LineSplitter` cuts every container output line at `MAX_OUTPUT_LINE_BYTES` (4096). agy's `step_update` tool `DONE` events carry the whole command output (a `cargo test` run is about 100 KB), so they reach `CliStreamDecoder` as 4 KB pieces. No piece parses as JSON, so each one passes through as a raw `Output` line (§9.24.2 rule 2), and `logs/raw/` stores the event split across several lines. The 4 KB cap guards plain-text output, such as MCP stderr; AgentCli output needs a larger one.
+
+#### 9.27.1 Step-heading count (Step 147) (adds to §9.2)
+- plan.rs `acceptance_fixture_counts_plan_steps`: `plan.steps.len()` is `147` and the step numbers are `(1..=147)`.
+
+#### 9.27.2 Per-splitter cap (Step 147) (overrides the fixed cap in §9.11 container output handling)
+```rust
+// docker.rs
+const MAX_OUTPUT_LINE_BYTES: usize = 4096;                       // unchanged: the default
+pub(crate) const AGENT_CLI_MAX_LINE_BYTES: usize = 1024 * 1024;  // AgentCli run_to_completion
+const MIN_LINE_CAP_BYTES: usize = 4;                             // one UTF-8 char
+pub(crate) struct LineSplitter { pending: Vec<u8>, cap: usize }
+impl Default for LineSplitter { /* with_cap(MAX_OUTPUT_LINE_BYTES) */ }
+impl LineSplitter { pub(crate) fn with_cap(cap: usize) -> Self; /* push, finish as before */ }
+```
+- `with_cap` stores `cap.max(MIN_LINE_CAP_BYTES)`. `push`, `char_cut` and `push_capped` use the splitter's cap where they used `MAX_OUTPUT_LINE_BYTES`. Behavior at the default cap is unchanged, so `mcp.rs`'s stderr reader and every existing `line_splitter_*` test keep working as written.
+- `BollardContainerBackend::run_to_completion` (only `CliContainerDriver` calls it) builds both its stdout and stderr splitters with `LineSplitter::with_cap(AGENT_CLI_MAX_LINE_BYTES)`.
+- **Bound:** at most 2 × 1 MiB of pending bytes per running agent.
+- **Known limit:** a plain-text (non-JSON) line up to 1 MiB becomes one Live Stream event, and the TUI wraps it on every frame. stream-json lines don't hit this, because tool `DONE` events decode to nothing (§9.24.2).
