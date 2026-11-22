@@ -104,7 +104,7 @@ Launch the TUI with `orrery` (or `orrery <PATH>`).
 | `c` | Open the `Cycles` modal (`Loop` mode) |
 | `[` / `]` | Stages − / + |
 | `1`–`5` | Focus `TopMenu`, `StepsPanel`, `StageCanvas`, `LiveStream`, `FooterMenu` |
-| `F5` | Hard refresh: reload `project.toml`, the plan, `phase.toml` and the checkpoint from disk, and repaint the whole screen (skipped while a run is in progress) |
+| `F5` | Hard refresh: reload `project.toml`, the plan, `phase.toml` and the checkpoint from disk, and repaint the whole screen (while a run is in progress it only repaints; the reload is skipped) |
 | Mouse left-click / wheel | Focus and activate controls via hit-testing; scroll the panel under the cursor (when mouse capture is on) |
 
 The TUI also reloads from disk on its own: before each Run, and every 2 seconds while no run is in progress when `project.toml`, `phase.toml`, the checkpoint or the plan file has changed. A phase started or a step reset from the CLI shows up without restarting the TUI.
