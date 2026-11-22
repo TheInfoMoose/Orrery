@@ -35,10 +35,8 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 164** | `/goal` | Step-heading count for Phase Y | `crates/orrery-core/src/plan.rs` | — |
-| 2 | **STEP 165** | `/goal` | Reason modals wrap and keep the cursor row | `Cargo.toml`, `crates/orrery-tui/src/widgets.rs` | STEP 164 |
-| 3 | **STEP 166** | `/goal` | Help and Settings stop at their last row | `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` | STEP 165 |
-| 4 | **STEP 167** | `/goal` | README: `F5` mid-run only repaints | `README.md` | STEP 164 |
+
+_Empty: Phase Y is done. The next phase is written at its planning pass._
 
 ### Completed
 
@@ -213,6 +211,10 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 161** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `7e39264`; Claude phase review PASS) | `/goal` | Direct keys for every control | `crates/orrery-tui/src/app.rs` |
 | **STEP 162** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `e4b99b4`; Claude phase review PASS) | `/goal` | Help lists every key and scrolls | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` |
 | **STEP 163** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `d3a04d0`; Claude phase review PASS) | `/goal` | README: refresh and direct keys | `README.md` |
+| **STEP 164** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `7b35288`; Claude phase review PASS) | `/goal` | Step-heading count for Phase Y | `crates/orrery-core/src/plan.rs` |
+| **STEP 165** | **COMPLETED** (2026-11-21, phased via Orrery, finished by the operator: host `check` PASS with an L1 amendment, commit `6c805c7` (POST_GATE wrap count 3 → 5, ratified); Claude phase review PASS) | `/goal` | Reason modals wrap and keep the cursor row | `Cargo.toml`, `crates/orrery-tui/src/widgets.rs` |
+| **STEP 166** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `1b0d188` (POST_GATE wrap count 4 → 6 fixed before start, `33bb1cf`); Claude phase review PASS) | `/goal` | Help and Settings stop at their last row | `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` |
+| **STEP 167** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `a7dda20`; Claude phase review PASS) | `/goal` | README: `F5` mid-run only repaints | `README.md` |
 
 ### Future phases
 
@@ -9574,7 +9576,7 @@ fn tail_scroll(paragraph: &Paragraph, rect: Rect) -> u16 {
    (380 `a`s at text width 38 wrap to 10 rows; with 2 border rows that is 12, and an 8-row rect scrolls 4.)
 
 [POST_GATE]
-cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -Fqx 'ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }' Cargo.toml && git diff --quiet HEAD -- Cargo.lock && grep -Fq 'fn tail_scroll(paragraph: &Paragraph, rect: Rect) -> u16 {' crates/orrery-tui/src/widgets.rs && test "$(grep -c 'let scroll = tail_scroll(&widget, modal_rect);' crates/orrery-tui/src/widgets.rs)" -eq 2 && test "$(grep -c '\.wrap(Wrap { trim: false })' crates/orrery-tui/src/widgets.rs)" -eq 3 && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^widgets::tests::(tail_scroll_is_zero_until_text_overflows|reason_modals_wrap_and_keep_the_cursor_row): test$')" -eq 2
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -Fqx 'ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }' Cargo.toml && git diff --quiet HEAD -- Cargo.lock && grep -Fq 'fn tail_scroll(paragraph: &Paragraph, rect: Rect) -> u16 {' crates/orrery-tui/src/widgets.rs && test "$(grep -c 'let scroll = tail_scroll(&widget, modal_rect);' crates/orrery-tui/src/widgets.rs)" -eq 2 && test "$(grep -c '\.wrap(Wrap { trim: false })' crates/orrery-tui/src/widgets.rs)" -eq 5 && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^widgets::tests::(tail_scroll_is_zero_until_text_overflows|reason_modals_wrap_and_keep_the_cursor_row): test$')" -eq 2
 
 [HALT_INVARIANT]
 Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.

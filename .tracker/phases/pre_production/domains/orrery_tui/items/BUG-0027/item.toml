@@ -2,11 +2,11 @@
 id = "BUG-0027"
 type = "bug"
 title = "Help and Settings modals scroll past their content"
-status = "pending"
+status = "closed"
 severity = "low"
 scope_ref = "orrery_tui"
 created_at = "2026-11-21T21:33:47Z"
-updated_at = "2026-11-21T21:33:51Z"
+updated_at = "2026-11-22T03:47:10Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-22"
+commit = "1b0d188"
+summary = "Help and Settings scroll is clamped to the last row before every draw; Help wraps"

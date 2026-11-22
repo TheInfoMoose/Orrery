@@ -2,11 +2,11 @@
 id = "BUG-0025"
 type = "bug"
 title = "Wrap typed text in Reject and Defer reason modals"
-status = "pending"
+status = "closed"
 severity = "low"
 scope_ref = "orrery_tui"
 created_at = "2026-11-21T21:33:00Z"
-updated_at = "2026-11-21T21:33:02Z"
+updated_at = "2026-11-22T03:47:10Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-22"
+commit = "6c805c7"
+summary = "Reject and Defer reason modals wrap and scroll to the cursor row (Ingest follow-up: BUG-0029)"

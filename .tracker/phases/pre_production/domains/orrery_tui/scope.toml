@@ -45,16 +45,30 @@ created_at = "2026-11-21T04:30:16Z"
 [[items.bugs]]
 id = "BUG-0025"
 title = "Wrap typed text in Reject and Defer reason modals"
-status = "pending"
+status = "closed"
 severity = "low"
 created_at = "2026-11-21T21:33:00Z"
 
 [[items.bugs]]
 id = "BUG-0027"
 title = "Help and Settings modals scroll past their content"
-status = "pending"
+status = "closed"
 severity = "low"
 created_at = "2026-11-21T21:33:47Z"
+
+[[items.bugs]]
+id = "BUG-0028"
+title = "Fix Settings Hooks line omitting the step_defer hook"
+status = "pending"
+severity = "low"
+created_at = "2026-11-22T03:47:05Z"
+
+[[items.bugs]]
+id = "BUG-0029"
+title = "Fix Ingest modal clipping long plan paths"
+status = "pending"
+severity = "low"
+created_at = "2026-11-22T03:47:05Z"
 
 [[items.features]]
 id = "FEAT-0001"
@@ -206,6 +220,6 @@ created_at = "2026-11-22T00:24:15Z"
 [[items.tasks]]
 id = "TASK-0083"
 title = "Fix STEP 165 POST_GATE wrap grep count"
-status = "pending"
+status = "closed"
 severity = "high"
 created_at = "2026-11-22T00:28:34Z"
