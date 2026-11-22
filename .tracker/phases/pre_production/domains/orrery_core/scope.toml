@@ -379,3 +379,10 @@ title = "Step-heading count for Phase X"
 status = "closed"
 severity = "medium"
 created_at = "2026-11-21T20:03:21Z"
+
+[[items.tasks]]
+id = "TASK-0079"
+title = "Step-heading count for Phase Y"
+status = "open"
+severity = "medium"
+created_at = "2026-11-22T00:24:15Z"

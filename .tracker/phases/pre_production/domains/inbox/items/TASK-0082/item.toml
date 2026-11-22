@@ -1,0 +1,20 @@
+schema_version = 2
+
+[item]
+id = "TASK-0082"
+type = "task"
+title = "README: F5 mid-run only repaints"
+status = "open"
+severity = "medium"
+scope_ref = "inbox"
+created_at = "2026-11-22T00:24:15Z"
+updated_at = "2026-11-22T00:24:15Z"
+source_ref = "STEP 167"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

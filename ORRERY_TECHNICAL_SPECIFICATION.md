@@ -2003,3 +2003,24 @@ The TUI reads `project.toml`, the plan with its phase queue, and the checkpoint 
 
 #### 9.29.5 README (Step 163)
 - The `Up` / `Down` row says the Help modal scrolls too. The TUI keys table gains rows for `r`, `a`, `x`, `s`, `i`, `l`, `c`, `[` / `]`, `1`–`5` and `F5`, and a sentence that the TUI reloads from disk every 2 s while idle and before each Run.
+
+### 9.30 Phase Y: modal text that fits (Steps 164–167)
+Three parked TUI lows from the Phase X review. The Reject and Defer reason modals render the typed reason as one unwrapped line, so a long reason runs past the box and hides the `_` cursor (BUG-0025). The Help and Settings modals let `Down` push the scroll offset to 500 whatever their length, which leaves an empty box and makes `Up` look dead until it has walked back (BUG-0027); Help also cuts its two longest lines at 80 columns because it doesn't wrap. The README `F5` row says the action is skipped mid-run, when only the reload is (BUG-0026).
+
+Wrapped-row counts come from ratatui's own `Paragraph::line_count`, so the count matches what is drawn exactly. It sits behind ratatui's `unstable-rendered-line-info` feature: a feature flag on the dependency Orrery already has (it pulls in nothing new; `instability` is already in `Cargo.lock`). The API is marked unstable upstream (ratatui issue 293), so a ratatui upgrade may need this call adjusted.
+
+#### 9.30.1 Step-heading count (Step 164) (adds to §9.2)
+- plan.rs `acceptance_fixture_counts_plan_steps`: `plan.steps.len()` is `167` and the step numbers are `(1..=167)`.
+
+#### 9.30.2 Reason modals wrap and keep the cursor row (Step 165) (BUG-0025)
+- Workspace `Cargo.toml`: `ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }`.
+- widgets.rs `fn tail_scroll(paragraph: &Paragraph, rect: Rect) -> u16`: `paragraph.line_count(rect.width - 2)` (the text width inside the border; the count includes the block's two border rows) minus `rect.height`, at least 0. It's the scroll that puts the last wrapped row on the modal's bottom row.
+- The `RejectFeedback` and `DeferReason` modals wrap (`Wrap { trim: false }`) and scroll by `tail_scroll`, so the line with the `_` cursor is always visible; when the text fits, the scroll is 0 and nothing moves. `Ingest` and `CyclesEntry` are unchanged (a path or a number fits the box in practice).
+
+#### 9.30.3 Help and Settings stop at their last row (Step 166) (BUG-0027)
+- widgets.rs: the Help text becomes `fn help_paragraph() -> Paragraph<'static>` and now wraps (`Wrap { trim: false }`); the Settings text becomes `fn settings_paragraph(app: &App) -> Paragraph<'static>` (unchanged content, already wrapped). The render functions add `.scroll(..)` from `App` as before.
+- widgets.rs `pub(crate) fn modal_scroll_max(app: &App, area: Rect) -> u16`: for `Modal::Help` / `Modal::Settings`, `tail_scroll` of that paragraph in `centered_modal_rect(area)`; `0` for every other modal.
+- app.rs `App::clamp_modal_scroll(&mut self, area: Rect)` caps `help_scroll` (Help open) or `settings_scroll` (Settings open) at `modal_scroll_max`. bridge.rs `compute_regions_with_selection` calls it first, so it runs before every draw: after any number of `Down` presses the next `Up` moves the text. The `.min(500)` key-handler caps stay as a backstop.
+
+#### 9.30.4 README (Step 167) (BUG-0026)
+- The `F5` row's `(skipped while a run is in progress)` becomes `(while a run is in progress it only repaints; the reload is skipped)`, matching §9.29.2.

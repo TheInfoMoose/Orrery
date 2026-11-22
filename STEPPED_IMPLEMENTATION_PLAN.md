@@ -16,7 +16,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (163). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (167). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Claude** writes each phase: full step blocks to the zero-judgment bar, with PRE_GATEs that carry each step's dependency. It reviews the phase once at the end. It never builds or tests code in this repo.
@@ -25,7 +25,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase X, frozen until the phase review; rerun of 159–163 after the 2026-11-21 review added `crates/orrery-cli/src/commands.rs` to STEP 159's scope):** the TUI shows what's on disk, and every control has a direct key. `F5` reloads config, plan, phase queue and checkpoint and repaints the whole screen; the TUI also reloads before each Run and every 2 s while idle when those files change. `r a x s i l c [ ] 1-5` reach every control without Tab, Help lists and scrolls them, and clicking keeps working. Done when Steps 158–163 are committed and the Phase X review passes. Design: spec §9.29 (`ORRERY_TECHNICAL_SPECIFICATION.md:1967-2005`).
+**Phase goal (Phase Y, frozen until the phase review):** modal text fits its box. A long Reject or Defer reason wraps and the row with the `_` cursor stays visible (BUG-0025); Help and Settings stop scrolling at their last row, so `Up` moves the text at once, and Help wraps at 80 columns (BUG-0027); the README `F5` row says that mid-run only the reload is skipped (BUG-0026). Done when Steps 164–167 are committed and the Phase Y review passes. Design: spec §9.30 (`ORRERY_TECHNICAL_SPECIFICATION.md:2007-2026`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -35,8 +35,10 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-
-_Empty: Phase X is done. The next phase is written at its planning pass._
+| 1 | **STEP 164** | `/goal` | Step-heading count for Phase Y | `crates/orrery-core/src/plan.rs` | — |
+| 2 | **STEP 165** | `/goal` | Reason modals wrap and keep the cursor row | `Cargo.toml`, `crates/orrery-tui/src/widgets.rs` | STEP 164 |
+| 3 | **STEP 166** | `/goal` | Help and Settings stop at their last row | `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` | STEP 165 |
+| 4 | **STEP 167** | `/goal` | README: `F5` mid-run only repaints | `README.md` | STEP 164 |
 
 ### Completed
 
@@ -9449,6 +9451,289 @@ The TUI also reloads from disk on its own: before each Run, and every 2 seconds 
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq '`Settings` and `Help` modals: scroll' README.md && ! grep -Fq '(`Help` does not scroll)' README.md && grep -Fq '| `F5` | Hard refresh:' README.md && grep -Fq '| `1`–`5` | Focus `TopMenu`' README.md && grep -Fq '| `r` | Run (when no run is in progress) |' README.md && grep -Fq 'every 2 seconds while no run is in progress' README.md
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+## Phase Y — modal text that fits (Steps 164–167) (BUG-0025, BUG-0027, BUG-0026)
+
+**Phase goal (frozen until the phase review):** see the roadmap header. Design: spec §9.30 (`ORRERY_TECHNICAL_SPECIFICATION.md:2007-2026`).
+
+- Runs **through Orrery** (`gemini-phased`, Loop mode), with `.orrery/phase.toml` listing Steps 164–167. Deferral limit `max(2, ⌈4/3⌉) = 2`.
+- Step 164 must land first (four new headings break `acceptance_fixture_counts_plan_steps` until it does). 166 needs 165 (`tail_scroll`). 167 needs only 164. Each PRE_GATE checks exactly that.
+- Line numbers are as of this plan's commit. Earlier steps shift them, so every item also names a unique anchor: when the lines have moved, find the anchor.
+- Code steps' POST_GATE is the Base gate plus `cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80`. Marker greps avoid lines rustfmt may wrap.
+
+### STEP 164: Step-Heading Count for Phase Y
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 164: acceptance_fixture_counts_plan_steps expects the 167 step headings this plan now has
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:2012-2013 (§9.30.1; binding)
+  - crates/orrery-core/src/plan.rs:525-536 (`acceptance_fixture_counts_plan_steps`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Only the two lines below change.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.30.1 ' $S && test "$(grep -c '^### STEP ' STEPPED_IMPLEMENTATION_PLAN.md)" -eq 167 && grep -q 'assert_eq!(plan.steps.len(), 163);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+1. plan.rs:532 — `        assert_eq!(plan.steps.len(), 163);` → `        assert_eq!(plan.steps.len(), 167);`
+2. plan.rs:534 — `        assert_eq!(numbers, (1..=163).collect::<Vec<_>>());` → `        assert_eq!(numbers, (1..=167).collect::<Vec<_>>());`
+3. No new tests. The existing test is the check.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'assert_eq!(plan.steps.len(), 167);' crates/orrery-core/src/plan.rs && grep -Fq 'assert_eq!(numbers, (1..=167).collect::<Vec<_>>());' crates/orrery-core/src/plan.rs && ! grep -q '163' crates/orrery-core/src/plan.rs
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 165: Reason Modals Wrap and Keep the Cursor Row
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 165: the Reject and Defer reason modals wrap the typed text and scroll to its tail (tail_scroll, from ratatui's Paragraph::line_count), so the `_` cursor row stays visible however long the reason is (BUG-0025)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - Cargo.toml
+  - crates/orrery-tui/src/widgets.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:2007-2019 (§9.30, §9.30.2; binding)
+  - Cargo.toml:24 (`ratatui = "0.30.2"`)
+  - crates/orrery-tui/src/widgets.rs:10 (`use ratatui::widgets::{Block, Clear, Paragraph, Wrap};`), 14-18 (`use crate::theme::{..}`: `focused_block`), 638-647 (`centered_modal_rect`), 724-731 (`Modal::QuitConfirm`: same four `Paragraph::new(lines)` lines; NOT changed), 733-772 (`Modal::RejectFeedback { input } =>`, `Modal::DeferReason { input } =>`), 1107-1136 (test helpers `draw_app`, `buffer_text`), 1038 (`test_app`), 1676 (`help_lists_new_keys`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Cargo.lock does not change (the feature pulls in nothing new). The Ingest, CyclesEntry and QuitConfirm modals are unchanged. No other dependency line changes.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.30.2 ' $S && grep -q 'assert_eq!(plan.steps.len(), 167);' crates/orrery-core/src/plan.rs && ! grep -q 'fn tail_scroll' crates/orrery-tui/src/widgets.rs && ! grep -q 'unstable-rendered-line-info' Cargo.toml
+
+[MUTATION_SPEC]
+1. Cargo.toml:24 — `ratatui = "0.30.2"` → `ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }`
+2. widgets.rs — directly before `fn centered_modal_rect(area: Rect) -> Rect {` insert:
+/// Rows `paragraph` must scroll so its last wrapped row sits on the bottom
+/// row of `rect` (0 when it fits). `paragraph` carries the modal's bordered
+/// block, and `line_count` counts that block's two border rows too.
+fn tail_scroll(paragraph: &Paragraph, rect: Rect) -> u16 {
+    let rows = paragraph.line_count(rect.width.saturating_sub(2));
+    u16::try_from(rows.saturating_sub(usize::from(rect.height))).unwrap_or(u16::MAX)
+}
+
+3. widgets.rs `render_modal` — in the `Modal::RejectFeedback { input } =>` arm and again in the `Modal::DeferReason { input } =>` arm (NOT in `Modal::QuitConfirm`, which has the same lines), replace
+            let widget = Paragraph::new(lines)
+                .block(block)
+                .style(Style::default().fg(AMBER_ALERT).bg(PANEL_BG));
+            frame.render_widget(widget, modal_rect);
+   with
+            let widget = Paragraph::new(lines)
+                .block(block)
+                .style(Style::default().fg(AMBER_ALERT).bg(PANEL_BG))
+                .wrap(Wrap { trim: false });
+            let scroll = tail_scroll(&widget, modal_rect);
+            let widget = widget.scroll((scroll, 0));
+            frame.render_widget(widget, modal_rect);
+4. widgets.rs `widgets::tests` — directly after `help_lists_new_keys` add:
+    #[test]
+    fn tail_scroll_is_zero_until_text_overflows() {
+        let short = Paragraph::new("short")
+            .block(focused_block())
+            .wrap(Wrap { trim: false });
+        assert_eq!(tail_scroll(&short, Rect::new(0, 0, 40, 8)), 0);
+        let long = Paragraph::new("a".repeat(380))
+            .block(focused_block())
+            .wrap(Wrap { trim: false });
+        assert_eq!(tail_scroll(&long, Rect::new(0, 0, 40, 8)), 4);
+    }
+
+    #[test]
+    fn reason_modals_wrap_and_keep_the_cursor_row() {
+        let mut app = test_app();
+        let long = format!("{}END", "word ".repeat(80));
+        app.modal = Modal::RejectFeedback {
+            input: long.clone(),
+        };
+        let (buf, _) = draw_app(&app, 80, 24);
+        let text = buffer_text(&buf);
+        assert!(text.contains("END_"), "cursor row hidden in Reject:\n{text}");
+        app.modal = Modal::DeferReason { input: long };
+        let (buf, _) = draw_app(&app, 80, 24);
+        let text = buffer_text(&buf);
+        assert!(text.contains("END_"), "cursor row hidden in Defer:\n{text}");
+    }
+   (380 `a`s at text width 38 wrap to 10 rows; with 2 border rows that is 12, and an 8-row rect scrolls 4.)
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -Fqx 'ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }' Cargo.toml && git diff --quiet HEAD -- Cargo.lock && grep -Fq 'fn tail_scroll(paragraph: &Paragraph, rect: Rect) -> u16 {' crates/orrery-tui/src/widgets.rs && test "$(grep -c 'let scroll = tail_scroll(&widget, modal_rect);' crates/orrery-tui/src/widgets.rs)" -eq 2 && test "$(grep -c '\.wrap(Wrap { trim: false })' crates/orrery-tui/src/widgets.rs)" -eq 3 && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^widgets::tests::(tail_scroll_is_zero_until_text_overflows|reason_modals_wrap_and_keep_the_cursor_row): test$')" -eq 2
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 166: Help and Settings Stop at Their Last Row
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 166: Help and Settings text move into help_paragraph / settings_paragraph (Help now wraps); modal_scroll_max gives their last useful scroll, and App::clamp_modal_scroll, called before every draw, caps help_scroll / settings_scroll there, so Up moves the text right after any number of Down presses (BUG-0027)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/widgets.rs
+  - crates/orrery-tui/src/app.rs
+  - crates/orrery-tui/src/bridge.rs
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:2020-2024 (§9.30.3; binding)
+  - crates/orrery-tui/src/widgets.rs:`fn tail_scroll` (added by STEP 165), `fn centered_modal_rect`, 779-923 (`fn render_settings_modal`: from `let title = if app.warnings.is_empty() {` to the final `let widget = Paragraph::new(lines)` … `.scroll((app.settings_scroll, 0));`), 925-975 (`fn render_help_modal`: `let block = focused_block().title(" Help ");` … `.scroll((app.help_scroll, 0));`), 1107-1136 (`draw_app`, `buffer_text`), 1038 (`test_app`)
+  - crates/orrery-tui/src/app.rs:150-151 (`settings_scroll`, `help_scroll`), 557-600 (`Modal::Help` / `Modal::Settings` key handling with `.min(500)`), 1108 (`pub fn keep_selection_visible(`), 1331 (`fn key`), 1403 (`make_app`), 2793 (`help_scrolls_and_resets`)
+  - crates/orrery-tui/src/bridge.rs:640 (`fn compute_regions_with_selection(area: Rect, app: &mut App) -> UiLayoutRegions {`), 803-805 (it runs before every `terminal.draw`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. The Help and Settings text (every line, style and title) is unchanged; only where it is built moves. The `.min(500)` caps in app.rs stay. Existing tests are unchanged. No new dependency.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.30.3 ' $S && grep -q 'assert_eq!(plan.steps.len(), 167);' crates/orrery-core/src/plan.rs && grep -q 'fn tail_scroll(paragraph: &Paragraph, rect: Rect) -> u16 {' crates/orrery-tui/src/widgets.rs && ! grep -q 'fn modal_scroll_max' crates/orrery-tui/src/widgets.rs
+
+[MUTATION_SPEC]
+1. widgets.rs `render_settings_modal` — split it in two. Move every line of its body except the last two statements, unchanged, into a new function placed directly before it:
+/// The Settings modal's text in its bordered, wrapped block, without scroll.
+fn settings_paragraph(app: &App) -> Paragraph<'static> {
+    <the moved lines, from `let title = if app.warnings.is_empty() {` through the last `lines.push(..)`>
+    Paragraph::new(lines)
+        .block(block)
+        .style(primary)
+        .wrap(Wrap { trim: false })
+}
+   and make the body of `render_settings_modal` exactly:
+    let widget = settings_paragraph(app).scroll((app.settings_scroll, 0));
+    frame.render_widget(widget, modal_rect);
+   (Every `Span` there holds an owned `String` or a `&'static str`, so `Paragraph<'static>` holds.)
+2. widgets.rs `render_help_modal` — the same split. New function directly before it:
+/// The Help modal's key list in its bordered, wrapped block, without scroll.
+fn help_paragraph() -> Paragraph<'static> {
+    <the moved lines: `let block = focused_block().title(" Help ");`, `let primary = ..`, `let dim = ..`, and the whole `let lines = vec![ .. ];`, unchanged>
+    Paragraph::new(lines)
+        .block(block)
+        .style(primary)
+        .wrap(Wrap { trim: false })
+}
+   and make the body of `render_help_modal` exactly:
+    let widget = help_paragraph().scroll((app.help_scroll, 0));
+    frame.render_widget(widget, modal_rect);
+3. widgets.rs — directly after `fn tail_scroll(..) { .. }` insert:
+
+/// Largest useful scroll for the open Help or Settings modal in a terminal of
+/// size `area`: its wrapped rows minus the rows the modal shows. 0 for any
+/// other modal.
+pub(crate) fn modal_scroll_max(app: &App, area: Rect) -> u16 {
+    let paragraph = match app.modal {
+        Modal::Help => help_paragraph(),
+        Modal::Settings => settings_paragraph(app),
+        _ => return 0,
+    };
+    tail_scroll(&paragraph, centered_modal_rect(area))
+}
+4. app.rs `impl App` — directly before `    pub fn keep_selection_visible(&mut self, regions: &UiLayoutRegions) {` insert:
+    /// Caps the Help / Settings scroll at the last row of their text for a
+    /// terminal of size `area`, so Up moves the text right after a long Down.
+    pub fn clamp_modal_scroll(&mut self, area: ratatui::layout::Rect) {
+        let max = crate::widgets::modal_scroll_max(self, area);
+        match self.modal {
+            Modal::Help => self.help_scroll = self.help_scroll.min(max),
+            Modal::Settings => self.settings_scroll = self.settings_scroll.min(max),
+            _ => {}
+        }
+    }
+
+5. bridge.rs `compute_regions_with_selection` — as its first statement, directly after `fn compute_regions_with_selection(area: Rect, app: &mut App) -> UiLayoutRegions {`, insert:
+    app.clamp_modal_scroll(area);
+6. Tests:
+   a. widgets.rs `widgets::tests`, at the end of the module:
+    #[test]
+    fn modal_scroll_max_stops_at_last_row() {
+        let mut app = test_app();
+        let area = Rect::new(0, 0, 80, 24);
+        assert_eq!(modal_scroll_max(&app, area), 0);
+        app.modal = Modal::Help;
+        let max = modal_scroll_max(&app, area);
+        assert!(max > 0, "Help should overflow a 12-row modal");
+        assert_eq!(modal_scroll_max(&app, Rect::new(0, 0, 200, 60)), 0);
+        app.help_scroll = max;
+        let (buf, _) = draw_app(&app, 80, 24);
+        let text = buffer_text(&buf);
+        assert!(
+            text.contains("Esc             : Close modal"),
+            "last Help row not shown at max scroll:\n{text}"
+        );
+    }
+   b. app.rs `app::tests`, directly after `help_scrolls_and_resets`:
+    #[test]
+    fn help_scroll_clamps_to_text() {
+        let mut app = make_app();
+        let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+        assert!(app.handle_key_event(key(KeyCode::Char('?'))).is_empty());
+        for _ in 0..100 {
+            app.handle_key_event(key(KeyCode::Down));
+        }
+        assert_eq!(app.help_scroll, 100);
+        app.clamp_modal_scroll(area);
+        let max = crate::widgets::modal_scroll_max(&app, area);
+        assert!(max > 0);
+        assert_eq!(app.help_scroll, max);
+        app.handle_key_event(key(KeyCode::Up));
+        assert_eq!(app.help_scroll, max - 1);
+
+        app.modal = Modal::Settings;
+        app.settings_scroll = 500;
+        app.clamp_modal_scroll(area);
+        assert_eq!(
+            app.settings_scroll,
+            crate::widgets::modal_scroll_max(&app, area)
+        );
+    }
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && cargo llvm-cov --workspace --locked --fail-under-lines 80 && grep -Fq 'fn settings_paragraph(app: &App) -> Paragraph<' crates/orrery-tui/src/widgets.rs && grep -Fq 'fn help_paragraph() -> Paragraph<' crates/orrery-tui/src/widgets.rs && grep -Fq 'pub(crate) fn modal_scroll_max(app: &App, area: Rect) -> u16 {' crates/orrery-tui/src/widgets.rs && grep -Fq 'let widget = help_paragraph().scroll((app.help_scroll, 0));' crates/orrery-tui/src/widgets.rs && grep -Fq 'let widget = settings_paragraph(app).scroll((app.settings_scroll, 0));' crates/orrery-tui/src/widgets.rs && test "$(grep -c '\.wrap(Wrap { trim: false })' crates/orrery-tui/src/widgets.rs)" -eq 4 && grep -Fq 'pub fn clamp_modal_scroll(&mut self, area: ratatui::layout::Rect) {' crates/orrery-tui/src/app.rs && grep -qx '    app.clamp_modal_scroll(area);' crates/orrery-tui/src/bridge.rs && test "$(cargo test -p orrery-tui --lib --locked -- --list 2>/dev/null | grep -cE '^(widgets::tests::modal_scroll_max_stops_at_last_row|app::tests::help_scroll_clamps_to_text|widgets::tests::help_lists_new_keys|widgets::tests::settings_lists_mcp_servers): test$')" -eq 4
+
+[HALT_INVARIANT]
+Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+### STEP 167: README F5 Row Says Only the Reload Is Skipped
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 167: the README `F5` row says that mid-run F5 only repaints and skips the reload, matching spec §9.29.2 (BUG-0026)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - README.md
+READ_ONLY_REFS:
+  - ORRERY_TECHNICAL_SPECIFICATION.md:2025-2026 (§9.30.4; binding), 1973-1977 (§9.29.2)
+  - README.md:107 (the `| `F5` | Hard refresh: …` row)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Only the one phrase below changes; no other README line changes.
+
+[PRE_GATE]
+S=ORRERY_TECHNICAL_SPECIFICATION.md && grep -q '^#### 9.30.4 ' $S && grep -q 'assert_eq!(plan.steps.len(), 167);' crates/orrery-core/src/plan.rs && grep -Fq 'repaint the whole screen (skipped while a run is in progress) |' README.md
+
+[MUTATION_SPEC]
+1. README.md:107 — in the `F5` row, `(skipped while a run is in progress)` → `(while a run is in progress it only repaints; the reload is skipped)`. The rest of the row is unchanged.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'repaint the whole screen (while a run is in progress it only repaints; the reload is skipped) |' README.md && ! grep -Fq '(skipped while a run is in progress)' README.md && test "$(git diff HEAD --numstat -- README.md | cut -f1)" -eq 1
 
 [HALT_INVARIANT]
 Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.

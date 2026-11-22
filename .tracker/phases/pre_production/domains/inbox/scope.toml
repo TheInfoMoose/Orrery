@@ -90,3 +90,10 @@ title = "README: refresh and direct keys"
 status = "closed"
 severity = "medium"
 created_at = "2026-11-21T20:03:21Z"
+
+[[items.tasks]]
+id = "TASK-0082"
+title = "README: F5 mid-run only repaints"
+status = "open"
+severity = "medium"
+created_at = "2026-11-22T00:24:15Z"
