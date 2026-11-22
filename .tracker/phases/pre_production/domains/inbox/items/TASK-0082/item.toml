@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0082"
 type = "task"
 title = "README: F5 mid-run only repaints"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "inbox"
 created_at = "2026-11-22T00:24:15Z"
-updated_at = "2026-11-22T00:24:15Z"
+updated_at = "2026-11-22T03:45:58Z"
 source_ref = "STEP 167"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 1
 iteration_count = 1
+last_timer_session = "TASK-0082@2026-11-22T03:44:36Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-22"
+commit = "a7dda20"
+summary = "STEP 167: README F5 Row Says Only the Reload Is Skipped (phased check PASS)"
