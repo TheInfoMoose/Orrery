@@ -638,6 +638,7 @@ impl Drop for TerminalGuard {
 }
 
 fn compute_regions_with_selection(area: Rect, app: &mut App) -> UiLayoutRegions {
+    app.clamp_modal_scroll(area);
     let mut regions = UiLayoutRegions::compute(
         area,
         app.config.stages.len(),

@@ -643,6 +643,18 @@ fn tail_scroll(paragraph: &Paragraph, rect: Rect) -> u16 {
     u16::try_from(rows.saturating_sub(usize::from(rect.height))).unwrap_or(u16::MAX)
 }
 
+/// Largest useful scroll for the open Help or Settings modal in a terminal of
+/// size `area`: its wrapped rows minus the rows the modal shows. 0 for any
+/// other modal.
+pub(crate) fn modal_scroll_max(app: &App, area: Rect) -> u16 {
+    let paragraph = match app.modal {
+        Modal::Help => help_paragraph(),
+        Modal::Settings => settings_paragraph(app),
+        _ => return 0,
+    };
+    tail_scroll(&paragraph, centered_modal_rect(area))
+}
+
 fn centered_modal_rect(area: Rect) -> Rect {
     let w_pct = u16::try_from((u32::from(area.width) * 60) / 100).unwrap_or(40);
     let h_pct = u16::try_from((u32::from(area.height) * 50) / 100).unwrap_or(8);
@@ -790,7 +802,8 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
     }
 }
 
-fn render_settings_modal(frame: &mut Frame, app: &App, modal_rect: Rect) {
+/// The Settings modal's text in its bordered, wrapped block, without scroll.
+fn settings_paragraph(app: &App) -> Paragraph<'static> {
     let title = if app.warnings.is_empty() {
         " Settings (read-only — edit via CLI) ".to_string()
     } else {
@@ -928,15 +941,19 @@ fn render_settings_modal(frame: &mut Frame, app: &App, modal_rect: Rect) {
         dim,
     )));
 
-    let widget = Paragraph::new(lines)
+    Paragraph::new(lines)
         .block(block)
         .style(primary)
         .wrap(Wrap { trim: false })
-        .scroll((app.settings_scroll, 0));
+}
+
+fn render_settings_modal(frame: &mut Frame, app: &App, modal_rect: Rect) {
+    let widget = settings_paragraph(app).scroll((app.settings_scroll, 0));
     frame.render_widget(widget, modal_rect);
 }
 
-fn render_help_modal(frame: &mut Frame, app: &App, modal_rect: Rect) {
+/// The Help modal's key list in its bordered, wrapped block, without scroll.
+fn help_paragraph() -> Paragraph<'static> {
     let block = focused_block().title(" Help ");
     let primary = Style::default().fg(AMBER_PRIMARY).bg(PANEL_BG);
     let dim = Style::default().fg(AMBER_DIM).bg(PANEL_BG);
@@ -980,10 +997,14 @@ fn render_help_modal(frame: &mut Frame, app: &App, modal_rect: Rect) {
         Line::from(Span::styled("Up / Down       : Scroll this help", dim)),
         Line::from(Span::styled("Esc             : Close modal", dim)),
     ];
-    let widget = Paragraph::new(lines)
+    Paragraph::new(lines)
         .block(block)
         .style(primary)
-        .scroll((app.help_scroll, 0));
+        .wrap(Wrap { trim: false })
+}
+
+fn render_help_modal(frame: &mut Frame, app: &App, modal_rect: Rect) {
+    let widget = help_paragraph().scroll((app.help_scroll, 0));
     frame.render_widget(widget, modal_rect);
 }
 
@@ -1731,5 +1752,23 @@ mod tests {
         let (buf, _) = draw_app(&app, 80, 24);
         let text = buffer_text(&buf);
         assert!(text.contains("END_"), "cursor row hidden in Defer:\n{text}");
+    }
+
+    #[test]
+    fn modal_scroll_max_stops_at_last_row() {
+        let mut app = test_app();
+        let area = Rect::new(0, 0, 80, 24);
+        assert_eq!(modal_scroll_max(&app, area), 0);
+        app.modal = Modal::Help;
+        let max = modal_scroll_max(&app, area);
+        assert!(max > 0, "Help should overflow a 12-row modal");
+        assert_eq!(modal_scroll_max(&app, Rect::new(0, 0, 200, 60)), 0);
+        app.help_scroll = max;
+        let (buf, _) = draw_app(&app, 80, 24);
+        let text = buffer_text(&buf);
+        assert!(
+            text.contains("Esc             : Close modal"),
+            "last Help row not shown at max scroll:\n{text}"
+        );
     }
 }

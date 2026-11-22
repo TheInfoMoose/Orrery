@@ -1105,6 +1105,17 @@ impl App {
         }
     }
 
+    /// Caps the Help / Settings scroll at the last row of their text for a
+    /// terminal of size `area`, so Up moves the text right after a long Down.
+    pub fn clamp_modal_scroll(&mut self, area: ratatui::layout::Rect) {
+        let max = crate::widgets::modal_scroll_max(self, area);
+        match self.modal {
+            Modal::Help => self.help_scroll = self.help_scroll.min(max),
+            Modal::Settings => self.settings_scroll = self.settings_scroll.min(max),
+            _ => {}
+        }
+    }
+
     pub fn keep_selection_visible(&mut self, regions: &UiLayoutRegions) {
         if !regions.too_small {
             let height = usize::from(regions.live_stream.height.saturating_sub(2));
@@ -2806,5 +2817,30 @@ mod tests {
         assert!(app.handle_key_event(key(KeyCode::Esc)).is_empty());
         assert_eq!(app.modal, Modal::None);
         assert_eq!(app.help_scroll, 0);
+    }
+
+    #[test]
+    fn help_scroll_clamps_to_text() {
+        let mut app = make_app();
+        let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+        assert!(app.handle_key_event(key(KeyCode::Char('?'))).is_empty());
+        for _ in 0..100 {
+            app.handle_key_event(key(KeyCode::Down));
+        }
+        assert_eq!(app.help_scroll, 100);
+        app.clamp_modal_scroll(area);
+        let max = crate::widgets::modal_scroll_max(&app, area);
+        assert!(max > 0);
+        assert_eq!(app.help_scroll, max);
+        app.handle_key_event(key(KeyCode::Up));
+        assert_eq!(app.help_scroll, max - 1);
+
+        app.modal = Modal::Settings;
+        app.settings_scroll = 500;
+        app.clamp_modal_scroll(area);
+        assert_eq!(
+            app.settings_scroll,
+            crate::widgets::modal_scroll_max(&app, area)
+        );
     }
 }
