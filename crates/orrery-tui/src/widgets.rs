@@ -635,6 +635,14 @@ fn render_footer_menu(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
     }
 }
 
+/// Rows `paragraph` must scroll so its last wrapped row sits on the bottom
+/// row of `rect` (0 when it fits). `paragraph` carries the modal's bordered
+/// block, and `line_count` counts that block's two border rows too.
+fn tail_scroll(paragraph: &Paragraph, rect: Rect) -> u16 {
+    let rows = paragraph.line_count(rect.width.saturating_sub(2));
+    u16::try_from(rows.saturating_sub(usize::from(rect.height))).unwrap_or(u16::MAX)
+}
+
 fn centered_modal_rect(area: Rect) -> Rect {
     let w_pct = u16::try_from((u32::from(area.width) * 60) / 100).unwrap_or(40);
     let h_pct = u16::try_from((u32::from(area.height) * 50) / 100).unwrap_or(8);
@@ -747,7 +755,10 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
             ];
             let widget = Paragraph::new(lines)
                 .block(block)
-                .style(Style::default().fg(AMBER_ALERT).bg(PANEL_BG));
+                .style(Style::default().fg(AMBER_ALERT).bg(PANEL_BG))
+                .wrap(Wrap { trim: false });
+            let scroll = tail_scroll(&widget, modal_rect);
+            let widget = widget.scroll((scroll, 0));
             frame.render_widget(widget, modal_rect);
         }
         Modal::DeferReason { input } => {
@@ -767,7 +778,10 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
             ];
             let widget = Paragraph::new(lines)
                 .block(block)
-                .style(Style::default().fg(AMBER_ALERT).bg(PANEL_BG));
+                .style(Style::default().fg(AMBER_ALERT).bg(PANEL_BG))
+                .wrap(Wrap { trim: false });
+            let scroll = tail_scroll(&widget, modal_rect);
+            let widget = widget.scroll((scroll, 0));
             frame.render_widget(widget, modal_rect);
         }
         Modal::Selector(selector) => {
@@ -1686,5 +1700,36 @@ mod tests {
             text.contains("1-5             : Focus top, steps, stages, stream, footer"),
             "expected 1-5 help line in:\n{text}"
         );
+    }
+
+    #[test]
+    fn tail_scroll_is_zero_until_text_overflows() {
+        let short = Paragraph::new("short")
+            .block(focused_block())
+            .wrap(Wrap { trim: false });
+        assert_eq!(tail_scroll(&short, Rect::new(0, 0, 40, 8)), 0);
+        let long = Paragraph::new("a".repeat(380))
+            .block(focused_block())
+            .wrap(Wrap { trim: false });
+        assert_eq!(tail_scroll(&long, Rect::new(0, 0, 40, 8)), 4);
+    }
+
+    #[test]
+    fn reason_modals_wrap_and_keep_the_cursor_row() {
+        let mut app = test_app();
+        let long = format!("{}END", "word ".repeat(80));
+        app.modal = Modal::RejectFeedback {
+            input: long.clone(),
+        };
+        let (buf, _) = draw_app(&app, 80, 24);
+        let text = buffer_text(&buf);
+        assert!(
+            text.contains("END_"),
+            "cursor row hidden in Reject:\n{text}"
+        );
+        app.modal = Modal::DeferReason { input: long };
+        let (buf, _) = draw_app(&app, 80, 24);
+        let text = buffer_text(&buf);
+        assert!(text.contains("END_"), "cursor row hidden in Defer:\n{text}");
     }
 }
