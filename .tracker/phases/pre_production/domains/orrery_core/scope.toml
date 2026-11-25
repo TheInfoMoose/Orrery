@@ -509,7 +509,7 @@ created_at = "2026-11-25T01:33:33Z"
 [[items.tasks]]
 id = "TASK-0091"
 title = "Step-heading count for Phase Z"
-status = "open"
+status = "pending"
 severity = "medium"
 created_at = "2026-11-25T19:15:34Z"
 
@@ -533,3 +533,10 @@ title = "Add xox Slack redaction and pre-prefix boundary checks (BUG-0033)"
 status = "open"
 severity = "medium"
 created_at = "2026-11-25T19:15:34Z"
+
+[[items.tasks]]
+id = "TASK-0099"
+title = "Fix clippy::needless_range_loop in checkpoint.rs blocking POST_GATE"
+status = "pending"
+severity = "high"
+created_at = "2026-11-25T19:30:32Z"
