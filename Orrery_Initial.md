@@ -13,7 +13,7 @@ An application for staging and executing LLM workflows with built in checks and 
 * Workflow Design: TUI interface with columns in central panel for designating steps and agent assignment. 
 
 ## Agents
-* Local (Primary): Local agent association the focus for initial push. Design promotes using containerized agents, so connection and manipulation of docker is crucial. Model context TOML points to the location and environment to be spun up with necessary details to proceed. While multiple agents running simultaneously will be available as an option in workflow steps, resource management is a key facet of the app's function allowing a developer to seamlessly utilize multiagent workflows without having to go through the hassle and time consumption of toggling each of the agents and containers by hand.
+* Local (Primary): Local agent association is the focus for the initial release. Design promotes using containerized agents, so Docker integration is required. Model context TOML points to the location and environment to be started with the required details. While multiple agents running simultaneously are available as an option in workflow stages, resource management coordinates container and model lifecycle automatically so developers do not have to toggle agents and containers manually.
 * Cloud: Functionality will be comparable with the key difference being the required API key. This will NEVER be stored within the app or its files. Orrery will store ingested keys in the OS keychain and will retain the smallest footprint possible of sensitive data.
 *Task Storage: Since resource management is a key component we won't attempt to run different workflow step agents simultaneously. Instead, we will have agents report in TOML file format for instruction references, state changes, etc. This serves us two fold by allowing indirect communication between deactivated and activated agents and serving as a checkpoint (should a step be interrupted, we have a fallback for the last instructions sent. This also has the added benefit of keeping context windows smaller with fresh agents spun up for each step and us performing the necessary caching for them.
 
@@ -24,11 +24,11 @@ An application for staging and executing LLM workflows with built in checks and 
 * Live Stream: Intended for monitoring and user validation, but never read or accessible by other agents. Stored in logs and is overwritten once predetermined volume is reached (tbd).
 
 ## Development
-* Interface Validation: Components will be designed with aesthetics and user-friendliness in mind. Dumping items in is not permitted. All reasonable design constraints will be adhered to, and if they cannot be adhered to they will be reported to me before continuing. No arbitrary binding of modifier keys is permitted. Most common assignments will be left to their default state (eg ctrl + c will never be "close").
-* CLI: While the TUI is the polish, the CLI will be a robust workhorse with fully realized commands and modifiers to allow all actions available in the TUI to also be available in the CLI. Standard modifiers will be used whenever relevant.
+* Interface Validation: Components are laid out for readability and usability. Dumping items in is not permitted. All reasonable design constraints will be adhered to, and if they cannot be adhered to they will be reported before continuing. No arbitrary binding of modifier keys is permitted. Standard key assignments keep their default meaning (e.g. Ctrl+C is never "close").
+* CLI: Every action available in the TUI also has an equivalent CLI command with standard flags and modifiers.
 * Security and Versioning: Upon initiation latest release of any dependency is the only option. Reversion or older versions are not permitted. Crates with outstanding CVE's or RustSec notices are not permitted. Unmanaged repositories are not permitted (including unmanaged due to functional completeness or lacking other security warnings). NIST standards will ALWAYS be adhered to. Best Rust language practices will ALWAYS be adhered to with Rust Skills utilized for every step.
 * Code Validation and Hygiene: Cargo tests will be created for every function and method utilization within the application. Tests will NEVER be bypassed, muted, or ignored. Null and non-functioning tests are not permitted. Cargo check, cargo fmt, and cargo clippy must be run upon completion of every step. Dirty code and ignored warnings are NOT permitted. 
-* Styling: TUI interface should utilize the same color palette as Nebulous with a CRT amber on black retro-futuristic aesthetic
+* Styling: TUI styling uses user-customizable RON theme files (color palette, border style, and header chrome) layered from global (`~/.config/orrery/themes/`) and project (`.orrery/themes/`) directories, with the built-in amber-on-black palette as the default fallback.
 ## Decisions (recorded 2026-11-11)
 These settle ambiguities in the sections above. Where they conflict with earlier text, these win.
 * **Terminology:** a *plan step* is a section of the implementation plan markdown. A *stage* is a workflow column (a role plus its agents). The "15 maximum" applies to stages.
@@ -43,3 +43,9 @@ These settle ambiguities in the sections above. Where they conflict with earlier
 * **NIST:** NIST SP 800-218 (SSDF) for development practice, FIPS 180-4 (SHA-256) for integrity hashing, SP 800-63B-aligned handling of secrets.
 * **Tests:** test every behavior and invariant, with a coverage floor measured by `cargo llvm-cov`, instead of one test per function.
 * **Live stream:** shows live agent output. Reasoning appears only where the backend exposes it.
+
+## Decisions (recorded 2026-11-25)
+* **Audit-first, zero-backlog release:** Uncommitted Phase Z draft (`BUG-0028`, `BUG-0029`) is deferred into the TUI remediation phase; all 40 open/pending `neb` items (P0/P1/P2 audit findings plus all parked low/medium bugs, tasks, and `FEAT-0001`) are scheduled ahead of release so the queue is clear before post-release buildout.
+* **RON themes:** TUI colors, border styles, and header chrome are customizable via RON theme files (global + project layering, built-in amber default fallback), selectable via CLI and TUI Settings.
+* **Documentation style:** All repository documentation uses plain technical language; promotional phrasing and stylistic theme labels are excluded.
+* **Regression aversion:** CI gates (`cargo deny`, `llvm-cov` 80% floor, `live-backends` compile check, `--release` build) activate in Phase Z ahead of Phases AA–AJ; every remediation phase adds named regression tests and `Must still work` invariants; Phase AJ adds an automated doc-wording regression check.

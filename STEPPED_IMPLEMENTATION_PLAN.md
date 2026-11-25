@@ -12,9 +12,11 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Base gate:** `cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked`
 
-**Forbidden paths:** `ORRERY_TECHNICAL_SPECIFICATION.md:STEPPED_IMPLEMENTATION_PLAN.pre-2026-11-13.md`
+**Regression catches:** Every phase's `phase-plan` must include named regression tests for each fixed defect and explicit `Must still work` invariants. Starting at the end of Phase Z (`BUG-0030` + `TASK-0087`), CI and phase-end checks enforce `cargo deny --locked check`, `cargo check -p orrery-core --all-targets --features live-backends --locked`, `cargo llvm-cov --workspace --locked --fail-under-lines 80`, and `cargo build --release --workspace --locked`. Permanent invariants: `tui_action_parity` (CLI/TUI parity), `acceptance_fixture_counts_plan_steps`, §9.20.5 `User`-step continuation, and (from Phase AJ) an automated documentation check blocking promotional phrasing and stylistic theme labels.
 
-**Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`
+**Forbidden paths:** `ORRERY_TECHNICAL_SPECIFICATION.md:STEPPED_IMPLEMENTATION_PLAN.pre-2026-11-13.md:Orrery_Initial.md`
+
+**Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`, `Orrery_Initial.md`
 
 **How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (167). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
@@ -25,7 +27,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase Y, frozen until the phase review):** modal text fits its box. A long Reject or Defer reason wraps and the row with the `_` cursor stays visible (BUG-0025); Help and Settings stop scrolling at their last row, so `Up` moves the text at once, and Help wraps at 80 columns (BUG-0027); the README `F5` row says that mid-run only the reload is skipped (BUG-0026). Done when Steps 164–167 are committed and the Phase Y review passes. Design: spec §9.30 (`ORRERY_TECHNICAL_SPECIFICATION.md:2007-2026`).
+**Phase goal (Phase Y, completed 2026-11-21):** modal text fits its box. Done: Steps 164–167 committed and Phase Y review passed. Next phase (**Phase Z — P0 Release Blockers & Packaging Prerequisites**) will be staged by `phase-plan`.
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -36,7 +38,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
 
-_Empty: Phase Y is done. The next phase is written at its planning pass._
+_Empty: Phase Y is done. Next phase (Phase Z) is written at its `phase-plan` pass._
 
 ### Completed
 
@@ -218,9 +220,143 @@ _Empty: Phase Y is done. The next phase is written at its planning pass._
 
 ### Future phases
 
-Outlines only (goal + step titles). Full step blocks are written at the phase review before each phase starts.
+Outlines only (goal, done criteria, and step titles). Full contract step blocks are written in each phase's `phase-plan` session. Source audit: `docs/codebase-audit-report.md` (2026-11-24).
 
-_None planned. Candidates: the parked Lows in neb (`neb list --status pending`)._
+**Roadmap decisions (2026-11-25):**
+- Revert the uncommitted pre-audit Phase Z draft (`BUG-0028`, `BUG-0029`), run P0 audit blockers first in Phase Z, and fold `BUG-0028`/`BUG-0029` into the TUI remediation phase (Phase AD).
+- Clear 100% of the pre-release queue (40/40 open and pending `neb` items: all P0, P1, P2 audit items plus all parked low/medium bugs, tasks, and `FEAT-0001`) across Phases Z–AJ so zero backlog remains at release before transitioning to post-release improvement and buildout.
+- Pull CI regression gates (`TASK-0087`: `cargo deny`, `llvm-cov` 80% floor, `live-backends` compile check, `--release` build) into Phase Z so every subsequent phase (AA–AJ) is guarded continuously against advisory, coverage, feature-target, and release-build regressions; require named regression tests and `Must still work` catches in every phase.
+- Add user-customizable RON theme files (color palette, border style, and header chrome; global `~/.config/orrery/themes/` + project `.orrery/themes/` layering with built-in amber fallback; CLI + TUI Settings selection) in Phase AH, and TUI catalog editing (`FEAT-0001`) in Phase AI.
+- Remove promotional phrasing and stylistic theme labels across `Orrery_Initial.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`, and `README.md` (`Orrery_Initial.md` cleaned at project-plan; `README.md`, spec drift, phased-run amendment path `TASK-0084`, and an automated doc-wording regression catch completed in Phase AJ).
+
+#### Phase Z — P0 Release Blockers, Packaging & CI Regression Gates
+- **Goal:** Resolve every P0 release blocker from `docs/codebase-audit-report.md` and immediately activate full CI regression gates (`TASK-0087`) so Phases AA–AJ run under continuous advisory, coverage, `live-backends`, and release-build protection.
+- **Advances:** `BUG-0030`, `BUG-0031`, `BUG-0032`, `BUG-0033`, `TASK-0085`, `TASK-0086`, `TASK-0087`.
+- **Done when:** `cargo deny --locked check` passes (`url >= 2.5.9`); default `cargo test --workspace --locked` passes even with `HTTP_PROXY` set; `CliContainerDriver` rejects symlink/non-regular/oversized `report.toml` and non-zero exits; `SecretRedactor` scrubs `xox` tokens and pre-prefix boundaries prevent false positives (`task-1`, `disk-check`, `flask-api`); root `LICENSE-MIT`/`LICENSE-APACHE`, crate metadata, `[profile.release]`, `rust-toolchain.toml`, and `.gitignore` `.agents/` exist; `orrery --version` works; CI enforces `cargo deny`, `llvm-cov` 80% floor, `live-backends` check, and `--release` build.
+- **Regression catches:** Named tests for loopback proxy bypass under `HTTP_PROXY`, symlink/FIFO/oversized `report.toml` and non-zero container exit rejection, `xox` redaction + non-alphanumeric boundary false-positive cases, and `orrery --version` CLI smoke test; CI gates catch advisory, coverage, `live-backends`, and release regressions from Phase AA onward.
+- **Step titles:**
+  - Step-heading count for Phase Z
+  - Update `url` to `>=2.5.9` in `Cargo.lock` (`RUSTSEC-2026-0592`, `BUG-0030`)
+  - Shared loopback-safe `reqwest` client builder for inference, LLM, and MCP (`BUG-0031`)
+  - Harden `CliContainerDriver` `report.toml` read and enforce container exit status (`BUG-0032`)
+  - Add `xox` Slack redaction and pre-prefix boundary checks (`BUG-0033`)
+  - Add root `LICENSE-MIT`/`LICENSE-APACHE`, crate package metadata, release profile, `rust-toolchain.toml`, and `.gitignore` `.agents/` (`TASK-0085`)
+  - Add `#[command(version)]` and `about` metadata to CLI parser (`TASK-0086`)
+  - Upgrade CI workflow with `cargo deny`, `llvm-cov` 80% gate, `live-backends` check, and `--release` build (`TASK-0087`)
+
+#### Phase AA — Core Config Security & Engine Loading Boundaries
+- **Goal:** Close symlink containment gaps in `ConfigStore`, tighten agent/MCP config validation, and scope `build_engine` skill/MCP/keychain loading strictly to active `project.stages`.
+- **Advances:** `BUG-0038`, `BUG-0039`, `BUG-0050`.
+- **Done when:** `load_skill`, profiles, roles, and directory listings enforce symlink containment anchored to `.orrery/`/`global_dir`; `AgentConfig` and `McpServerConfig` validate URL schemes, embedded secrets, `secret_env` characters, and finite `temperature`; `build_engine` loads skills, MCP servers, and keychain entries only for active stages and validates `gate_tools`/`hooks` server IDs.
+- **Regression catches:** Symlink-escape tests for project skills, profiles, roles, and symlinked `roles/`/`agents/` dirs; negative validation tests for non-HTTP schemes, `NaN`/`Inf` temperature, malformed `secret_env`, and embedded MCP secrets; `build_engine` test with broken/secret-bearing unused global roles/agents proving active projects still start without touching unrelated keychain entries.
+- **Step titles:**
+  - Step-heading count for Phase AA
+  - Enforce symlink containment in `ConfigStore` (`load_skill`, profiles, roles, `sorted_toml_entries`) (`BUG-0038`)
+  - Tighten `AgentConfig` and `McpServerConfig` validation (`BUG-0039`)
+  - Scope `build_engine` skill/MCP/keychain loading to active stages and validate `gate_tools`/`hooks` server IDs (`BUG-0050`)
+
+#### Phase AB — Engine State-Machine & Checkpoint Correctness
+- **Goal:** Fix workflow engine state persistence, cancel races, retry-note/PassCheck durability, and cross-phase checkpoint report isolation (isolated risky state-machine phase).
+- **Advances:** `BUG-0034`, `BUG-0035`, `BUG-0036`, `BUG-0051`.
+- **Done when:** Queue completion persists `EnginePhase::Done` and sole/trailing `User` and `Loop` deferral runs return accurate `RunOutcome` values while preserving §9.20.5 `User`-step continuation; cancelling during `StepPass`/halt hooks keeps `StepStatus::Passed`; `StepRunState::notes` and `PassCheck` rejection state persist across retries and restarts; `CheckpointManager` keys report directories by `step_id` across phases, persists all parallel `Ok` reports, and reconciles edited `Failed` steps.
+- **Regression catches:** Must preserve `user_step_pauses_then_approve_passes` (§9.20.5); add tests for sole/trailing `User` returning `Completed { steps_passed: 0 }` with persisted `EnginePhase::Done`, `Loop` all-deferred outcome, cancel during `StepPass`/halt hook keeping `StepStatus::Passed`, restart-durable `StepRunState::notes` & `PassCheck` rejection, cross-phase `step_id` report isolation (no `step_001` overwrite), parallel partial-failure report persistence, and edited `Failed` step reset to `Pending`.
+- **Step titles:**
+  - Step-heading count for Phase AB
+  - Persist `EnginePhase::Done` on queue completion and fix sole/trailing `User` and `Loop` deferral outcomes (`BUG-0034`)
+  - Preserve `StepStatus::Passed` when cancelled during `StepPass` or halt hooks (`BUG-0035`)
+  - Preserve `StepRunState::notes` for `retries_exhausted_reason` and persist `PassCheck` rejection state across restarts (`BUG-0036`)
+  - Key checkpoint report directories by `step_id`, fix parallel report persistence, and reconcile edited `Failed` steps (`BUG-0051`)
+
+#### Phase AC — Docker, LLM Driver & MCP Transport Reliability
+- **Goal:** Eliminate container/inference leak paths, add unload HTTP timeout, fix HTTP chat/SSE/MCP protocol handling, and enforce compose redaction and explicit MCP transport shutdown.
+- **Advances:** `BUG-0037`, `BUG-0040`, `BUG-0041`.
+- **Done when:** `DockerInferenceControl::unload` enforces a timeout; `ResourceManager::end_stage`/`shutdown` run best-effort cleanup across every resource and `run_to_completion` removes `Created` containers on attach/start failure; `HttpChatDriver` maintains alternating roles on reprompt, parses SSE error payloads, surfaces non-2xx error bodies, and handles MCP `isError: true`; `DockerComposeCli::run_compose` uses the active `SecretRedactor` and `RmcpTransport` supports explicit shutdown and stderr task tracking.
+- **Regression catches:** Mock-HTTP tests for stalled `unload` timeout, non-2xx bodies, SSE `{"error": ...}` payloads, reprompt role alternation, and MCP `isError: true`; mock-backend tests proving first cleanup error does not skip remaining containers/servers, `Created` container cleanup on attach/start failure, compose stderr secret redaction, and explicit `RmcpTransport` shutdown.
+- **Step titles:**
+  - Step-heading count for Phase AC
+  - Add unload HTTP timeout, best-effort `end_stage`/`shutdown` cleanup, and `Created` container cleanup (`BUG-0037`)
+  - Fix `HttpChatDriver` reprompt alternation, SSE error payloads, non-2xx bodies, and MCP `isError` handling (`BUG-0040`)
+  - Pass active `SecretRedactor` to `DockerComposeCli` and add explicit shutdown/handle tracking to `RmcpTransport` (`BUG-0041`)
+
+#### Phase AD — TUI Stability, Sanitization & Deferred UI Fixes
+- **Goal:** Fix TUI idle redraws, stage-shrink index clamping, `SIGTERM` terminal restoration, ANSI/control sanitization, engine-bridge state consistency, and the folded Settings/Ingest modal fixes (`BUG-0028`, `BUG-0029`).
+- **Advances:** `BUG-0028`, `BUG-0029`, `BUG-0042`, `BUG-0043`, `BUG-0044`, `BUG-0045`, `BUG-0046`, `BUG-0047`.
+- **Done when:** Settings lists `step_defer` and Ingest wraps/follows the focused field; idle TUI no longer forces 4 Hz redraws; stage shrink clamps `stage_selected`/`stage_scroll`/`slot_selected`; `run_tui` handles `SIGTERM` and restores terminal + shuts down containers; rendered TUI strings strip ESC/C0/C1 control sequences; `recent_stream`, `apply_task_result`, `run_passed`, and cancellable `build_engine` behave reliably; edits are blocked during runs, failed disk saves roll back, and offline operator decisions reconcile.
+- **Regression catches:** Preserve `tui_action_parity`; add unit tests for no-op `Tick` returning `redraw == false` while `poll_finished` triggers redraw, stage-count shrink clamping, ANSI/C0/C1 stripping across stream/title/status/modal rendering, `recent_stream` startup notices, `run_passed` no-double-count on halted `StepPass`, edit-locking during runs + failed-save rollback, Settings `step_defer`, and wrapped `Modal::Ingest`.
+- **Step titles:**
+  - Step-heading count for Phase AD
+  - Settings lists `step_defer` hook (`BUG-0028`) and Ingest modal wraps/follows focused field (`BUG-0029`)
+  - Fix unconditional 4 Hz idle redraw loop and `poll_finished` redraw signal (`BUG-0042`)
+  - Clamp `stage_selected`, `stage_scroll`, and `slot_selected` on stage shrink (`BUG-0043`)
+  - Handle `SIGTERM` in `run_tui` to restore terminal state and shut down containers (`BUG-0044`)
+  - Sanitize ANSI escape and C0/C1 control sequences in rendered TUI strings (`BUG-0045`)
+  - Surface `recent_stream`, fix `apply_task_result` / `run_passed`, and make `build_engine` cancellable (`BUG-0046`)
+  - Block edits while running, reconcile offline operator decisions, and roll back failed disk saves (`BUG-0047`)
+
+#### Phase AE — CLI Decoupling, Signals & Lifecycle Safety
+- **Goal:** Decouple headless CLI commands from eager keyring/Docker initialization, propagate `CliContext.config_home`, handle `SIGTERM` and stdout write errors cleanly, and redact pre-engine run errors.
+- **Advances:** `BUG-0048`, `BUG-0049`.
+- **Done when:** `OsKeyringStore` initializes lazily only for secret operations; `orrery mcp` does not require `.orrery/project.toml` or Docker; `CliContext.config_home` flows to `Backends::real` and `run_tui`; `dispatch_run` and `logs --follow` handle `SIGTERM`; stdout write errors trigger full shutdown cleanup; pre-engine `dispatch_run` errors are redacted.
+- **Regression catches:** Tests proving non-secret CLI commands and `orrery mcp` work without a keyring, `.orrery/project.toml`, or Docker; `config_home` propagation test; stdout write-error (`BrokenPipe`) cleanup test and pre-engine secret-redaction test.
+- **Step titles:**
+  - Step-heading count for Phase AE
+  - Lazily initialize `OsKeyringStore`, decouple `orrery mcp` from Docker/`project.toml`, and propagate `CliContext.config_home` (`BUG-0048`)
+  - Handle `SIGTERM` in `dispatch_run` and `logs --follow`, clean up on stdout write error, and redact pre-engine errors (`BUG-0049`)
+
+#### Phase AF — Core Hardening, Live-Stream/MCP Lows & Live-Test Tightening
+- **Goal:** Clear every remaining `orrery-core` hardening, live-stream, MCP portability, and live-test item (`TASK-0088`, `TASK-0089`, `BUG-0009`, `BUG-0010`, `TASK-0001`, `TASK-0003`, `BUG-0052`).
+- **Advances:** `TASK-0088`, `TASK-0089`, `BUG-0009`, `BUG-0010`, `TASK-0001`, `TASK-0003`, `BUG-0052`.
+- **Done when:** `AgentCli` containers support `cap_drop`, `no-new-privileges`, `pids_limit`, and `network_mode`; `tests/live_*.rs` enforce strict assertions, isolated configs, and drop cleanup; `LogWriter` emits writer errors from the writer thread (`BUG-0009`), `LogFollower` closes the rotation-gap window (`BUG-0010`), and CLI container output surfaces `LiveStreamHub::emit` errors (`TASK-0003`); `resolve_stdio_command` supports `PATHEXT` resolution on Windows via a pure cross-platform-tested helper (`TASK-0001`); `plan.rs` inline backtick fences, `stream_log.rs` saturating addition/tie-break, and `config.rs` `unreachable!()` are resolved (`BUG-0052`).
+- **Regression catches:** Container hardening wire tests (`TASK-0088`), strict `live-backends` assertions + panic/drop cleanup (`TASK-0089`), writer-thread error delivery on final event (`BUG-0009`), multi-rotation `LogFollower` capture test (`BUG-0010`), `CliContainerDriver` emit-error propagation test (`TASK-0003`), pure `PATHEXT` resolution unit tests on Linux (`TASK-0001`), and inline-fence/overflow/panic-free `config.rs` tests (`BUG-0052`).
+- **Step titles:**
+  - Step-heading count for Phase AF
+  - Add Docker container hardening options (`cap_drop`, `no-new-privileges`, `pids_limit`, `network_mode`) for `AgentCli` (`TASK-0088`)
+  - Tighten `live-backends` integration tests (`TASK-0089`)
+  - Emit live-stream writer errors from the writer thread (`BUG-0009`) and close the `LogFollower` rotation gap (`BUG-0010`)
+  - Surface `LiveStreamHub` emit errors from CLI container output (`TASK-0003`) and add `PATHEXT` helper for stdio MCP resolution (`TASK-0001`)
+  - Fix P2 core edge cases in `plan.rs`, `stream_log.rs`, and `config.rs` (`BUG-0052`)
+
+#### Phase AG — TUI & CLI P2 Edge Cases & Coverage Polish
+- **Goal:** Clear every remaining P2/low TUI and CLI edge case, formatting defect, and test coverage gap (`BUG-0053`, `BUG-0054`, `TASK-0006`).
+- **Advances:** `BUG-0053`, `BUG-0054`, `TASK-0006`.
+- **Done when:** Minor TUI layout/scroll/sync, Help modal keys, empty placeholders, helper duplication, and event-loop tests are resolved (`BUG-0053`); minor CLI flag/dispatch edge cases, secret input validation, plain-text `{:?}` formatting, `logs --follow` / `run --step` / exit 130 unit tests (`TASK-0006`), and `main.rs` (>80% line coverage) + `cli_smoke.rs` coverage are complete (`BUG-0054`).
+- **Regression catches:** TUI event-loop, `TerminalGuard`, modal scroll, Help-key, and empty-placeholder tests (`BUG-0053`); CLI tests for `logs --follow`, `run --step` / exit 130 (`TASK-0006`), flag conflicts, empty secret rejection, plain-text formatting, and `main.rs` exit-code wiring (`BUG-0054`).
+- **Step titles:**
+  - Step-heading count for Phase AG
+  - Fix P2 TUI layout/scroll/Help/placeholder/duplication issues and add event-loop tests (`BUG-0053`)
+  - Fix P2 CLI flag/validation/Debug-formatting issues and add `logs --follow` / `run --step` / exit-130 and `main.rs` coverage tests (`BUG-0054`, `TASK-0006`)
+
+#### Phase AH — RON Theme Customization (Palette, Chrome & CLI/TUI Selection)
+- **Goal:** Support user-customizable RON theme files controlling TUI color palette, border styles, and header chrome (layered from `~/.config/orrery/themes/<name>.ron` and `.orrery/themes/<name>.ron`, with the built-in amber theme as default fallback), selectable via CLI and TUI Settings.
+- **Done when:** `ron` crate is added and passes `cargo deny`; `ThemeConfig` parses and validates RON themes with symlink containment and default fallback; `orrery-tui` renders palette, border styles, and header/banner chrome entirely through the active `Theme`; `project.toml` (`theme` field), `orrery config set theme <name>`, `orrery theme list`, and a TUI Settings theme picker allow selecting and persisting themes cleanly.
+- **Regression catches:** Default built-in `Theme` matches existing amber RGB/banner output (no visual regression with zero config); malformed, missing, or symlink-escaping RON files fail safely without panicking; `tui_action_parity` covers TUI Settings theme selection; ANSI/control sanitization from Phase AD applies to custom RON header/banner chrome.
+- **Step titles:**
+  - Step-heading count for Phase AH
+  - Add `ron` dependency and RON `ThemeConfig` schema/loader with symlink containment and built-in default fallback
+  - Refactor `orrery-tui` (`theme.rs`, `widgets.rs`, `app.rs`, `bridge.rs`) to render palette, border style, and header chrome from active `Theme`
+  - Wire `theme` config field, CLI `config set theme` / `orrery theme list`, and TUI Settings theme selector
+
+#### Phase AI — TUI Catalog Editing (`FEAT-0001`)
+- **Goal:** Add interactive add/edit/remove flows in the TUI for all four catalog kinds (agents, roles, MCP servers, and inference servers), closing `FEAT-0001` with full CLI parity and validation safety.
+- **Advances:** `FEAT-0001`.
+- **Done when:** Operators can add, edit, and remove agents, roles, MCP servers, and inference servers from the TUI; edits are validated through `orrery-core`, merged atomically to disk without overwriting concurrent edits, blocked while a workflow is running, and rolled back on save failure; secret references store `(service, account)` only (never raw keys).
+- **Regression catches:** `tui_action_parity` remains green across all new TUI catalog actions; tests verify validation errors block invalid saves, edit-lock blocks catalog edits during runs, failed disk saves roll back in-memory catalog state, embedded-secret rejection applies identically to TUI inputs, and ANSI/control sanitization applies to catalog fields.
+- **Step titles:**
+  - Step-heading count for Phase AI
+  - TUI catalog editor state, modals, and validation wiring for roles and inference (`FEAT-0001`)
+  - TUI catalog editor flows for agents and MCP servers with atomic persistence and rollback (`FEAT-0001`)
+  - TUI catalog editor rendering, key/mouse hit-testing, and `tui_action_parity` tests (`FEAT-0001`)
+
+#### Phase AJ — Documentation Cleanup, Phased Amendment Path & Metadata Reconciliation
+- **Goal:** Ensure all user-facing and technical documentation uses plain technical language (no promotional phrasing or stylistic theme labels), add an automated doc-wording regression catch, implement the in-repo phased-run amendment path (`TASK-0084`), harden `scripts/phased-step.sh` TOML error handling, and reconcile spec and tracker metadata (`TASK-0090`).
+- **Advances:** `TASK-0084`, `TASK-0090`.
+- **Done when:** `README.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`, and `Orrery_Initial.md` use plain technical prose with zero promotional or stylistic theme labels; an automated check fails if banned promotional/stylistic wording re-enters docs; `README.md` documents RON themes, TUI catalog editing, `--version`, User-step `Run`/`Loop` continuation (§9.20.5), updated CI gates, and the phased-run amendment path; `scripts/phased-step.sh` supports the phased-run amendment/recheck path (`TASK-0084`) and handles malformed TOML explicitly (`TASK-0090`); spec drift (§6.3, §7, §9.10, §9.18.5, §9.19.5, §9.24.3) and `.tracker/project.toml` component registry are reconciled (note: any external `orrery-setup` skill asset update for `TASK-0084` is recorded as an operator follow-up at Phase AJ review).
+- **Regression catches:** Automated doc-style regression check rejecting promotional phrasing and stylistic theme labels across `README.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`, and `Orrery_Initial.md`; `scripts/phased-step.sh` malformed-TOML and amendment-path tests.
+- **Step titles:**
+  - Step-heading count for Phase AJ
+  - Add phased-run amendment path (`TASK-0084`) and harden TOML error handling (`TASK-0090`) in `scripts/phased-step.sh`
+  - Clean `README.md` wording, document RON themes / TUI catalog editing / §9.20.5 / CI / phased amendments, and add automated doc-wording regression check (`TASK-0090`)
+  - Reconcile `ORRERY_TECHNICAL_SPECIFICATION.md` drift and `.tracker/project.toml` metadata (Hydrogen/Claude planning pass at Phase AJ, `TASK-0090`)
 
 ### Open Questions
 
