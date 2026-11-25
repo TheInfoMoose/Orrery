@@ -4,11 +4,11 @@ schema_version = 2
 id = "TASK-0093"
 type = "task"
 title = "Shared loopback-safe reqwest client builder (BUG-0031)"
-status = "open"
+status = "pending"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-11-25T19:15:34Z"
-updated_at = "2026-11-25T19:15:34Z"
+updated_at = "2026-11-25T19:36:38Z"
 source_ref = "STEP 170"
 
 [effort]
