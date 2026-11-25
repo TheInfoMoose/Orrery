@@ -4,11 +4,11 @@ schema_version = 2
 id = "TASK-0094"
 type = "task"
 title = "Harden CliContainerDriver report.toml read and exit status (BUG-0032)"
-status = "open"
+status = "pending"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-11-25T19:15:34Z"
-updated_at = "2026-11-25T19:15:34Z"
+updated_at = "2026-11-25T19:36:39Z"
 source_ref = "STEP 171"
 
 [effort]
