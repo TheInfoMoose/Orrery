@@ -1,0 +1,17 @@
+[item]
+id = "BUG-0039"
+type = "bug"
+title = "Tighten AgentConfig and McpServerConfig validation (URL scheme, embedded secrets, secret_env chars, finite temperature)"
+status = "pending"
+severity = "medium"
+scope_ref = "orrery_core"
+created_at = "2026-11-25T01:33:32Z"
+updated_at = "2026-11-25T01:33:32Z"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

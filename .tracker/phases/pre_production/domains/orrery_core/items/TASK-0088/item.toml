@@ -1,0 +1,19 @@
+schema_version = 2
+
+[item]
+id = "TASK-0088"
+type = "task"
+title = "Add Docker container hardening options (cap_drop, no-new-privileges, pids_limit, network_mode) for AgentCli containers"
+status = "pending"
+severity = "medium"
+scope_ref = "orrery_core"
+created_at = "2026-11-25T01:33:33Z"
+updated_at = "2026-11-25T01:33:33Z"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

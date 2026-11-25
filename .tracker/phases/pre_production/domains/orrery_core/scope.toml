@@ -135,6 +135,111 @@ status = "closed"
 severity = "medium"
 created_at = "2026-11-21T05:43:15Z"
 
+[[items.bugs]]
+id = "BUG-0030"
+title = "Fix RUSTSEC-2026-0592 by updating url from 2.5.8 to >=2.5.9 in Cargo.lock"
+status = "pending"
+severity = "critical"
+created_at = "2026-11-25T01:33:32Z"
+
+[[items.bugs]]
+id = "BUG-0031"
+title = "Bypass HTTP proxy for loopback endpoints in reqwest clients"
+status = "pending"
+severity = "high"
+created_at = "2026-11-25T01:33:32Z"
+
+[[items.bugs]]
+id = "BUG-0032"
+title = "Harden CliContainerDriver report.toml read against symlinks/special files and check exit status"
+status = "pending"
+severity = "high"
+created_at = "2026-11-25T01:33:32Z"
+
+[[items.bugs]]
+id = "BUG-0033"
+title = "Add xox Slack redaction and pre-prefix boundary checks to secret redactor and validator"
+status = "pending"
+severity = "high"
+created_at = "2026-11-25T01:33:32Z"
+
+[[items.bugs]]
+id = "BUG-0034"
+title = "Persist EnginePhase::Done on queue completion and fix sole/trailing User and Loop deferral outcomes"
+status = "pending"
+severity = "medium"
+created_at = "2026-11-25T01:33:32Z"
+
+[[items.bugs]]
+id = "BUG-0035"
+title = "Fix handle_cancel overwriting StepStatus::Passed back to InProgress during StepPass/halt hooks"
+status = "pending"
+severity = "medium"
+created_at = "2026-11-25T01:33:32Z"
+
+[[items.bugs]]
+id = "BUG-0036"
+title = "Preserve StepRunState::notes for retries_exhausted_reason and persist PassCheck rejection state across restarts"
+status = "pending"
+severity = "medium"
+created_at = "2026-11-25T01:33:32Z"
+
+[[items.bugs]]
+id = "BUG-0037"
+title = "Add unload HTTP timeout, best-effort end_stage/shutdown cleanup, and Created container cleanup on attach/start failure"
+status = "pending"
+severity = "medium"
+created_at = "2026-11-25T01:33:32Z"
+
+[[items.bugs]]
+id = "BUG-0038"
+title = "Close ConfigStore symlink containment gaps in load_skill, profiles, roles, and sorted_toml_entries"
+status = "pending"
+severity = "high"
+created_at = "2026-11-25T01:33:32Z"
+
+[[items.bugs]]
+id = "BUG-0039"
+title = "Tighten AgentConfig and McpServerConfig validation (URL scheme, embedded secrets, secret_env chars, finite temperature)"
+status = "pending"
+severity = "medium"
+created_at = "2026-11-25T01:33:32Z"
+
+[[items.bugs]]
+id = "BUG-0040"
+title = "Fix HttpChatDriver reprompt role alternation, SSE error payloads, non-2xx bodies, and MCP isError handling"
+status = "pending"
+severity = "medium"
+created_at = "2026-11-25T01:33:32Z"
+
+[[items.bugs]]
+id = "BUG-0041"
+title = "Pass active SecretRedactor to DockerComposeCli::run_compose and add explicit shutdown/handle tracking to RmcpTransport"
+status = "pending"
+severity = "medium"
+created_at = "2026-11-25T01:33:32Z"
+
+[[items.bugs]]
+id = "BUG-0050"
+title = "Scope build_engine skill, MCP, and keychain loading to active project.stages and validate gate_tools/hooks server IDs"
+status = "pending"
+severity = "high"
+created_at = "2026-11-25T01:33:33Z"
+
+[[items.bugs]]
+id = "BUG-0051"
+title = "Key CheckpointManager report directories by step_id across phases and fix parallel report persistence and Failed reconciliation"
+status = "pending"
+severity = "medium"
+created_at = "2026-11-25T01:33:33Z"
+
+[[items.bugs]]
+id = "BUG-0052"
+title = "Fix plan.rs inline backtick fence parsing, stream_log.rs unchecked addition/UUIDv4 tie-break, and config.rs unreachable!()"
+status = "pending"
+severity = "low"
+created_at = "2026-11-25T01:33:33Z"
+
 [[items.features]]
 id = "FEAT-0004"
 title = "Run a phase queue from .orrery/phase.toml with operator user steps"
@@ -386,3 +491,45 @@ title = "Step-heading count for Phase Y"
 status = "closed"
 severity = "medium"
 created_at = "2026-11-22T00:24:15Z"
+
+[[items.tasks]]
+id = "TASK-0088"
+title = "Add Docker container hardening options (cap_drop, no-new-privileges, pids_limit, network_mode) for AgentCli containers"
+status = "pending"
+severity = "medium"
+created_at = "2026-11-25T01:33:33Z"
+
+[[items.tasks]]
+id = "TASK-0089"
+title = "Tighten live-backends integration tests (assertions, config isolation, and drop cleanup)"
+status = "pending"
+severity = "medium"
+created_at = "2026-11-25T01:33:33Z"
+
+[[items.tasks]]
+id = "TASK-0091"
+title = "Step-heading count for Phase Z"
+status = "open"
+severity = "medium"
+created_at = "2026-11-25T19:15:34Z"
+
+[[items.tasks]]
+id = "TASK-0093"
+title = "Shared loopback-safe reqwest client builder (BUG-0031)"
+status = "open"
+severity = "medium"
+created_at = "2026-11-25T19:15:34Z"
+
+[[items.tasks]]
+id = "TASK-0094"
+title = "Harden CliContainerDriver report.toml read and exit status (BUG-0032)"
+status = "open"
+severity = "medium"
+created_at = "2026-11-25T19:15:34Z"
+
+[[items.tasks]]
+id = "TASK-0095"
+title = "Add xox Slack redaction and pre-prefix boundary checks (BUG-0033)"
+status = "open"
+severity = "medium"
+created_at = "2026-11-25T19:15:34Z"

@@ -40,6 +40,27 @@ status = "closed"
 severity = "low"
 created_at = "2026-11-20T11:34:14Z"
 
+[[items.bugs]]
+id = "BUG-0048"
+title = "Lazily initialize OsKeyringStore, decouple orrery mcp from Docker/project.toml, and propagate CliContext.config_home"
+status = "pending"
+severity = "medium"
+created_at = "2026-11-25T01:33:33Z"
+
+[[items.bugs]]
+id = "BUG-0049"
+title = "Handle SIGTERM in dispatch_run and logs --follow, clean up on stdout write error, and redact pre-engine dispatch_run errors"
+status = "pending"
+severity = "medium"
+created_at = "2026-11-25T01:33:33Z"
+
+[[items.bugs]]
+id = "BUG-0054"
+title = "Fix minor CLI flag/dispatch edge cases, secret input validation, Debug formatting, and main.rs/cli_smoke.rs coverage"
+status = "pending"
+severity = "low"
+created_at = "2026-11-25T01:33:33Z"
+
 [[items.features]]
 id = "FEAT-0002"
 title = "Let the operator mark a step Passed after host validation"
@@ -151,3 +172,17 @@ title = "Update cli_equivalent match for AppAction::Refresh in orrery-cli"
 status = "closed"
 severity = "high"
 created_at = "2026-11-21T20:27:05Z"
+
+[[items.tasks]]
+id = "TASK-0086"
+title = "Add #[command(version)] and about metadata to CLI parser"
+status = "pending"
+severity = "high"
+created_at = "2026-11-25T01:33:32Z"
+
+[[items.tasks]]
+id = "TASK-0097"
+title = "Add #[command(version)] and about to CLI parser (TASK-0086)"
+status = "open"
+severity = "medium"
+created_at = "2026-11-25T19:15:35Z"

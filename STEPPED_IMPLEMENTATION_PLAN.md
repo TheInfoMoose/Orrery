@@ -18,16 +18,16 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`, `Orrery_Initial.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (167). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (175). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
-- **Claude** writes each phase: full step blocks to the zero-judgment bar, with PRE_GATEs that carry each step's dependency. It reviews the phase once at the end. It never builds or tests code in this repo.
-- **Gemini Hydrogen** (`hydrogen-orchestrator` skill) runs the phase. For each step it runs `neb start`, then `scripts/phased-step.sh start`, dispatches Neon, then `scripts/phased-step.sh check`, reads the diff, and commits with `scripts/phased-step.sh commit`. A failure is either corrected, amended (`.phased/amendments/`, bounded by the script) or deferred (`scripts/phased-step.sh defer`: the attempt is saved and the tree restored). Nothing failing is committed.
-- **Gemini Neon** (`neon-coder` skill) executes one step from its step block **in this file**, found by its heading (`### STEP <N>:`). It never commits, never edits this file, and never edits the forbidden paths. It files bugs and scope lapses as **pending** neb items.
-- **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose PRE_GATE then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
-- **The operator** approves each phase, starts Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
+- **Hydrogen (`project-plan` / `phase-plan` / `phase-review`, fresh session per role):** plans the roadmap (`project-plan`), writes one phase at a time as behavior/interface/test contract steps with real-dependency `PRE_GATE`s (`phase-plan`, never pre-writing function bodies), and runs an independent code-first review at phase end (`phase-review`).
+- **Hydrogen (`hydrogen-orchestrator`) or Orrery (`gemini-phased` profile):** runs the phase. For each step it runs `neb start`, `scripts/phased-step.sh start`, dispatches Neon, runs `scripts/phased-step.sh check`, inspects the diff, and commits with `scripts/phased-step.sh commit`. Failures are corrected, amended (`.phased/amendments/`, bounded by the script), or deferred (`scripts/phased-step.sh defer`). Nothing failing is committed.
+- **Neon (`neon-coder` / `phase-issue`, fresh session):** executes one contract step from its step block **in this file** (`### STEP <N>:`), choosing the implementation internals inside `ALLOWED_FILES`. It never commits, never edits this file, and never edits the forbidden paths. It files bugs and scope lapses as **pending** neb items. Mid-phase stopped/deferred steps are unblocked in a fresh Neon `phase-issue` session.
+- **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose `PRE_GATE` then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
+- **The operator** approves each phase, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase Y, completed 2026-11-21):** modal text fits its box. Done: Steps 164–167 committed and Phase Y review passed. Next phase (**Phase Z — P0 Release Blockers & Packaging Prerequisites**) will be staged by `phase-plan`.
+**Phase goal (Phase Z):** Resolve every P0 release blocker from `docs/codebase-audit-report.md` (`BUG-0030`–`BUG-0033`, `TASK-0085`, `TASK-0086`) and activate full CI regression gates (`TASK-0087`) so Phases AA–AJ run under continuous advisory, coverage, `live-backends`, and release-build protection.
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -37,8 +37,14 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-
-_Empty: Phase Y is done. Next phase (Phase Z) is written at its `phase-plan` pass._
+| 1 | **STEP 168** | `/goal` | Step-heading count for Phase Z | `crates/orrery-core/src/plan.rs` | — |
+| 2 | **STEP 169** | `/goal` | Update `url` to `>=2.5.9` in `Cargo.lock` (`BUG-0030`) | `Cargo.lock` | STEP 168 |
+| 3 | **STEP 170** | `/goal` | Shared loopback-safe `reqwest` client builder (`BUG-0031`) | `crates/orrery-core/src/lib.rs`, `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/llm.rs`, `crates/orrery-core/src/mcp.rs` | STEP 168 |
+| 4 | **STEP 171** | `/goal` | Harden `CliContainerDriver` `report.toml` read and exit status (`BUG-0032`) | `crates/orrery-core/src/llm.rs` | STEP 168 |
+| 5 | **STEP 172** | `/goal` | Add `xox` Slack redaction and pre-prefix boundary checks (`BUG-0033`) | `crates/orrery-core/src/security.rs`, `crates/orrery-core/src/config.rs` | STEP 168 |
+| 6 | **STEP 173** | `/goal` | Root LICENSE files, crate metadata, release profile, toolchain, `.gitignore` (`TASK-0085`) | `LICENSE-MIT` (NEW), `LICENSE-APACHE` (NEW), `rust-toolchain.toml` (NEW), `.gitignore`, `Cargo.toml`, `crates/orrery-core/Cargo.toml`, `crates/orrery-tui/Cargo.toml`, `crates/orrery-cli/Cargo.toml` | STEP 168 |
+| 7 | **STEP 174** | `/goal` | Add `#[command(version)]` and `about` to CLI parser (`TASK-0086`) | `crates/orrery-cli/src/args.rs`, `crates/orrery-cli/tests/cli_smoke.rs` | STEP 173 |
+| 8 | **STEP 175** | `/goal` | Upgrade CI with `cargo deny`, `llvm-cov`, `live-backends`, `--release` (`TASK-0087`) | `.github/workflows/ci.yml` | STEP 169, STEP 173 |
 
 ### Completed
 
@@ -9875,4 +9881,393 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked --
 
 [HALT_INVARIANT]
 Halt and report if any POST_GATE command fails after two fix attempts, if a change is needed outside ALLOWED_FILES, or if this block contradicts the spec. Never commit; never edit the spec or this plan.
+```
+
+
+---
+
+## Phase Z — P0 Release Blockers, Packaging & CI Regression Gates
+
+### STEP 168: Step-Heading Count for Phase Z
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 168: update `acceptance_fixture_counts_plan_steps` from 167 to 175 so Phase Z step headings pass workspace tests
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/plan.rs:525-540 (`acceptance_fixture_counts_plan_steps`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not alter parser logic or any other test in `plan.rs`.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 167);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: `acceptance_fixture_counts_plan_steps` passes with the 175 `### STEP ` headings now present in `STEPPED_IMPLEMENTATION_PLAN.md`.
+
+Contract & Behavior:
+  1. `crates/orrery-core/src/plan.rs` (`acceptance_fixture_counts_plan_steps`): update the expected step count from `167` to `175` and the expected step number range from `1..=167` to `1..=175`.
+
+Must still work:
+  - All other `plan.rs` tests and `completed_ids` assertions in `acceptance_fixture_counts_plan_steps`.
+
+Drops: none
+
+Tests:
+  - `acceptance_fixture_counts_plan_steps`: parses `STEPPED_IMPLEMENTATION_PLAN.md` with marker `"### STEP "` -> `plan.steps.len() == 175` and sequential numbers `1..=175`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'assert_eq!(plan.steps.len(), 175);' crates/orrery-core/src/plan.rs && grep -q 'assert_eq!(numbers, (1..=175).collect::<Vec<_>>());' crates/orrery-core/src/plan.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 169: Update `url` to `>=2.5.9` in `Cargo.lock` (`BUG-0030`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 169: update `url` from 2.5.8 to >=2.5.9 in `Cargo.lock` to resolve RUSTSEC-2026-0592 (`BUG-0030`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - Cargo.lock
+READ_ONLY_REFS:
+  - deny.toml:1-38 (advisory, license, and ban policy)
+  - Cargo.toml:1-45 (workspace dependencies)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Never hand-edit `Cargo.lock`; update only the `url` package via Cargo.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 175);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: `Cargo.lock` resolves `url` to version `>=2.5.9` and `cargo deny --offline --locked check` passes with zero advisory failures.
+
+Contract & Behavior:
+  1. `Cargo.lock`: update the `url` dependency using `cargo update --offline -p url` (or `cargo update -p url` if online) so `url` resolves to `>=2.5.9` (resolving `RUSTSEC-2026-0592`).
+  2. Do not modify `Cargo.toml` or any crate manifests, and do not upgrade unrelated packages.
+
+Must still work:
+  - All workspace crates compile and pass tests with `--locked` and `cargo deny --offline --locked check` exits 0.
+
+Drops: none
+
+Tests:
+  - `cargo deny --offline --locked check`: validates `Cargo.lock` against `deny.toml` -> exits 0 with no `RUSTSEC-2026-0592` advisory.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny --offline --locked check && ! grep -A2 'name = "url"' Cargo.lock | grep -q 'version = "2\.5\.8"'
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 170: Shared Loopback-Safe `reqwest` Client Builder (`BUG-0031`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 170: route inference, HTTP chat, and StreamableHttp MCP clients through a shared loopback-safe `reqwest::Client` builder (`BUG-0031`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/lib.rs
+  - crates/orrery-core/src/docker.rs
+  - crates/orrery-core/src/llm.rs
+  - crates/orrery-core/src/mcp.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/docker.rs:199-213 (`DockerInferenceControl::new`)
+  - crates/orrery-core/src/llm.rs:678-695 (`HttpChatDriver::new`)
+  - crates/orrery-core/src/mcp.rs:604-642 (`RmcpTransport::connect` `StreamableHttp` arm)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not introduce `unsafe` code (including `std::env::set_var` in tests) or `.unwrap()`/`.expect()` in non-test code.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 175);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Loopback HTTP traffic (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) bypasses `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` across inference control, HTTP chat, and StreamableHttp MCP transport, while non-loopback endpoints continue to respect proxy environment variables.
+
+Contract & Behavior:
+  1. `crates/orrery-core/src/lib.rs`: add:
+     - `pub(crate) fn is_loopback_host(host: &str) -> bool`: returns `true` for `localhost`, `*.localhost` (case-insensitive, stripping optional trailing dot), IPv4 loopback (`127.0.0.0/8`), and IPv6 loopback (`::1` / `[::1]`); returns `false` for all other hosts.
+     - `pub(crate) fn build_http_client_with_env(http_proxy: Option<&str>, https_proxy: Option<&str>, all_proxy: Option<&str>, no_proxy: Option<&str>) -> reqwest::Client`: builds a `reqwest::Client` that bypasses proxies for loopback hosts (using `is_loopback_host`) while applying `http_proxy` / `https_proxy` / `all_proxy` (respecting `no_proxy` if set) for non-loopback hosts. Falls back safely to `reqwest::Client::new()` if builder construction fails, with no `.unwrap()`/`.expect()`.
+     - `pub(crate) fn build_http_client() -> reqwest::Client`: reads standard proxy env vars (`HTTP_PROXY`/`http_proxy`, `HTTPS_PROXY`/`https_proxy`, `ALL_PROXY`/`all_proxy`, `NO_PROXY`/`no_proxy`) and delegates to `build_http_client_with_env`.
+  2. `crates/orrery-core/src/docker.rs`: `DockerInferenceControl::new` constructs `self.client` via `crate::build_http_client()` instead of `reqwest::Client::new()`.
+  3. `crates/orrery-core/src/llm.rs`: `HttpChatDriver::new` constructs `self.client` via `crate::build_http_client()` instead of `reqwest::Client::new()`.
+  4. `crates/orrery-core/src/mcp.rs`: `RmcpTransport::connect` (`StreamableHttp` arm) constructs the transport with `rmcp::transport::StreamableHttpClientTransport::with_client(crate::build_http_client(), cfg)` instead of `from_config(cfg)`.
+
+Must still work:
+  - `DockerInferenceControl::new` and `HttpChatDriver::new` public signatures remain unchanged (`-> Self`).
+  - Existing HTTP unit tests (`send_timeout_is_agent_error`, `stalled_stream_is_agent_error`, `external_server_never_started`) and `RmcpTransport` bearer-header wiring continue to pass.
+
+Drops: none
+
+Tests:
+  - `loopback_host_detection` (`crates/orrery-core/src/lib.rs`): calls `is_loopback_host` on `"localhost"`, `"LOCALHOST"`, `"api.localhost"`, `"127.0.0.1"`, `"127.0.0.2"`, `"::1"`, `"[::1]"` -> `true`; and on `"example.com"`, `"192.0.2.1"`, `"10.0.0.1"`, `""` -> `false`.
+  - `http_client_bypasses_proxy_for_loopback` (`crates/orrery-core/src/lib.rs`): binds a `tokio::net::TcpListener` on `127.0.0.1:0` responding `HTTP/1.1 200 OK`, constructs a client via `build_http_client_with_env(Some("http://192.0.2.1:9"), Some("http://192.0.2.1:9"), Some("http://192.0.2.1:9"), None)`, sends `GET http://127.0.0.1:<port>/health` -> receives `200 OK` directly without hitting the unreachable proxy.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'pub(crate) fn build_http_client()' crates/orrery-core/src/lib.rs && grep -q 'crate::build_http_client()' crates/orrery-core/src/docker.rs && grep -q 'crate::build_http_client()' crates/orrery-core/src/llm.rs && grep -q 'StreamableHttpClientTransport::with_client(crate::build_http_client()' crates/orrery-core/src/mcp.rs && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -cE '^tests::(loopback_host_detection|http_client_bypasses_proxy_for_loopback): test$')" -eq 2
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 171: Harden `CliContainerDriver` `report.toml` Read and Exit Status (`BUG-0032`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 171: harden `CliContainerDriver::run_turn` against symlink/non-regular/oversized `report.toml` and reject non-zero container exit status (`BUG-0032`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/llm.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/llm.rs:1248-1380 (`CliContainerDriver::run_turn`)
+  - crates/orrery-core/src/docker.rs:715-719 (`mounts_for` `/orrery/out` RW mount)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not add external crates (e.g. `libc`) or `unsafe` code.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 175);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Untrusted `AgentCli` containers cannot read arbitrary host files via symlinks, hang/OOM the host via special files or oversized `report.toml`, leak host paths in retry prompts, or succeed after exiting with a non-zero status code.
+
+Contract & Behavior:
+  1. `crates/orrery-core/src/llm.rs`: define `const MAX_CLI_REPORT_BYTES: u64 = 1024 * 1024;` (1 MiB).
+  2. Exit status check in `CliContainerDriver::run_turn`: inspect `let exit_status = exit_res?;`. If `exit_status != 0`, remove any leftover `report_path` (best-effort) and immediately return `Err(Error::Agent { agent_id: inv.agent.agent_id.clone(), message: format!("container exited with status {exit_status}") })` without reading `report.toml` or retrying.
+  3. Bounded, symlink-safe `report.toml` reader helper in `llm.rs`:
+     - Inspect `std::fs::symlink_metadata(&report_path)`.
+     - If `NotFound`, return `Error::Report` referencing only `CLI_REPORT_PATH` (never the host path).
+     - If `meta.file_type().is_symlink()` or `!meta.file_type().is_file()`, return `Error::Report` referencing `CLI_REPORT_PATH` and stating it must be a regular file (never opening the path or following symlinks).
+     - If `meta.len() > MAX_CLI_REPORT_BYTES`, return `Error::Report` referencing `CLI_REPORT_PATH` and stating it exceeds the size limit.
+     - Open the file, re-check `file.metadata()` is a regular file, read at most `MAX_CLI_REPORT_BYTES + 1` bytes via `Read::take`, reject if read length exceeds `MAX_CLI_REPORT_BYTES`, and convert to UTF-8 returning `Error::Report` on invalid UTF-8.
+  4. TOML parse errors: return `Error::Report` referencing `CLI_REPORT_PATH` without including the host filesystem path or echoing raw secret/file contents into the retry prompt.
+
+Must still work:
+  - Existing `CliContainerDriver` tests: normal exit-0 report return, missing-report retry (2 attempts max), invalid-TOML retry, timeout removal, `.orrery` mask directory, and streamed output decoding.
+
+Drops: none
+
+Tests:
+  - `cli_container_rejects_symlink_report`: mock container creates a symlink at `out/report.toml` pointing to a separate file containing a sentinel string -> `run_turn` returns `Err(Error::Report { .. })` and neither the error nor any retry prompt contains the sentinel string or the host path.
+  - `cli_container_rejects_non_regular_report`: mock container creates a directory at `out/report.toml` -> `run_turn` returns `Err(Error::Report { .. })` stating it must be a regular file.
+  - `cli_container_rejects_oversized_report`: mock container writes `MAX_CLI_REPORT_BYTES as usize + 1` bytes to `out/report.toml` -> `run_turn` returns `Err(Error::Report { .. })` mentioning size limit.
+  - `cli_container_rejects_nonzero_exit_status`: mock container writes a valid `report.toml` but returns exit status `1` -> `run_turn` returns `Err(Error::Agent { .. })` mentioning status `1` after a single container run (no retry).
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'MAX_CLI_REPORT_BYTES' crates/orrery-core/src/llm.rs && grep -q 'symlink_metadata' crates/orrery-core/src/llm.rs && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -cE '^llm::tests::(cli_container_rejects_symlink_report|cli_container_rejects_non_regular_report|cli_container_rejects_oversized_report|cli_container_rejects_nonzero_exit_status): test$')" -eq 4
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 172: Add `xox` Slack Redaction and Pre-Prefix Boundary Checks (`BUG-0033`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 172: add `xox` Slack token redaction, pre-prefix alphanumeric boundary checks, and `SecretRedactor::register` deduplication (`BUG-0033`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/security.rs
+  - crates/orrery-core/src/config.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/security.rs:161-240 (`SecretRedactor`, `redact_prefixed`)
+  - crates/orrery-core/src/config.rs:21 (`EMBEDDED_SECRET_PATTERNS`), 1626-1636 (`secret_token_match`), 1813-1824 (`check_no_embedded_secret`)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not weaken any existing secret pattern or length threshold.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 175);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: `SecretRedactor` redacts Slack `xox` tokens, avoids corrupting ordinary words containing `sk-`/`xox` mid-word, deduplicates registered secrets, and `config::check_no_embedded_secret` uses the same pre-prefix boundary check so valid IDs like `task-1`, `disk-check`, and `flask-api` are accepted.
+
+Contract & Behavior:
+  1. `crates/orrery-core/src/security.rs`:
+     - `SecretRedactor::register`: skip pushing if an identical secret (`s.expose() == secret.expose()`) is already stored in `self.secrets`.
+     - `SecretRedactor::redact`: add `"xox"` redaction via `redact_prefixed(&out, "xox", 8, |c| c.is_ascii_alphanumeric() || c == '-')`.
+     - `redact_prefixed`: only treat a prefix match at byte index `idx` as a secret candidate if `idx == 0` or the character immediately preceding `idx` is NOT ASCII alphanumeric (`!prev.is_ascii_alphanumeric()`). When a match is skipped due to a preceding alphanumeric character, keep the prefix verbatim and continue scanning the remainder of the string so subsequent valid tokens in the same string are still redacted.
+  2. `crates/orrery-core/src/config.rs`:
+     - `check_no_embedded_secret(field, value)`: use `secret_token_match(value)` (which enforces `idx == 0 || !bytes[idx - 1].is_ascii_alphanumeric()`) instead of raw `value.contains(pattern)`.
+
+Must still work:
+  - All existing `security::tests::*` (`redacts_bearer_token`, `redacts_sk_key_at_min_length`, `redacts_google_key`, `redacts_github_token`, `multiple_matches_in_one_line`, `plain_text_unchanged`) and existing `config::tests::*` embedded-secret rejections.
+
+Drops: none
+
+Tests:
+  - `redacts_slack_xox_token` (`crates/orrery-core/src/security.rs`): `SecretRedactor::new().redact("token=xoxb-1234567890-abc")` -> `"token=[REDACTED]"`; `"xox-1234"` (below 8 chars after `xox`) -> unchanged.
+  - `prefixed_redaction_respects_alphanumeric_boundary` (`crates/orrery-core/src/security.rs`): `"task-completed disk-check flask-api risk-analysis"` -> unchanged; `"task-completed key=sk-12345678 and xoxb-1234567890"` -> `"task-completed key=[REDACTED] and [REDACTED]"`; `"prefixxoxb-1234567890"` -> unchanged.
+  - `register_deduplicates_identical_secrets` (`crates/orrery-core/src/security.rs`): registering `"s3cr3t-value-xyz"` three times keeps only one entry in `redactor.secrets` and still redacts `"s3cr3t-value-xyz"`.
+  - `embedded_secret_check_allows_alphanumeric_prefix_words` (`crates/orrery-core/src/config.rs`): `check_no_embedded_secret` accepts `"task-1"`, `"disk-check"`, `"flask-api"` and rejects `"sk-12345678"`, `"key=sk-12345678"`, `"xoxb-1234567890"`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q '"xox"' crates/orrery-core/src/security.rs && grep -q 'secret_token_match(value)' crates/orrery-core/src/config.rs && test "$(cargo test -p orrery-core --lib --locked -- --list 2>/dev/null | grep -cE '^(security::tests::(redacts_slack_xox_token|prefixed_redaction_respects_alphanumeric_boundary|register_deduplicates_identical_secrets)|config::tests::embedded_secret_check_allows_alphanumeric_prefix_words): test$')" -eq 4
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 173: Root License Files, Crate Metadata, Release Profile, Toolchain & `.gitignore` (`TASK-0085`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 173: add `LICENSE-MIT`, `LICENSE-APACHE`, workspace/crate package metadata, `[profile.release]`, `rust-toolchain.toml`, and `.agents/` in `.gitignore` (`TASK-0085`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - LICENSE-MIT (NEW)
+  - LICENSE-APACHE (NEW)
+  - rust-toolchain.toml (NEW)
+  - .gitignore
+  - Cargo.toml
+  - crates/orrery-core/Cargo.toml
+  - crates/orrery-tui/Cargo.toml
+  - crates/orrery-cli/Cargo.toml
+READ_ONLY_REFS:
+  - Cargo.toml:1-45 (workspace package and lints)
+  - .gitignore:1-11
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not add, remove, or change any dependency versions or touch `Cargo.lock`.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 175);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Repository and workspace manifests carry complete MIT/Apache-2.0 license files, package metadata, release build profile, pinned Rust toolchain file, and `.agents/` gitignore rule.
+
+Contract & Behavior:
+  1. `LICENSE-MIT` (NEW) and `LICENSE-APACHE` (NEW): add standard MIT License and Apache License, Version 2.0 texts at repository root matching `license = "MIT OR Apache-2.0"`.
+  2. `rust-toolchain.toml` (NEW): pin `channel = "1.99.1"` with `components = ["rustfmt", "clippy"]`.
+  3. `.gitignore`: add `.agents/` entry.
+  4. Root `Cargo.toml`:
+     - Under `[workspace.package]`, add `authors = ["Orrery Contributors"]`, `repository = "https://github.com/TheInfoMoose/Orrery"`, `homepage = "https://github.com/TheInfoMoose/Orrery"`, `documentation = "https://github.com/TheInfoMoose/Orrery"`, `readme = "README.md"`, `keywords = ["llm", "agents", "workflow", "tui", "mcp"]`, `categories = ["command-line-utilities", "development-tools"]`.
+     - Add `[profile.release]` with `strip = true` and `lto = "thin"`.
+  5. `crates/orrery-core/Cargo.toml`, `crates/orrery-tui/Cargo.toml`, `crates/orrery-cli/Cargo.toml`: inherit `authors.workspace = true`, `repository.workspace = true`, `homepage.workspace = true`, `documentation.workspace = true`, `readme.workspace = true`, `keywords.workspace = true`, `categories.workspace = true`, and add a concise plain-technical `description = "..."` to each crate.
+
+Must still work:
+  - All `--locked` cargo commands and `cargo build --release --workspace --locked` succeed without modifying `Cargo.lock`.
+
+Drops: none
+
+Tests:
+  - `cargo build --release --workspace --locked`: compiles all workspace crates with the new `[profile.release]` and metadata -> exits 0.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo build --release --workspace --locked && test -f LICENSE-MIT && test -f LICENSE-APACHE && test -f rust-toolchain.toml && grep -qx '\.agents/' .gitignore && grep -q '^\[profile\.release\]' Cargo.toml && grep -q '^description = ' crates/orrery-core/Cargo.toml && grep -q '^description = ' crates/orrery-tui/Cargo.toml && grep -q '^description = ' crates/orrery-cli/Cargo.toml
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 174: Add `#[command(version)]` and `about` to CLI Parser (`TASK-0086`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 174: enable `#[command(version, about)]` on `Cli` so `orrery --version` and `orrery --help` report package metadata (`TASK-0086`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-cli/src/args.rs
+  - crates/orrery-cli/tests/cli_smoke.rs
+READ_ONLY_REFS:
+  - crates/orrery-cli/src/args.rs:8-17 (`Cli` parser definition)
+  - crates/orrery-cli/Cargo.toml:1-12 (`description`, `version`)
+  - crates/orrery-cli/tests/cli_smoke.rs:1-77
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not alter any subcommand flags or argument parsing semantics.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 175);' crates/orrery-core/src/plan.rs && grep -q '^description = ' crates/orrery-cli/Cargo.toml
+
+[MUTATION_SPEC]
+Goal: Running `orrery --version` or `orrery -V` prints `orrery <version>` and exits 0, and `orrery --help` includes the crate's `about` description.
+
+Contract & Behavior:
+  1. `crates/orrery-cli/src/args.rs`: update the `Cli` attribute from `#[command(name = "orrery")]` to `#[command(name = "orrery", version, about)]`.
+
+Must still work:
+  - All existing CLI argument parsing tests in `crates/orrery-cli/src/args.rs` and `init_ingest_show_status_exit_zero` in `crates/orrery-cli/tests/cli_smoke.rs`.
+
+Drops: none
+
+Tests:
+  - `version_flag_prints_package_version` (`crates/orrery-cli/tests/cli_smoke.rs`): executes `orrery --version` -> exits 0 and stdout contains `"orrery"` and `env!("CARGO_PKG_VERSION")`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'command(name = "orrery", version, about)' crates/orrery-cli/src/args.rs && test "$(cargo test -p orrery-cli --test cli_smoke --locked -- --list 2>/dev/null | grep -cE '^version_flag_prints_package_version: test$')" -eq 1
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 175: Upgrade CI Workflow with `cargo deny`, `llvm-cov`, `live-backends`, and `--release` (`TASK-0087`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 175: add `cargo deny`, `live-backends` compile check, `cargo llvm-cov` 80% floor, and `--release` build to `.github/workflows/ci.yml` (`TASK-0087`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - .github/workflows/ci.yml
+READ_ONLY_REFS:
+  - .github/workflows/ci.yml:1-33
+  - deny.toml:1-38
+  - rust-toolchain.toml
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not weaken existing `fmt`, `clippy`, or `test` steps or lower the 80% line-coverage floor.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 175);' crates/orrery-core/src/plan.rs && ! grep -A2 'name = "url"' Cargo.lock | grep -q 'version = "2\.5\.8"' && grep -q '^\[profile\.release\]' Cargo.toml
+
+[MUTATION_SPEC]
+Goal: GitHub Actions CI continuously enforces advisory/license checks, `live-backends` compilation, the 80% workspace line-coverage floor, and release-mode compilation on every push and pull request.
+
+Contract & Behavior:
+  1. `.github/workflows/ci.yml`:
+     - Ensure the Rust toolchain installation includes `llvm-tools-preview` alongside `rustfmt` and `clippy`.
+     - Install `cargo-deny` and `cargo-llvm-cov` (`cargo install --locked cargo-deny cargo-llvm-cov`).
+     - Keep existing `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, and `cargo test --workspace --locked` steps.
+     - Add steps running:
+       - `cargo deny --locked check`
+       - `cargo check -p orrery-core --all-targets --features live-backends --locked`
+       - `cargo llvm-cov --workspace --locked --fail-under-lines 80`
+       - `cargo build --release --workspace --locked`
+
+Must still work:
+  - Existing workflow triggers (`push` to `main`, `pull_request`), `permissions: contents: read`, and `concurrency` settings remain intact.
+
+Drops: none
+
+Tests:
+  - Local verification in `POST_GATE` runs `cargo deny --offline --locked check`, `cargo check -p orrery-core --all-targets --features live-backends --locked`, `cargo llvm-cov --workspace --locked --fail-under-lines 80`, and `cargo build --release --workspace --locked` -> all exit 0.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny --offline --locked check && cargo check -p orrery-core --all-targets --features live-backends --locked && cargo llvm-cov --workspace --locked --fail-under-lines 80 && cargo build --release --workspace --locked && grep -Fq 'cargo deny --locked check' .github/workflows/ci.yml && grep -Fq 'cargo check -p orrery-core --all-targets --features live-backends --locked' .github/workflows/ci.yml && grep -Fq 'cargo llvm-cov --workspace --locked --fail-under-lines 80' .github/workflows/ci.yml && grep -Fq 'cargo build --release --workspace --locked' .github/workflows/ci.yml
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
 ```
