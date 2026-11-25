@@ -122,7 +122,7 @@ created_at = "2026-11-25T01:33:33Z"
 [[items.tasks]]
 id = "TASK-0092"
 title = "Update url to >=2.5.9 in Cargo.lock (BUG-0030)"
-status = "open"
+status = "pending"
 severity = "medium"
 created_at = "2026-11-25T19:15:34Z"
 
