@@ -75,3 +75,23 @@ fn init_ingest_show_status_exit_zero() {
     assert!(status_stdout.contains("1: first"));
     assert!(status_stdout.contains("2: second"));
 }
+
+#[test]
+fn version_flag_prints_package_version() {
+    let bin = env!("CARGO_BIN_EXE_orrery");
+    let out = Command::new(bin)
+        .arg("--version")
+        .output()
+        .expect("run --version");
+    assert!(
+        out.status.success(),
+        "--version failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("orrery"), "unexpected stdout: {stdout:?}");
+    assert!(
+        stdout.contains(env!("CARGO_PKG_VERSION")),
+        "unexpected stdout: {stdout:?}"
+    );
+}

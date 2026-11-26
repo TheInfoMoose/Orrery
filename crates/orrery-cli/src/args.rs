@@ -6,7 +6,7 @@ use orrery_core::config::{
 };
 
 #[derive(Debug, Clone, PartialEq, Parser)]
-#[command(name = "orrery")]
+#[command(name = "orrery", version, about)]
 pub struct Cli {
     #[arg(long, global = true, default_value = ".")]
     pub project: PathBuf,
