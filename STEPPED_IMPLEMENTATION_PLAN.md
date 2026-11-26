@@ -9932,7 +9932,7 @@ Halt immediately after POST_GATE exits 0 and report verification status.
 ### STEP 169: Update `url` to `>=2.5.9` in `Cargo.lock` (`BUG-0030`)
 
 * **Recommended Command:** `/goal`
-* **Restaged:** 1
+* **Restaged:** 2
 
 ```text
 [STEP_ID]
@@ -10132,6 +10132,7 @@ Halt immediately after POST_GATE exits 0 and report verification status.
 ### STEP 173: Root License Files, Crate Metadata, Release Profile, Toolchain & `.gitignore` (`TASK-0085`)
 
 * **Recommended Command:** `/goal`
+* **Restaged:** 1
 
 ```text
 [STEP_ID]
@@ -10186,6 +10187,7 @@ Halt immediately after POST_GATE exits 0 and report verification status.
 ### STEP 174: Add `#[command(version)]` and `about` to CLI Parser (`TASK-0086`)
 
 * **Recommended Command:** `/goal`
+* **Restaged:** 1
 
 ```text
 [STEP_ID]
@@ -10229,6 +10231,7 @@ Halt immediately after POST_GATE exits 0 and report verification status.
 ### STEP 175: Upgrade CI Workflow with `cargo deny`, `llvm-cov`, `live-backends`, and `--release` (`TASK-0087`)
 
 * **Recommended Command:** `/goal`
+* **Restaged:** 1
 
 ```text
 [STEP_ID]
