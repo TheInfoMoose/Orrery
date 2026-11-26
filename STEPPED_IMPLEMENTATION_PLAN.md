@@ -9891,6 +9891,7 @@ Halt and report if any POST_GATE command fails after two fix attempts, if a chan
 ### STEP 168: Step-Heading Count for Phase Z
 
 * **Recommended Command:** `/goal`
+* **Restaged:** 1
 
 ```text
 [STEP_ID]
@@ -9931,6 +9932,7 @@ Halt immediately after POST_GATE exits 0 and report verification status.
 ### STEP 169: Update `url` to `>=2.5.9` in `Cargo.lock` (`BUG-0030`)
 
 * **Recommended Command:** `/goal`
+* **Restaged:** 1
 
 ```text
 [STEP_ID]
@@ -9973,6 +9975,7 @@ Halt immediately after POST_GATE exits 0 and report verification status.
 ### STEP 170: Shared Loopback-Safe `reqwest` Client Builder (`BUG-0031`)
 
 * **Recommended Command:** `/goal`
+* **Restaged:** 1
 
 ```text
 [STEP_ID]
@@ -10026,6 +10029,7 @@ Halt immediately after POST_GATE exits 0 and report verification status.
 ### STEP 171: Harden `CliContainerDriver` `report.toml` Read and Exit Status (`BUG-0032`)
 
 * **Recommended Command:** `/goal`
+* **Restaged:** 1
 
 ```text
 [STEP_ID]
