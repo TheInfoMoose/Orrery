@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0095"
 type = "task"
 title = "Add xox Slack redaction and pre-prefix boundary checks (BUG-0033)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-11-25T19:15:34Z"
-updated_at = "2026-11-25T19:15:34Z"
+updated_at = "2026-11-26T02:58:12Z"
 source_ref = "STEP 172"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 5
 iteration_count = 1
+last_timer_session = "TASK-0095@2026-11-26T02:53:06Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-26"
+commit = "40d5f64"
+summary = "STEP 172: Add `xox` Slack Redaction and Pre-Prefix Boundary Checks (`BUG-0033`) (phased check PASS)"
