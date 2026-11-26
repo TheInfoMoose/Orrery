@@ -4,18 +4,22 @@ schema_version = 2
 id = "TASK-0092"
 type = "task"
 title = "Update url to >=2.5.9 in Cargo.lock (BUG-0030)"
-status = "pending"
+status = "closed"
 severity = "medium"
 scope_ref = "inbox"
 created_at = "2026-11-25T19:15:34Z"
-updated_at = "2026-11-26T02:34:27Z"
+updated_at = "2026-11-26T14:34:52Z"
 source_ref = "STEP 169"
 
 [effort]
-logged_time_minutes = 30
+logged_time_minutes = 37
 iteration_count = 1
-last_timer_session = "TASK-0092@2026-11-26T02:03:58Z"
+last_timer_session = "TASK-0092@2026-11-26T14:27:49Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-26"
+commit = "2f4898c"
+summary = "STEP 169: Update `url` to `>=2.5.9` in `Cargo.lock` (`BUG-0030`) (phased check PASS)"
