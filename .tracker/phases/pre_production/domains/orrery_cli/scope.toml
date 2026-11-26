@@ -183,6 +183,6 @@ created_at = "2026-11-25T01:33:32Z"
 [[items.tasks]]
 id = "TASK-0097"
 title = "Add #[command(version)] and about to CLI parser (TASK-0086)"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-25T19:15:35Z"
