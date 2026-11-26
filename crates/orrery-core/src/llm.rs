@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::path::PathBuf;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -29,6 +30,7 @@ use crate::{Error, Result};
 
 pub const SUBMIT_REPORT_TOOL: &str = "submit_report";
 pub const CLI_REPORT_PATH: &str = "/orrery/out/report.toml";
+const MAX_CLI_REPORT_BYTES: u64 = 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AgentInvocation {
@@ -1260,16 +1262,10 @@ impl AgentDriver for CliContainerDriver {
         for _attempt in 0..2 {
             // A report left from an earlier turn (or a crash) must never be
             // read as this run's output.
-            match std::fs::remove_file(&report_path) {
-                Ok(()) => {}
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-                Err(source) => {
-                    return Err(Error::Io {
-                        path: report_path.clone(),
-                        source,
-                    });
-                }
-            }
+            remove_report_path(&report_path).map_err(|source| Error::Io {
+                path: report_path.clone(),
+                source,
+            })?;
             atomic_write(&prompt_path, current_prompt.as_bytes())?;
 
             let mut env = Vec::new();
@@ -1341,28 +1337,32 @@ impl AgentDriver for CliContainerDriver {
             };
 
             self.backend.remove(&name).await?;
-            let _exit_status = exit_res?;
+            let exit_status = exit_res?;
+            if exit_status.code != 0 {
+                let _ = remove_report_path(&report_path);
+                return Err(Error::Agent {
+                    agent_id: inv.agent.agent_id.clone(),
+                    message: format!("container exited with status {}", exit_status.code),
+                });
+            }
 
-            let parsed_report = match std::fs::read_to_string(&report_path) {
-                Ok(raw) => toml::from_str::<AgentReport>(&raw)
-                    .map_err(|err| Error::Report {
-                        message: format!("invalid report TOML: {err}"),
-                    })
-                    .and_then(|report| {
-                        report.validate_for_role(&inv.role, inv.stage_count)?;
-                        Ok(report)
-                    }),
-                // Container path only: this message goes into the retry prompt
-                // and the live stream, so the host path must not appear.
-                Err(err) => Err(Error::Report {
-                    message: format!("missing report at {CLI_REPORT_PATH}: {}", err.kind()),
-                }),
-            };
+            let parsed_report = read_cli_report(&report_path).and_then(|raw| {
+                // Container path and parser diagnostic message only: never
+                // include host paths or echo raw file contents into prompts.
+                let report = toml::from_str::<AgentReport>(&raw).map_err(|err| Error::Report {
+                    message: format!(
+                        "invalid report TOML at {CLI_REPORT_PATH}: {}",
+                        err.message()
+                    ),
+                })?;
+                report.validate_for_role(&inv.role, inv.stage_count)?;
+                Ok(report)
+            });
 
             match parsed_report {
                 Ok(report) => return Ok(report),
                 Err(err) => {
-                    let _ = std::fs::remove_file(&report_path);
+                    let _ = remove_report_path(&report_path);
                     current_prompt =
                         format!("{base_prompt}\n\n# Previous report was invalid\n{err}");
                     last_error = match err {
@@ -1377,6 +1377,75 @@ impl AgentDriver for CliContainerDriver {
 
         Err(last_error)
     }
+}
+
+fn remove_report_path(report_path: &Path) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(report_path) {
+        Ok(meta) if meta.file_type().is_dir() => std::fs::remove_dir_all(report_path),
+        Ok(_) => std::fs::remove_file(report_path),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    }
+}
+
+fn read_cli_report(report_path: &Path) -> Result<String> {
+    let meta = std::fs::symlink_metadata(report_path).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::NotFound {
+            Error::Report {
+                message: format!("missing report at {CLI_REPORT_PATH}: {}", err.kind()),
+            }
+        } else {
+            Error::Report {
+                message: format!("cannot inspect report at {CLI_REPORT_PATH}: {}", err.kind()),
+            }
+        }
+    })?;
+
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(Error::Report {
+            message: format!("report at {CLI_REPORT_PATH} must be a regular file"),
+        });
+    }
+
+    if meta.len() > MAX_CLI_REPORT_BYTES {
+        return Err(Error::Report {
+            message: format!(
+                "report at {CLI_REPORT_PATH} exceeds size limit of {MAX_CLI_REPORT_BYTES} bytes"
+            ),
+        });
+    }
+
+    let file = std::fs::File::open(report_path).map_err(|err| Error::Report {
+        message: format!("cannot open report at {CLI_REPORT_PATH}: {}", err.kind()),
+    })?;
+
+    let open_meta = file.metadata().map_err(|err| Error::Report {
+        message: format!("cannot inspect report at {CLI_REPORT_PATH}: {}", err.kind()),
+    })?;
+    if !open_meta.file_type().is_file() {
+        return Err(Error::Report {
+            message: format!("report at {CLI_REPORT_PATH} must be a regular file"),
+        });
+    }
+
+    let mut buf = Vec::new();
+    file.take(MAX_CLI_REPORT_BYTES + 1)
+        .read_to_end(&mut buf)
+        .map_err(|err| Error::Report {
+            message: format!("cannot read report at {CLI_REPORT_PATH}: {}", err.kind()),
+        })?;
+
+    if (buf.len() as u64) > MAX_CLI_REPORT_BYTES {
+        return Err(Error::Report {
+            message: format!(
+                "report at {CLI_REPORT_PATH} exceeds size limit of {MAX_CLI_REPORT_BYTES} bytes"
+            ),
+        });
+    }
+
+    String::from_utf8(buf).map_err(|_| Error::Report {
+        message: format!("report at {CLI_REPORT_PATH} is not valid UTF-8"),
+    })
 }
 
 #[cfg(test)]
@@ -3934,5 +4003,183 @@ mod tests {
             ValidationMode::GateAndOperator,
         );
         assert!(!gate_text.contains("says a gate failed"));
+    }
+
+    #[tokio::test]
+    async fn cli_container_rejects_symlink_report() {
+        let tmp = TempDir::new().unwrap();
+        let hub = LiveStreamHub::new(
+            tmp.path().join("logs"),
+            LiveStreamConfig::default(),
+            Arc::new(SecretRedactor::new()),
+        )
+        .unwrap();
+        let mcp = McpGatekeeper::new();
+        let secrets = Arc::new(crate::security::InMemorySecretStore::new());
+        let backend = Arc::new(crate::docker::MockContainerBackend::new());
+
+        let sentinel = "SENTINEL_HOST_SECRET_9999";
+        let target_path = tmp.path().join("host-sentinel.txt");
+        std::fs::write(&target_path, sentinel).unwrap();
+
+        let prompts: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let prompts_clone = prompts.clone();
+        let target_clone = target_path.clone();
+
+        backend.set_run_script(Box::new(move |spec, stdin| {
+            prompts_clone
+                .lock()
+                .unwrap()
+                .push(String::from_utf8_lossy(stdin).into_owned());
+            let out_host = find_mount_host(spec, "/orrery/out");
+            std::os::unix::fs::symlink(&target_clone, out_host.join("report.toml")).unwrap();
+            (Vec::new(), 0)
+        }));
+
+        let driver = CliContainerDriver::new(backend, secrets, tmp.path().to_path_buf());
+        let inv = sample_cli_invocation("cli-coder", WorkspaceMount::ReadOnly, 30, None);
+        let err = driver.run_turn(&inv, &mcp, &hub).await.unwrap_err();
+
+        match &err {
+            Error::Report { message } => {
+                assert!(message.contains(CLI_REPORT_PATH), "unexpected: {message}");
+                assert!(message.contains("regular file"), "unexpected: {message}");
+            }
+            other => panic!("expected Error::Report, got {other:?}"),
+        }
+
+        let host_root = tmp.path().to_string_lossy().into_owned();
+        let err_str = err.to_string();
+        assert!(!err_str.contains(sentinel));
+        assert!(!err_str.contains(&host_root));
+
+        let recorded = prompts.lock().unwrap().clone();
+        assert_eq!(recorded.len(), 2);
+        for prompt in &recorded {
+            assert!(!prompt.contains(sentinel));
+            assert!(!prompt.contains(&host_root));
+        }
+        assert!(target_path.exists());
+    }
+
+    #[tokio::test]
+    async fn cli_container_rejects_non_regular_report() {
+        let tmp = TempDir::new().unwrap();
+        let hub = LiveStreamHub::new(
+            tmp.path().join("logs"),
+            LiveStreamConfig::default(),
+            Arc::new(SecretRedactor::new()),
+        )
+        .unwrap();
+        let mcp = McpGatekeeper::new();
+        let secrets = Arc::new(crate::security::InMemorySecretStore::new());
+        let backend = Arc::new(crate::docker::MockContainerBackend::new());
+
+        backend.set_run_script(Box::new(|spec, _stdin| {
+            let out_host = find_mount_host(spec, "/orrery/out");
+            std::fs::create_dir(out_host.join("report.toml")).unwrap();
+            (Vec::new(), 0)
+        }));
+
+        let driver = CliContainerDriver::new(backend, secrets, tmp.path().to_path_buf());
+        let inv = sample_cli_invocation("cli-coder", WorkspaceMount::ReadOnly, 30, None);
+        let err = driver.run_turn(&inv, &mcp, &hub).await.unwrap_err();
+
+        match err {
+            Error::Report { message } => {
+                assert!(message.contains(CLI_REPORT_PATH), "unexpected: {message}");
+                assert!(message.contains("regular file"), "unexpected: {message}");
+            }
+            other => panic!("expected Error::Report, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn cli_container_rejects_oversized_report() {
+        let tmp = TempDir::new().unwrap();
+        let hub = LiveStreamHub::new(
+            tmp.path().join("logs"),
+            LiveStreamConfig::default(),
+            Arc::new(SecretRedactor::new()),
+        )
+        .unwrap();
+        let mcp = McpGatekeeper::new();
+        let secrets = Arc::new(crate::security::InMemorySecretStore::new());
+        let backend = Arc::new(crate::docker::MockContainerBackend::new());
+
+        backend.set_run_script(Box::new(|spec, _stdin| {
+            let out_host = find_mount_host(spec, "/orrery/out");
+            let oversized = vec![b'a'; MAX_CLI_REPORT_BYTES as usize + 1];
+            std::fs::write(out_host.join("report.toml"), oversized).unwrap();
+            (Vec::new(), 0)
+        }));
+
+        let driver = CliContainerDriver::new(backend, secrets, tmp.path().to_path_buf());
+        let inv = sample_cli_invocation("cli-coder", WorkspaceMount::ReadOnly, 30, None);
+        let err = driver.run_turn(&inv, &mcp, &hub).await.unwrap_err();
+
+        match err {
+            Error::Report { message } => {
+                assert!(message.contains(CLI_REPORT_PATH), "unexpected: {message}");
+                assert!(message.contains("size limit"), "unexpected: {message}");
+            }
+            other => panic!("expected Error::Report, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn cli_container_rejects_nonzero_exit_status() {
+        let tmp = TempDir::new().unwrap();
+        let hub = LiveStreamHub::new(
+            tmp.path().join("logs"),
+            LiveStreamConfig::default(),
+            Arc::new(SecretRedactor::new()),
+        )
+        .unwrap();
+        let mcp = McpGatekeeper::new();
+        let secrets = Arc::new(crate::security::InMemorySecretStore::new());
+        let backend = Arc::new(crate::docker::MockContainerBackend::new());
+
+        backend.set_run_script(Box::new(|spec, _stdin| {
+            let out_host = find_mount_host(spec, "/orrery/out");
+            let report = AgentReport {
+                status: ReportStatus::Complete,
+                summary: "Should be ignored on nonzero exit.".to_string(),
+                feedback: None,
+                artifacts: Vec::new(),
+                target_stage: None,
+                allocations: Vec::new(),
+            };
+            std::fs::write(
+                out_host.join("report.toml"),
+                toml::to_string(&report).unwrap(),
+            )
+            .unwrap();
+            (Vec::new(), 1)
+        }));
+
+        let driver = CliContainerDriver::new(backend.clone(), secrets, tmp.path().to_path_buf());
+        let inv = sample_cli_invocation("cli-coder", WorkspaceMount::ReadOnly, 30, None);
+        let err = driver.run_turn(&inv, &mcp, &hub).await.unwrap_err();
+
+        match err {
+            Error::Agent { agent_id, message } => {
+                assert_eq!(agent_id, "cli-coder");
+                assert!(message.contains('1'), "unexpected: {message}");
+            }
+            other => panic!("expected Error::Agent, got {other:?}"),
+        }
+
+        let run_calls = backend
+            .calls()
+            .into_iter()
+            .filter(|c| matches!(c, crate::docker::MockCall::RunToCompletion { .. }))
+            .count();
+        assert_eq!(run_calls, 1);
+
+        let report_path = agent_io_dir(tmp.path(), &inv.run_id, &inv.agent.agent_id)
+            .join("out")
+            .join("report.toml");
+        assert!(!report_path.exists());
     }
 }
