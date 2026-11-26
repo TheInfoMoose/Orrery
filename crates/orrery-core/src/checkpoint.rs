@@ -410,8 +410,14 @@ impl WorkflowCheckpoint {
         }
 
         if new_len < old_len {
-            for i in new_len..old_len {
-                if self.step_statuses[i] != StepStatus::Pending {
+            for (i, status) in self
+                .step_statuses
+                .iter()
+                .enumerate()
+                .take(old_len)
+                .skip(new_len)
+            {
+                if *status != StepStatus::Pending {
                     let step_number = i + 1;
                     return Err(Error::Engine {
                         step_number,
