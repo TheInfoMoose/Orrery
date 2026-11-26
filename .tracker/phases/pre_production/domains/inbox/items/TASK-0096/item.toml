@@ -4,11 +4,11 @@ schema_version = 2
 id = "TASK-0096"
 type = "task"
 title = "Root LICENSE files, crate metadata, release profile, toolchain, .gitignore (TASK-0085)"
-status = "open"
+status = "pending"
 severity = "medium"
 scope_ref = "inbox"
 created_at = "2026-11-25T19:15:35Z"
-updated_at = "2026-11-25T19:15:35Z"
+updated_at = "2026-11-26T03:26:12Z"
 source_ref = "STEP 173"
 
 [effort]
