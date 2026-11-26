@@ -1811,14 +1811,12 @@ fn validate_container_image(image: &str, field: &str) -> Result<()> {
 }
 
 fn check_no_embedded_secret(field: &str, value: &str) -> Result<()> {
-    for pattern in EMBEDDED_SECRET_PATTERNS {
-        if value.contains(pattern) {
-            return Err(Error::Security {
-                message: format!(
-                    "field '{field}' appears to contain an embedded secret matching '{pattern}'"
-                ),
-            });
-        }
+    if let Some(pattern) = secret_token_match(value) {
+        return Err(Error::Security {
+            message: format!(
+                "field '{field}' appears to contain an embedded secret matching '{pattern}'"
+            ),
+        });
     }
     Ok(())
 }
@@ -5811,6 +5809,24 @@ max_context_tokens = 1024
         .unwrap()
         .clone();
         validate_tool_args(&args, "hooks.on_step_start.args").unwrap();
+    }
+
+    #[test]
+    fn embedded_secret_check_allows_alphanumeric_prefix_words() {
+        for allowed in ["task-1", "disk-check", "flask-api"] {
+            check_no_embedded_secret("agent.id", allowed)
+                .unwrap_or_else(|e| panic!("expected '{allowed}' to be accepted, got {e:?}"));
+        }
+
+        for rejected in ["sk-12345678", "key=sk-12345678", "xoxb-1234567890"] {
+            assert!(
+                matches!(
+                    check_no_embedded_secret("agent.id", rejected),
+                    Err(Error::Security { .. })
+                ),
+                "expected '{rejected}' to be rejected"
+            );
+        }
     }
 
     #[test]

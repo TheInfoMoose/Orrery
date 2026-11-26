@@ -175,6 +175,9 @@ impl SecretRedactor {
         let mut guard = self.secrets.write().map_err(|_| Error::Security {
             message: "SecretRedactor lock poisoned".into(),
         })?;
+        if guard.iter().any(|s| s.expose() == secret.expose()) {
+            return Ok(());
+        }
         guard.push(SecretValue::new(secret.expose()));
         guard.sort_by_key(|s| Reverse(s.len()));
         Ok(())
@@ -200,6 +203,7 @@ impl SecretRedactor {
             c.is_ascii_alphanumeric() || c == '_' || c == '-'
         });
         out = redact_prefixed(&out, "ghp_", 20, |c| c.is_ascii_alphanumeric());
+        out = redact_prefixed(&out, "xox", 8, |c| c.is_ascii_alphanumeric() || c == '-');
 
         Ok(out)
     }
@@ -212,6 +216,16 @@ fn redact_prefixed(text: &str, prefix: &str, min_len: usize, allowed: fn(char) -
     while let Some(idx) = remaining.find(prefix) {
         out.push_str(&remaining[..idx]);
         let after_prefix = &remaining[idx + prefix.len()..];
+
+        if out
+            .chars()
+            .next_back()
+            .is_some_and(|prev| prev.is_ascii_alphanumeric())
+        {
+            out.push_str(prefix);
+            remaining = after_prefix;
+            continue;
+        }
 
         let mut run_chars = 0usize;
         let mut run_bytes = 0usize;
@@ -490,5 +504,59 @@ mod tests {
         let input = "cargo test passed in 3.2s";
         let redacted = redactor.redact(input).expect("redact should succeed");
         assert_eq!(redacted, input);
+    }
+
+    #[test]
+    fn redacts_slack_xox_token() {
+        let redactor = SecretRedactor::new();
+        let redacted = redactor
+            .redact("token=xoxb-1234567890-abc")
+            .expect("redact should succeed");
+        assert_eq!(redacted, "token=[REDACTED]");
+
+        let below_min = redactor.redact("xox-1234").expect("redact should succeed");
+        assert_eq!(below_min, "xox-1234");
+    }
+
+    #[test]
+    fn prefixed_redaction_respects_alphanumeric_boundary() {
+        let redactor = SecretRedactor::new();
+
+        let ordinary = "task-completed disk-check flask-api risk-analysis";
+        assert_eq!(
+            redactor.redact(ordinary).expect("redact should succeed"),
+            ordinary
+        );
+
+        let mixed = "task-completed key=sk-12345678 and xoxb-1234567890";
+        assert_eq!(
+            redactor.redact(mixed).expect("redact should succeed"),
+            "task-completed key=[REDACTED] and [REDACTED]"
+        );
+
+        let prefixed_xox = "prefixxoxb-1234567890";
+        assert_eq!(
+            redactor
+                .redact(prefixed_xox)
+                .expect("redact should succeed"),
+            prefixed_xox
+        );
+    }
+
+    #[test]
+    fn register_deduplicates_identical_secrets() {
+        let redactor = SecretRedactor::new();
+        let secret = SecretValue::new("s3cr3t-value-xyz");
+        redactor.register(&secret).expect("first register");
+        redactor.register(&secret).expect("second register");
+        redactor.register(&secret).expect("third register");
+
+        let count = redactor.secrets.read().expect("read secrets").len();
+        assert_eq!(count, 1);
+
+        let redacted = redactor
+            .redact("s3cr3t-value-xyz")
+            .expect("redact should succeed");
+        assert_eq!(redacted, REDACTED);
     }
 }
