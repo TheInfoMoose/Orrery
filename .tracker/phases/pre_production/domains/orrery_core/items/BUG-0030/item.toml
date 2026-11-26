@@ -2,11 +2,11 @@
 id = "BUG-0030"
 type = "bug"
 title = "Fix RUSTSEC-2026-0592 by updating url from 2.5.8 to >=2.5.9 in Cargo.lock"
-status = "pending"
+status = "closed"
 severity = "critical"
 scope_ref = "orrery_core"
 created_at = "2026-11-25T01:33:32Z"
-updated_at = "2026-11-25T01:33:32Z"
+updated_at = "2026-11-26T16:41:03Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-26"
+commit = "2f4898c"
+summary = "STEP 169: updated url to 2.5.9 in Cargo.lock (Phase Z review)"

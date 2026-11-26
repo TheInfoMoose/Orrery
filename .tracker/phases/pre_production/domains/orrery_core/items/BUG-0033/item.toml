@@ -2,11 +2,11 @@
 id = "BUG-0033"
 type = "bug"
 title = "Add xox Slack redaction and pre-prefix boundary checks to secret redactor and validator"
-status = "pending"
+status = "closed"
 severity = "high"
 scope_ref = "orrery_core"
 created_at = "2026-11-25T01:33:32Z"
-updated_at = "2026-11-25T01:33:32Z"
+updated_at = "2026-11-26T16:41:04Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-26"
+commit = "40d5f64"
+summary = "STEP 172: xox Slack redaction, pre-prefix boundary checks, register dedup (Phase Z review)"

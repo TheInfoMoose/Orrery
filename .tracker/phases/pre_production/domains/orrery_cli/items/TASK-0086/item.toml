@@ -4,11 +4,11 @@ schema_version = 2
 id = "TASK-0086"
 type = "task"
 title = "Add #[command(version)] and about metadata to CLI parser"
-status = "pending"
+status = "closed"
 severity = "high"
 scope_ref = "orrery_cli"
 created_at = "2026-11-25T01:33:32Z"
-updated_at = "2026-11-25T01:33:32Z"
+updated_at = "2026-11-26T16:41:04Z"
 
 [effort]
 logged_time_minutes = 0
@@ -16,4 +16,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-26"
+commit = "95d121d"
+summary = "STEP 174: added version and about to CLI parser (Phase Z review)"

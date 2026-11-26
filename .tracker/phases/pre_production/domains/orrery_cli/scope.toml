@@ -176,7 +176,7 @@ created_at = "2026-11-21T20:27:05Z"
 [[items.tasks]]
 id = "TASK-0086"
 title = "Add #[command(version)] and about metadata to CLI parser"
-status = "pending"
+status = "closed"
 severity = "high"
 created_at = "2026-11-25T01:33:32Z"
 

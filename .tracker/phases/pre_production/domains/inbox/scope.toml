@@ -101,7 +101,7 @@ created_at = "2026-11-22T00:24:15Z"
 [[items.tasks]]
 id = "TASK-0085"
 title = "Add root LICENSE files, crate package metadata, release profile, toolchain file, and .gitignore .agents/"
-status = "pending"
+status = "closed"
 severity = "high"
 created_at = "2026-11-25T01:33:32Z"
 

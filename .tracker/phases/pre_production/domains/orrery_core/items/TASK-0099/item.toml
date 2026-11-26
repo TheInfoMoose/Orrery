@@ -4,11 +4,11 @@ schema_version = 2
 id = "TASK-0099"
 type = "task"
 title = "Fix clippy::needless_range_loop in checkpoint.rs blocking POST_GATE"
-status = "pending"
+status = "closed"
 severity = "high"
 scope_ref = "orrery_core"
 created_at = "2026-11-25T19:30:32Z"
-updated_at = "2026-11-25T19:30:32Z"
+updated_at = "2026-11-26T16:41:04Z"
 
 [effort]
 logged_time_minutes = 0
@@ -16,4 +16,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-26"
+commit = "fdb256b"
+summary = "Fixed clippy::needless_range_loop in checkpoint.rs (Phase Z review)"

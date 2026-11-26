@@ -2,11 +2,11 @@
 id = "BUG-0031"
 type = "bug"
 title = "Bypass HTTP proxy for loopback endpoints in reqwest clients"
-status = "pending"
+status = "closed"
 severity = "high"
 scope_ref = "orrery_core"
 created_at = "2026-11-25T01:33:32Z"
-updated_at = "2026-11-25T01:33:32Z"
+updated_at = "2026-11-26T16:41:03Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-26"
+commit = "b419a26"
+summary = "STEP 170: shared loopback-safe reqwest client builder (Phase Z review)"
