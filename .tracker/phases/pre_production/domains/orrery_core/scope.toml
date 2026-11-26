@@ -523,7 +523,7 @@ created_at = "2026-11-25T19:15:34Z"
 [[items.tasks]]
 id = "TASK-0094"
 title = "Harden CliContainerDriver report.toml read and exit status (BUG-0032)"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-25T19:15:34Z"
 
