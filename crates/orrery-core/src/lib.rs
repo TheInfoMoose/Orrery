@@ -73,6 +73,80 @@ pub fn render_error(err: &dyn std::error::Error) -> String {
     out
 }
 
+/// Returns `true` for loopback hosts (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`, `[::1]`).
+pub(crate) fn is_loopback_host(host: &str) -> bool {
+    let unbracketed = host
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(host);
+    if let Ok(ip) = unbracketed.parse::<std::net::IpAddr>() {
+        return ip.is_loopback();
+    }
+
+    let normalized = host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase();
+    normalized == "localhost"
+        || normalized
+            .strip_suffix(".localhost")
+            .is_some_and(|prefix| !prefix.is_empty())
+}
+
+/// Builds a `reqwest::Client` that bypasses proxies for loopback hosts while
+/// respecting explicit proxy settings for non-loopback hosts.
+pub(crate) fn build_http_client_with_env(
+    http_proxy: Option<&str>,
+    https_proxy: Option<&str>,
+    all_proxy: Option<&str>,
+    no_proxy: Option<&str>,
+) -> reqwest::Client {
+    let clean = |v: Option<&str>| {
+        v.map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let http_proxy = clean(http_proxy);
+    let https_proxy = clean(https_proxy);
+    let all_proxy = clean(all_proxy);
+    let no_proxy_matcher = clean(no_proxy).and_then(|s| reqwest::NoProxy::from_string(&s));
+
+    let mut builder = reqwest::Client::builder().no_proxy();
+    if http_proxy.is_some() || https_proxy.is_some() || all_proxy.is_some() {
+        let proxy = reqwest::Proxy::custom(move |url| {
+            if url.host_str().is_some_and(is_loopback_host) {
+                return None;
+            }
+            match url.scheme() {
+                "http" => http_proxy.clone().or_else(|| all_proxy.clone()),
+                "https" => https_proxy.clone().or_else(|| all_proxy.clone()),
+                _ => all_proxy.clone(),
+            }
+        })
+        .no_proxy(no_proxy_matcher);
+        builder = builder.proxy(proxy);
+    }
+
+    builder.build().unwrap_or_else(|_| reqwest::Client::new())
+}
+
+/// Builds a loopback-safe `reqwest::Client` using standard proxy environment variables.
+pub(crate) fn build_http_client() -> reqwest::Client {
+    let env_var = |lower: &str, upper: &str| {
+        std::env::var(lower)
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| std::env::var(upper).ok().filter(|v| !v.trim().is_empty()))
+    };
+    let http_proxy = env_var("http_proxy", "HTTP_PROXY");
+    let https_proxy = env_var("https_proxy", "HTTPS_PROXY");
+    let all_proxy = env_var("all_proxy", "ALL_PROXY");
+    let no_proxy = env_var("no_proxy", "NO_PROXY");
+    build_http_client_with_env(
+        http_proxy.as_deref(),
+        https_proxy.as_deref(),
+        all_proxy.as_deref(),
+        no_proxy.as_deref(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use std::error::Error as StdError;
@@ -216,5 +290,68 @@ mod tests {
         let rendered = super::render_error(&err);
         assert!(rendered.starts_with(&err.to_string()));
         assert!(rendered.ends_with(": missing"));
+    }
+
+    #[test]
+    fn loopback_host_detection() {
+        for host in [
+            "localhost",
+            "LOCALHOST",
+            "localhost.",
+            "api.localhost",
+            "api.localhost.",
+            "127.0.0.1",
+            "127.0.0.2",
+            "::1",
+            "[::1]",
+        ] {
+            assert!(
+                super::is_loopback_host(host),
+                "expected {host:?} to be detected as loopback"
+            );
+        }
+
+        for host in ["example.com", "192.0.2.1", "10.0.0.1", "", ".localhost"] {
+            assert!(
+                !super::is_loopback_host(host),
+                "expected {host:?} not to be detected as loopback"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn http_client_bypasses_proxy_for_loopback() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind loopback listener");
+        let addr = listener.local_addr().expect("listener local addr");
+        let server = tokio::spawn(async move {
+            if let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf).await;
+                let _ = stream
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                    )
+                    .await;
+                let _ = stream.shutdown().await;
+            }
+        });
+
+        let client = super::build_http_client_with_env(
+            Some("http://192.0.2.1:9"),
+            Some("http://192.0.2.1:9"),
+            Some("http://192.0.2.1:9"),
+            None,
+        );
+        let resp = client
+            .get(format!("http://{addr}/health"))
+            .send()
+            .await
+            .expect("loopback request should bypass proxy");
+        assert_eq!(resp.status(), reqwest::StatusCode::OK);
+        let _ = server.await;
     }
 }

@@ -686,7 +686,7 @@ pub struct HttpChatDriver {
 impl HttpChatDriver {
     pub fn new(secrets: Arc<dyn SecretStore>, inference: Vec<InferenceConfig>) -> Self {
         Self {
-            client: reqwest::Client::new(),
+            client: crate::build_http_client(),
             secrets,
             inference,
             max_tool_calls: DEFAULT_MAX_TOOL_CALLS,

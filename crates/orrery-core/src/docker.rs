@@ -207,7 +207,7 @@ impl DockerInferenceControl {
         Self {
             containers,
             compose,
-            client: reqwest::Client::new(),
+            client: crate::build_http_client(),
         }
     }
 }

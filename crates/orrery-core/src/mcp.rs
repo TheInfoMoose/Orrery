@@ -624,7 +624,9 @@ impl RmcpTransport {
                         });
                     }
                 }
-                let transport = rmcp::transport::StreamableHttpClientTransport::from_config(cfg);
+                use rmcp::transport::StreamableHttpClientTransport;
+                let transport =
+                    StreamableHttpClientTransport::with_client(crate::build_http_client(), cfg);
                 tokio::time::timeout(MCP_CONNECT_TIMEOUT, rmcp::ServiceExt::serve((), transport))
                     .await
                     .map_err(|_| Error::Mcp {
