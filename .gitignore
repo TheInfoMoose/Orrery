@@ -9,3 +9,6 @@
 *~
 .idea/
 .vscode/
+
+# Agent local state
+.agents/

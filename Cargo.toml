@@ -7,6 +7,13 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.99.1"
 license = "MIT OR Apache-2.0"
+authors = ["Orrery Contributors"]
+repository = "https://github.com/TheInfoMoose/Orrery"
+homepage = "https://github.com/TheInfoMoose/Orrery"
+documentation = "https://github.com/TheInfoMoose/Orrery"
+readme = "README.md"
+keywords = ["llm", "agents", "workflow", "tui", "mcp"]
+categories = ["command-line-utilities", "development-tools"]
 
 [workspace.dependencies]
 async-trait = "0.1.92"
@@ -43,3 +50,7 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"
+
+[profile.release]
+strip = true
+lto = "thin"
