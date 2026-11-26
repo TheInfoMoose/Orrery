@@ -8,7 +8,7 @@ status = "pending"
 severity = "medium"
 scope_ref = "inbox"
 created_at = "2026-11-25T19:15:35Z"
-updated_at = "2026-11-26T03:26:13Z"
+updated_at = "2026-11-26T15:48:44Z"
 source_ref = "STEP 175"
 
 [effort]
