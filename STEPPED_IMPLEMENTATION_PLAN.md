@@ -18,7 +18,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`, `Orrery_Initial.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (175). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (181). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Hydrogen (`project-plan` / `phase-plan` / `phase-review`, fresh session per role):** plans the roadmap (`project-plan`), writes one phase at a time as behavior/interface/test contract steps with real-dependency `PRE_GATE`s (`phase-plan`, never pre-writing function bodies), and runs an independent code-first review at phase end (`phase-review`).
@@ -27,7 +27,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose `PRE_GATE` then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase Z):** Resolve every P0 release blocker from `docs/codebase-audit-report.md` (`BUG-0030`–`BUG-0033`, `TASK-0085`, `TASK-0086`) and activate full CI regression gates (`TASK-0087`) so Phases AA–AJ run under continuous advisory, coverage, `live-backends`, and release-build protection.
+**Phase goal (Phase AA):** Close symlink containment gaps in `ConfigStore` (`BUG-0038`), tighten `AgentConfig` and `McpServerConfig` validation (`BUG-0039`), scope `build_engine` skill/MCP/keychain loading to active `project.stages` and validate `gate_tools`/`hooks` server IDs (`BUG-0050`), land the deferred CI regression gates (`TASK-0087`), and close the Phase Z review test gaps (`TASK-0100`, `TASK-0101`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -37,14 +37,12 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 168** | `/goal` | Step-heading count for Phase Z | `crates/orrery-core/src/plan.rs` | — |
-| 2 | **STEP 169** | `/goal` | Update `url` to `>=2.5.9` in `Cargo.lock` (`BUG-0030`) | `Cargo.lock` | STEP 168 |
-| 3 | **STEP 170** | `/goal` | Shared loopback-safe `reqwest` client builder (`BUG-0031`) | `crates/orrery-core/src/lib.rs`, `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/llm.rs`, `crates/orrery-core/src/mcp.rs` | STEP 168 |
-| 4 | **STEP 171** | `/goal` | Harden `CliContainerDriver` `report.toml` read and exit status (`BUG-0032`) | `crates/orrery-core/src/llm.rs` | STEP 168 |
-| 5 | **STEP 172** | `/goal` | Add `xox` Slack redaction and pre-prefix boundary checks (`BUG-0033`) | `crates/orrery-core/src/security.rs`, `crates/orrery-core/src/config.rs` | STEP 168 |
-| 6 | **STEP 173** | `/goal` | Root LICENSE files, crate metadata, release profile, toolchain, `.gitignore` (`TASK-0085`) | `LICENSE-MIT` (NEW), `LICENSE-APACHE` (NEW), `rust-toolchain.toml` (NEW), `.gitignore`, `Cargo.toml`, `crates/orrery-core/Cargo.toml`, `crates/orrery-tui/Cargo.toml`, `crates/orrery-cli/Cargo.toml` | STEP 168 |
-| 7 | **STEP 174** | `/goal` | Add `#[command(version)]` and `about` to CLI parser (`TASK-0086`) | `crates/orrery-cli/src/args.rs`, `crates/orrery-cli/tests/cli_smoke.rs` | STEP 173 |
-| 8 | **STEP 175** | `/goal` | Upgrade CI with `cargo deny`, `llvm-cov`, `live-backends`, `--release` (`TASK-0087`) | `.github/workflows/ci.yml` | STEP 169, STEP 173 |
+| 1 | **STEP 176** | `/goal` | Step-heading count for Phase AA | `crates/orrery-core/src/plan.rs` | — |
+| 2 | **STEP 177** | `/goal` | Upgrade CI with `cargo deny`, `llvm-cov`, `live-backends`, `--release` (`TASK-0087`) | `.github/workflows/ci.yml` | STEP 176 |
+| 3 | **STEP 178** | `/goal` | Non-loopback proxy/`no_proxy` and invalid `report.toml` non-leakage tests (`TASK-0100`, `TASK-0101`) | `crates/orrery-core/src/lib.rs`, `crates/orrery-core/src/llm.rs` | STEP 176 |
+| 4 | **STEP 179** | `/goal` | Enforce symlink containment in `ConfigStore` (`BUG-0038`) | `crates/orrery-core/src/config.rs` | STEP 176 |
+| 5 | **STEP 180** | `/goal` | Tighten `AgentConfig` and `McpServerConfig` validation (`BUG-0039`) | `crates/orrery-core/src/config.rs` | STEP 176 |
+| 6 | **STEP 181** | `/goal` | Scope `build_engine` loading to active stages and validate `gate_tools`/`hooks` server IDs (`BUG-0050`) | `crates/orrery-core/src/engine.rs` | STEP 176 |
 
 ### Completed
 
@@ -223,6 +221,13 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 165** | **COMPLETED** (2026-11-21, phased via Orrery, finished by the operator: host `check` PASS with an L1 amendment, commit `6c805c7` (POST_GATE wrap count 3 → 5, ratified); Claude phase review PASS) | `/goal` | Reason modals wrap and keep the cursor row | `Cargo.toml`, `crates/orrery-tui/src/widgets.rs` |
 | **STEP 166** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `1b0d188` (POST_GATE wrap count 4 → 6 fixed before start, `33bb1cf`); Claude phase review PASS) | `/goal` | Help and Settings stop at their last row | `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` |
 | **STEP 167** | **COMPLETED** (2026-11-21, phased via Orrery: host `check` PASS, commit `a7dda20`; Claude phase review PASS) | `/goal` | README: `F5` mid-run only repaints | `README.md` |
+| **STEP 168** | **COMPLETED** (2026-11-26, phased via Orrery: host `check` PASS, commit `7a32bdd`; phase review PASS) | `/goal` | Step-heading count for Phase Z | `crates/orrery-core/src/plan.rs` |
+| **STEP 169** | **COMPLETED** (2026-11-26, phased via Orrery, restaged: host `check` PASS, commit `2f4898c`; phase review PASS) | `/goal` | Update `url` to `>=2.5.9` in `Cargo.lock` (`BUG-0030`) | `Cargo.lock` |
+| **STEP 170** | **COMPLETED** (2026-11-26, phased via Orrery: host `check` PASS, commit `b419a26`; phase review PASS) | `/goal` | Shared loopback-safe `reqwest` client builder (`BUG-0031`) | `crates/orrery-core/src/lib.rs`, `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/llm.rs`, `crates/orrery-core/src/mcp.rs` |
+| **STEP 171** | **COMPLETED** (2026-11-26, phased via Orrery: host `check` PASS, commit `a71954f`; phase review PASS) | `/goal` | Harden `CliContainerDriver` `report.toml` read and exit status (`BUG-0032`) | `crates/orrery-core/src/llm.rs` |
+| **STEP 172** | **COMPLETED** (2026-11-26, phased via Orrery: host `check` PASS, commit `40d5f64`; phase review PASS) | `/goal` | Add `xox` Slack redaction and pre-prefix boundary checks (`BUG-0033`) | `crates/orrery-core/src/security.rs`, `crates/orrery-core/src/config.rs` |
+| **STEP 173** | **COMPLETED** (2026-11-26, phased via Orrery, restaged: host `check` PASS, commit `2288183`; phase review PASS) | `/goal` | Root LICENSE files, crate metadata, release profile, toolchain, `.gitignore` (`TASK-0085`) | `LICENSE-MIT` (NEW), `LICENSE-APACHE` (NEW), `rust-toolchain.toml` (NEW), `.gitignore`, `Cargo.toml`, `crates/orrery-core/Cargo.toml`, `crates/orrery-tui/Cargo.toml`, `crates/orrery-cli/Cargo.toml` |
+| **STEP 174** | **COMPLETED** (2026-11-26, phased via Orrery, restaged: host `check` PASS, commit `95d121d`; phase review PASS) | `/goal` | Add `#[command(version)]` and `about` to CLI parser (`TASK-0086`) | `crates/orrery-cli/src/args.rs`, `crates/orrery-cli/tests/cli_smoke.rs` |
 
 ### Future phases
 
@@ -10274,6 +10279,315 @@ Tests:
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny --offline --locked check && cargo check -p orrery-core --all-targets --features live-backends --locked && cargo llvm-cov --workspace --locked --fail-under-lines 80 && cargo build --release --workspace --locked && grep -Fq 'cargo deny --locked check' .github/workflows/ci.yml && grep -Fq 'cargo check -p orrery-core --all-targets --features live-backends --locked' .github/workflows/ci.yml && grep -Fq 'cargo llvm-cov --workspace --locked --fail-under-lines 80' .github/workflows/ci.yml && grep -Fq 'cargo build --release --workspace --locked' .github/workflows/ci.yml
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+---
+
+## Phase AA — Core Config Security, Engine Loading Boundaries, Deferred CI Gates & Review Test Gaps
+
+### STEP 176: Step-Heading Count for Phase AA
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 176: update `acceptance_fixture_counts_plan_steps` for Phase AA's 181 step headings
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/plan.rs:525-545 (acceptance_fixture_counts_plan_steps)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change plan parsing logic.
+
+[PRE_GATE]
+true
+
+[MUTATION_SPEC]
+Goal: `acceptance_fixture_counts_plan_steps` reflects the 181 `### STEP ` headings in `STEPPED_IMPLEMENTATION_PLAN.md` after appending Phase AA.
+
+Contract & Behavior:
+  1. `crates/orrery-core/src/plan.rs`: update the expected step count in `acceptance_fixture_counts_plan_steps` from `175` to `181` and the expected step number range from `1..=175` to `1..=181`.
+
+Must still work:
+  - All other plan parser unit tests in `crates/orrery-core/src/plan.rs`.
+
+Drops: none
+
+Tests:
+  - `acceptance_fixture_counts_plan_steps` (`crates/orrery-core/src/plan.rs`): parses workspace `STEPPED_IMPLEMENTATION_PLAN.md` -> `plan.steps.len() == 181` and step numbers equal `1..=181`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'assert_eq!(plan.steps.len(), 181);' crates/orrery-core/src/plan.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 177: Upgrade CI Workflow with `cargo deny`, `llvm-cov`, `live-backends`, and `--release` (`TASK-0087`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 177: add `cargo deny`, `live-backends` compile check, `cargo llvm-cov` 80% floor, and `--release` build to `.github/workflows/ci.yml` (`TASK-0087`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - .github/workflows/ci.yml
+READ_ONLY_REFS:
+  - .github/workflows/ci.yml:1-33
+  - deny.toml:1-38
+  - rust-toolchain.toml
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not weaken existing `fmt`, `clippy`, or `test` steps or lower the 80% line-coverage floor.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 181);' crates/orrery-core/src/plan.rs && ! grep -A2 'name = "url"' Cargo.lock | grep -q 'version = "2\.5\.8"' && grep -q '^\[profile\.release\]' Cargo.toml
+
+[MUTATION_SPEC]
+Goal: GitHub Actions CI continuously enforces advisory/license checks, `live-backends` compilation, the 80% workspace line-coverage floor, and release-mode compilation on every push and pull request.
+
+Contract & Behavior:
+  1. `.github/workflows/ci.yml`:
+     - Ensure the Rust toolchain installation includes `llvm-tools-preview` alongside `rustfmt` and `clippy`.
+     - Install `cargo-deny` and `cargo-llvm-cov` (`cargo install --locked cargo-deny cargo-llvm-cov`).
+     - Keep existing `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, and `cargo test --workspace --locked` steps.
+     - Add steps running:
+       - `cargo deny --locked check`
+       - `cargo check -p orrery-core --all-targets --features live-backends --locked`
+       - `cargo llvm-cov --workspace --locked --fail-under-lines 80`
+       - `cargo build --release --workspace --locked`
+
+Must still work:
+  - Existing workflow triggers (`push` to `main`, `pull_request`), `permissions: contents: read`, and `concurrency` settings remain intact.
+
+Drops: none
+
+Tests:
+  - Local verification in `POST_GATE` runs `cargo deny --offline --locked check`, `cargo check -p orrery-core --all-targets --features live-backends --locked`, `cargo llvm-cov --workspace --locked --fail-under-lines 80`, and `cargo build --release --workspace --locked` -> all exit 0.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny --offline --locked check && cargo check -p orrery-core --all-targets --features live-backends --locked && cargo llvm-cov --workspace --locked --fail-under-lines 80 && cargo build --release --workspace --locked && grep -Fq 'cargo deny --locked check' .github/workflows/ci.yml && grep -Fq 'cargo check -p orrery-core --all-targets --features live-backends --locked' .github/workflows/ci.yml && grep -Fq 'cargo llvm-cov --workspace --locked --fail-under-lines 80' .github/workflows/ci.yml && grep -Fq 'cargo build --release --workspace --locked' .github/workflows/ci.yml
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 178: Non-Loopback Proxy Routing / `no_proxy` and Invalid `report.toml` Non-Leakage Tests (`TASK-0100`, `TASK-0101`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 178: add regression tests for non-loopback proxy routing / `no_proxy` (`TASK-0100`) and invalid regular-file `report.toml` non-leakage (`TASK-0101`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/lib.rs
+  - crates/orrery-core/src/llm.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/lib.rs:93-128 (build_http_client_with_env)
+  - crates/orrery-core/src/lib.rs:322-356 (http_client_bypasses_proxy_for_loopback)
+  - crates/orrery-core/src/llm.rs:1349-1376 (CliContainerDriver::run_turn report parsing and retry prompt)
+  - crates/orrery-core/src/llm.rs:3470-3510 (invalid_report_retries_with_feedback)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change production behavior in `build_http_client_with_env` or `CliContainerDriver::run_turn` unless a bug is exposed by the new tests.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 181);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Automated tests prove `build_http_client_with_env` routes non-loopback HTTP requests through the configured proxy while honoring `no_proxy`, and `CliContainerDriver::run_turn` never echoes raw contents of an invalid regular-file `report.toml` into retry prompts, `in/prompt.md`, or `Error::Report`.
+
+Contract & Behavior:
+  1. `crates/orrery-core/src/lib.rs` (`mod tests`):
+     - Add `http_client_routes_non_loopback_via_proxy_and_honors_no_proxy` using a local mock HTTP proxy listener bound to `127.0.0.1:0` and reserved domain `api.example.test`.
+     - With `http_proxy = Some("http://<proxy_addr>")` and `no_proxy = None`, requesting `http://api.example.test/health` hits the mock proxy and returns `200 OK` with the mock proxy's body.
+     - With `http_proxy = Some("http://<proxy_addr>")` and `no_proxy = Some("api.example.test")`, requesting `http://api.example.test/health` (wrapped in a short `tokio::time::timeout` so it never hangs offline or online) does not contact the mock proxy listener.
+  2. `crates/orrery-core/src/llm.rs` (`mod tests`):
+     - Add `invalid_regular_report_toml_does_not_leak_raw_contents` where a mock CLI container writes an invalid regular-file `report.toml` containing a sentinel token (`RAW_SENTINEL_DO_NOT_LEAK_94821`) across attempts so both retry prompt generation and final `Error::Report` are exercised.
+     - Assert `run_turn` returns `Err(Error::Report { message })`, that retry prompts contain `"Previous report was invalid"`, and that none of `message`, the recorded retry prompts, or the on-disk `in/prompt.md` contains `RAW_SENTINEL_DO_NOT_LEAK_94821`.
+
+Must still work:
+  - `http_client_bypasses_proxy_for_loopback`, `loopback_host_detection`, `invalid_report_retries_with_feedback`, and all existing tests in `lib.rs` and `llm.rs`.
+
+Drops: none
+
+Tests:
+  - `http_client_routes_non_loopback_via_proxy_and_honors_no_proxy` (`crates/orrery-core/src/lib.rs`): local mock proxy on `127.0.0.1:0`, `GET http://api.example.test/health` without `no_proxy` -> 200 OK via proxy; with `no_proxy = Some("api.example.test")` -> proxy connection count remains unchanged.
+  - `invalid_regular_report_toml_does_not_leak_raw_contents` (`crates/orrery-core/src/llm.rs`): mock CLI writes invalid TOML containing `RAW_SENTINEL_DO_NOT_LEAK_94821` -> `Err(Error::Report { message })`, retry prompt has `"Previous report was invalid"`, and sentinel is absent from `message`, retry prompts, and `in/prompt.md`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn http_client_routes_non_loopback_via_proxy_and_honors_no_proxy' crates/orrery-core/src/lib.rs && grep -q 'fn invalid_regular_report_toml_does_not_leak_raw_contents' crates/orrery-core/src/llm.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 179: Enforce Symlink Containment in `ConfigStore` (`BUG-0038`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 179: enforce symlink containment anchored to `.orrery/` and `global_dir` in `load_skill`, profiles, roles, and `sorted_toml_entries` (`BUG-0038`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/config.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/config.rs:1911-1960 (resolve_safe_within_dir)
+  - crates/orrery-core/src/config.rs:2140-2372 (load_roles, load_role_rules, load_skill, load_profile, save_profile, list_profiles, save_role, remove_role)
+  - crates/orrery-core/src/config.rs:2373-2425 (load_agents, save_agent, remove_agent)
+  - crates/orrery-core/src/config.rs:2743-2875 (sorted_toml_entries, read_single_role, read_roles_from_dir, read_agents_from_dir)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change public method signatures of `ConfigStore`.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 181);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Every `ConfigStore` read, write, and directory listing for skills, profiles, roles, and agents rejects symlink escapes and broken symlinks with `Error::PathTraversal`, anchored to `.orrery/` (project) or `global_dir` (global) rather than subdirectories.
+
+Contract & Behavior:
+  1. `ConfigStore::load_skill`:
+     - Anchor containment checks to `self.orrery_dir()` (for `skills/<name>.md`) and `global_dir` (for `skills/<name>.md`) using `resolve_safe_within_dir` whenever the base directory exists.
+     - If `.orrery/skills` or `.orrery/skills/<name>.md` is a symlink escaping `.orrery/` or a broken symlink, return `Err(Error::PathTraversal { .. })` immediately (never silently fall back to global). Same for `global_dir/skills` and `global_dir/skills/<name>.md`.
+     - Missing regular skill files still fall back from project to global and otherwise return `Error::Validation { field: "skills", .. }`.
+  2. `ConfigStore::load_profile`, `save_profile`, `list_profiles`:
+     - Anchor containment to `global_dir` for `profiles` and `profiles/<name>.toml` using `resolve_safe_within_dir`.
+     - Reject symlinked `profiles/` escaping `global_dir`, escaping or broken `<name>.toml` symlinks on load/save/list with `Err(Error::PathTraversal { .. })`.
+     - Missing `global_dir` or missing non-symlink `<name>.toml` preserves existing `Error::Validation { field: "profile", .. }` on `load_profile` and `Ok(Vec::new())` on `list_profiles`.
+  3. `ConfigStore::sorted_toml_entries`, `read_single_role`, `read_roles_from_dir`, `read_agents_from_dir`:
+     - Anchor directory and entry containment to the parent config root (`base_dir`: `.orrery/` or `global_dir`), not to `roles/` or `agents/` alone.
+     - If `roles/` or `agents/` itself is a symlink escaping `base_dir` or a broken symlink, return `Err(Error::PathTraversal { .. })`. If `roles/` or `agents/` does not exist (and is not a symlink), return `Ok(Vec::new())`.
+     - `read_single_role` validates both the role `.toml` and its `rules_file` remain contained within `roles_dir` AND `base_dir`.
+  4. `ConfigStore::load_role_rules`:
+     - Stop using bare `Path::exists()` to decide whether a project or global role file exists.
+     - Check `.orrery/roles/<role_id>.toml` anchored to `.orrery/` (and `global_dir/roles/<role_id>.toml` anchored to `global_dir`) so a broken or escaping symlink on `roles/`, `<role_id>.toml`, or `rules_file` fails immediately with `Err(Error::PathTraversal { .. })` instead of silently falling back to global or returning `NotFound`.
+  5. `ConfigStore::save_role`, `remove_role`, `save_agent`, `remove_agent`:
+     - Anchor `roles/` and `agents/` resolution to `self.orrery_dir()` so symlinked `roles/` or `agents/` directories escaping `.orrery/` are rejected with `Err(Error::PathTraversal { .. })`.
+
+Must still work:
+  - Normal project/global layering for roles, agents, skills, and profiles when `.orrery/` or `global_dir` or their subdirectories do not yet exist.
+  - All existing `ConfigStore` tests including `config_store_rejects_parent_traversal_and_symlink_escapes`.
+
+Drops: none
+
+Tests:
+  - `load_skill_rejects_symlink_escape_and_broken_symlink` (`crates/orrery-core/src/config.rs`, `#[cfg(unix)]`): symlinked `.orrery/skills/<name>.md` pointing outside `.orrery/`, symlinked `.orrery/skills/` dir pointing outside, and broken project skill symlink (even when a valid global skill of the same name exists) -> all return `Err(Error::PathTraversal { .. })`.
+  - `profiles_reject_symlink_escapes` (`crates/orrery-core/src/config.rs`, `#[cfg(unix)]`): symlinked `profiles/<name>.toml` and symlinked `profiles/` directory escaping `global_dir` -> `load_profile`, `save_profile`, and `list_profiles` return `Err(Error::PathTraversal { .. })`.
+  - `symlinked_roles_and_agents_dirs_rejected` (`crates/orrery-core/src/config.rs`, `#[cfg(unix)]`): `.orrery/roles` and `.orrery/agents` symlinked to a directory outside `.orrery/` containing valid `.toml` files -> `load_roles` and `load_agents` return `Err(Error::PathTraversal { .. })`.
+  - `load_role_rules_rejects_broken_project_symlink_without_fallback` (`crates/orrery-core/src/config.rs`, `#[cfg(unix)]`): valid global role exists and `.orrery/roles/<role_id>.toml` is a broken symlink -> `load_role_rules` returns `Err(Error::PathTraversal { .. })` rather than falling back to the global role.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn load_skill_rejects_symlink_escape_and_broken_symlink' crates/orrery-core/src/config.rs && grep -q 'fn profiles_reject_symlink_escapes' crates/orrery-core/src/config.rs && grep -q 'fn symlinked_roles_and_agents_dirs_rejected' crates/orrery-core/src/config.rs && grep -q 'fn load_role_rules_rejects_broken_project_symlink_without_fallback' crates/orrery-core/src/config.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 180: Tighten `AgentConfig` and `McpServerConfig` Validation (`BUG-0039`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 180: enforce HTTP/HTTPS URL schemes, finite temperatures, safe `secret_env` characters, and MCP embedded-secret checks in `AgentConfig::validate` and `McpServerConfig::validate` (`BUG-0039`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/config.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/config.rs:983-1215 (AgentBackend, AgentConfig::validate_no_embedded_secrets, AgentConfig::validate)
+  - crates/orrery-core/src/config.rs:1359-1381 (InferenceConfig::validate URL scheme check)
+  - crates/orrery-core/src/config.rs:1495-1577 (McpServerConfig::validate, McpServersFile::validate)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change serialized TOML field names or relax existing validation rules.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 181);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Invalid URL schemes, non-finite temperatures, unsafe `secret_env` names, and embedded secrets in MCP server configs are rejected at config validation time with `Error::Validation` or `Error::Security`.
+
+Contract & Behavior:
+  1. `AgentConfig::validate` (`crates/orrery-core/src/config.rs`):
+     - `AgentBackend::LocalModel` and `AgentBackend::CloudApi`: require `temperature.is_finite()`, returning `Err(Error::Validation { field: "backend.temperature", .. })` for `NaN`, `+inf`, or `-inf`.
+     - `AgentBackend::CloudApi`: require `endpoint_url` to start with `http://` or `https://` with a non-empty remainder after the scheme, returning `Err(Error::Validation { field: "backend.endpoint_url", .. })` otherwise (matching `InferenceConfig::validate`).
+     - `AgentBackend::AgentCli`: when `secret_env` is `Some(env_name)` (with all 3 secret fields present), reject any `env_name` containing `'='`, `'\0'`, or any whitespace character (`c.is_whitespace()`), returning `Err(Error::Validation { field: "backend.secret_env", .. })`.
+  2. `McpServerConfig::validate` (`crates/orrery-core/src/config.rs`):
+     - Check all string fields for embedded secrets via `check_no_embedded_secret`: `server_id`, `Stdio { command, args }`, `StreamableHttp { endpoint_url, keychain_service, keychain_account }`, and `write_tools[i].tool` / `write_tools[i].path_args[j]` (returning `Err(Error::Security { .. })` when an embedded secret is detected).
+     - `McpTransportConfig::StreamableHttp`: require `endpoint_url` to start with `http://` or `https://` with a non-empty remainder after the scheme, returning `Err(Error::Validation { field: "transport.endpoint_url", .. })` otherwise.
+
+Must still work:
+  - All valid `LocalModel`, `AgentCli`, `CloudApi`, `Stdio`, and `StreamableHttp` configurations across the workspace test suite.
+
+Drops: none
+
+Tests:
+  - `agent_config_rejects_bad_url_scheme_non_finite_temp_and_bad_secret_env` (`crates/orrery-core/src/config.rs`): tests `CloudApi` with `file:///etc/passwd` / `ftp://example.com` / `http://`, `LocalModel` and `CloudApi` with `f64::NAN`, `f64::INFINITY`, `f64::NEG_INFINITY`, and `AgentCli` with `secret_env` containing `=`, `\0`, or space -> each returns `Err(Error::Validation { .. })` with the expected field name.
+  - `mcp_server_config_rejects_bad_url_scheme_and_embedded_secrets` (`crates/orrery-core/src/config.rs`): tests `StreamableHttp` with `file:///tmp/mcp` / `ftp://example.com` -> `Err(Error::Validation { field: "transport.endpoint_url", .. })`; tests `Stdio` args and `StreamableHttp` `endpoint_url` containing `sk-ABCDEFGH12345678` -> `Err(Error::Security { .. })`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn agent_config_rejects_bad_url_scheme_non_finite_temp_and_bad_secret_env' crates/orrery-core/src/config.rs && grep -q 'fn mcp_server_config_rejects_bad_url_scheme_and_embedded_secrets' crates/orrery-core/src/config.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 181: Scope `build_engine` Loading to Active Stages & Validate `gate_tools`/`hooks` Server IDs (`BUG-0050`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 181: scope `build_engine` role-rule/skill, MCP-tool, and keychain loading to active `project.stages` and validate `gate_tools`/`hooks` MCP server IDs (`BUG-0050`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/engine.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/engine.rs:2303-2493 (referenced_mcp_servers, build_engine)
+  - crates/orrery-core/src/engine.rs:6058-6225 (build_engine tests)
+  - crates/orrery-core/src/engine.rs:7065-7098 (build_engine_warns_on_unreadable_keychain)
+  - crates/orrery-core/src/engine.rs:7395-7437 (build_engine_includes_role_skills)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change `build_engine`'s signature or `WorkflowEngine::new`.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 181);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: `build_engine` loads role rules, skills, keychain entries, and validates `allowed_mcp_tools` only for roles and agents referenced in `project.stages`, and rejects unknown MCP server IDs referenced in `project.gate_tools` or `project.hooks` with `Error::Validation`.
+
+Contract & Behavior:
+  1. Active role scoping in `build_engine` (`crates/orrery-core/src/engine.rs`):
+     - Collect the set of role IDs referenced by `project.stages`.
+     - Only load `store.load_role_rules(&role.role_id)` and `store.load_skill(name)` into `role_rules` for roles in that active set. An unreferenced global/project role with a missing skill or broken rules file must not block `build_engine`.
+     - Only validate `role.allowed_mcp_tools` server existence against `servers` for roles in that active set.
+  2. Active agent keychain scoping in `build_engine`:
+     - Only call `backends.secrets.get(service, account)` for agents that are assigned to at least one stage in `project.stages` (`on_stage`). Do not query `backends.secrets` at all for unreferenced global/project agents.
+  3. `project.gate_tools` and `project.hooks` server validation in `build_engine`:
+     - For every entry in `project.gate_tools` with `<server_id>:<tool>`, if `server_id` is not present in `servers`, return `Err(Error::Validation { field: "gate_tools", message: ... })` naming `server_id`.
+     - For every configured hook in `project.hooks` (`on_step_start`, `on_step_pass`, `on_step_retry`, `on_halt`, `on_step_defer`) whose `tool` has `<server_id>:<tool>`, if `server_id` is not present in `servers`, return `Err(Error::Validation { field: "hooks", message: ... })` naming `server_id`.
+
+Must still work:
+  - `build_engine_from_initialized_project`, `build_engine_registers_secrets_with_redactor`, `build_engine_warns_on_unreadable_keychain`, `build_engine_includes_role_skills`, `build_engine_unknown_mcp_server_errors`, and `referenced_servers_from_stages_gates_hooks`.
+
+Drops: none
+
+Tests:
+  - `build_engine_ignores_unreferenced_roles_and_agents` (`crates/orrery-core/src/engine.rs`): configures an unreferenced role with a missing skill and an unknown MCP server in `allowed_mcp_tools`, plus an unreferenced `CloudApi` agent backed by a spy `SecretStore` that records/fails on `get()` for its `(service, account)` -> `build_engine` succeeds and never queries the unreferenced agent's keychain entry.
+  - `build_engine_rejects_unknown_gate_and_hook_mcp_servers` (`crates/orrery-core/src/engine.rs`): sets `project.gate_tools` to `["missing_gate_srv:check"]` -> `build_engine` returns `Err(Error::Validation { field: "gate_tools", .. })`; clears `gate_tools` and sets `project.hooks.on_step_pass` to `missing_hook_srv:notify` -> `build_engine` returns `Err(Error::Validation { field: "hooks", .. })`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn build_engine_ignores_unreferenced_roles_and_agents' crates/orrery-core/src/engine.rs && grep -q 'fn build_engine_rejects_unknown_gate_and_hook_mcp_servers' crates/orrery-core/src/engine.rs
 
 [HALT_INVARIANT]
 Halt immediately after POST_GATE exits 0 and report verification status.
