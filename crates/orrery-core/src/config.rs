@@ -1094,8 +1094,8 @@ impl AgentConfig {
             AgentBackend::LocalModel {
                 inference_id,
                 model,
+                temperature,
                 max_context_tokens,
-                ..
             } => {
                 if inference_id.trim().is_empty() {
                     return Err(Error::Validation {
@@ -1107,6 +1107,12 @@ impl AgentConfig {
                     return Err(Error::Validation {
                         field: "backend.model".to_string(),
                         message: "model must not be empty".to_string(),
+                    });
+                }
+                if !temperature.is_finite() {
+                    return Err(Error::Validation {
+                        field: "backend.temperature".to_string(),
+                        message: "temperature must be finite".to_string(),
                     });
                 }
                 if *max_context_tokens == 0 {
@@ -1169,14 +1175,24 @@ impl AgentConfig {
                                 .to_string(),
                     });
                 }
+                if let Some(env_name) = secret_env
+                    && env_name
+                        .chars()
+                        .any(|c| c == '=' || c == '\0' || c.is_whitespace())
+                {
+                    return Err(Error::Validation {
+                        field: "backend.secret_env".to_string(),
+                        message: "secret_env must not contain '=', NUL, or whitespace".to_string(),
+                    });
+                }
             }
             AgentBackend::CloudApi {
                 endpoint_url,
                 model,
+                temperature,
                 max_context_tokens,
                 keychain_service,
                 keychain_account,
-                ..
             } => {
                 if endpoint_url.trim().is_empty() {
                     return Err(Error::Validation {
@@ -1184,10 +1200,25 @@ impl AgentConfig {
                         message: "endpoint_url must not be empty".to_string(),
                     });
                 }
+                let rest = endpoint_url
+                    .strip_prefix("http://")
+                    .or_else(|| endpoint_url.strip_prefix("https://"));
+                if rest.is_none_or(|r| r.trim().is_empty()) {
+                    return Err(Error::Validation {
+                        field: "backend.endpoint_url".to_string(),
+                        message: "endpoint_url must start with http:// or https://".to_string(),
+                    });
+                }
                 if model.trim().is_empty() {
                     return Err(Error::Validation {
                         field: "backend.model".to_string(),
                         message: "model must not be empty".to_string(),
+                    });
+                }
+                if !temperature.is_finite() {
+                    return Err(Error::Validation {
+                        field: "backend.temperature".to_string(),
+                        message: "temperature must be finite".to_string(),
                     });
                 }
                 if *max_context_tokens == 0 {
@@ -1494,6 +1525,7 @@ impl McpServerConfig {
 
     pub fn validate(&self) -> Result<()> {
         validate_tool_identifier_part(&self.server_id, "server_id")?;
+        check_no_embedded_secret("server_id", &self.server_id)?;
         if self.server_id.len() + 3 > MAX_MAPPED_TOOL_NAME_LEN {
             return Err(Error::Validation {
                 field: "server_id".to_string(),
@@ -1505,7 +1537,11 @@ impl McpServerConfig {
         }
 
         match &self.transport {
-            McpTransportConfig::Stdio { command, .. } => {
+            McpTransportConfig::Stdio { command, args } => {
+                check_no_embedded_secret("transport.command", command)?;
+                for (idx, arg) in args.iter().enumerate() {
+                    check_no_embedded_secret(&format!("transport.args[{idx}]"), arg)?;
+                }
                 if command.trim().is_empty() {
                     return Err(Error::Validation {
                         field: "transport.command".to_string(),
@@ -1518,10 +1554,26 @@ impl McpServerConfig {
                 keychain_service,
                 keychain_account,
             } => {
+                check_no_embedded_secret("transport.endpoint_url", endpoint_url)?;
+                if let Some(svc) = keychain_service {
+                    check_no_embedded_secret("transport.keychain_service", svc)?;
+                }
+                if let Some(acc) = keychain_account {
+                    check_no_embedded_secret("transport.keychain_account", acc)?;
+                }
                 if endpoint_url.trim().is_empty() {
                     return Err(Error::Validation {
                         field: "transport.endpoint_url".to_string(),
                         message: "endpoint_url must not be empty".to_string(),
+                    });
+                }
+                let rest = endpoint_url
+                    .strip_prefix("http://")
+                    .or_else(|| endpoint_url.strip_prefix("https://"));
+                if rest.is_none_or(|r| r.trim().is_empty()) {
+                    return Err(Error::Validation {
+                        field: "transport.endpoint_url".to_string(),
+                        message: "endpoint_url must start with http:// or https://".to_string(),
                     });
                 }
                 match (keychain_service, keychain_account) {
@@ -1547,6 +1599,10 @@ impl McpServerConfig {
         }
 
         for (idx, wt) in self.write_tools.iter().enumerate() {
+            check_no_embedded_secret(&format!("write_tools[{idx}].tool"), &wt.tool)?;
+            for (arg_idx, arg) in wt.path_args.iter().enumerate() {
+                check_no_embedded_secret(&format!("write_tools[{idx}].path_args[{arg_idx}]"), arg)?;
+            }
             format_mapped_tool_name(&self.server_id, &wt.tool)?;
             if wt.path_args.iter().any(|arg| arg.trim().is_empty()) {
                 return Err(Error::Validation {
@@ -6255,6 +6311,144 @@ max_context_tokens = 1024
         assert!(matches!(
             store.load_role_rules("shared-role"),
             Err(Error::PathTraversal { .. })
+        ));
+    }
+
+    #[test]
+    fn agent_config_rejects_bad_url_scheme_non_finite_temp_and_bad_secret_env() {
+        for bad_url in ["file:///etc/passwd", "ftp://example.com", "http://"] {
+            let agent = AgentConfig {
+                agent_id: "cloud-test".to_string(),
+                display_name: "Cloud Test".to_string(),
+                backend: AgentBackend::CloudApi {
+                    endpoint_url: bad_url.to_string(),
+                    model: "gpt-4o".to_string(),
+                    temperature: 0.2,
+                    max_context_tokens: 8192,
+                    keychain_service: "orrery-test".to_string(),
+                    keychain_account: "testuser".to_string(),
+                },
+            };
+            assert!(
+                matches!(
+                    agent.validate(),
+                    Err(Error::Validation { ref field, .. }) if field == "backend.endpoint_url"
+                ),
+                "expected Validation error on backend.endpoint_url for {bad_url:?}"
+            );
+        }
+
+        for bad_temp in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let local_agent = AgentConfig {
+                agent_id: "local-test".to_string(),
+                display_name: "Local Test".to_string(),
+                backend: AgentBackend::LocalModel {
+                    inference_id: "local-vllm".to_string(),
+                    model: "qwen".to_string(),
+                    temperature: bad_temp,
+                    max_context_tokens: 4096,
+                },
+            };
+            assert!(
+                matches!(
+                    local_agent.validate(),
+                    Err(Error::Validation { ref field, .. }) if field == "backend.temperature"
+                ),
+                "expected Validation error on backend.temperature for LocalModel temp={bad_temp}"
+            );
+
+            let cloud_agent = AgentConfig {
+                agent_id: "cloud-temp-test".to_string(),
+                display_name: "Cloud Temp Test".to_string(),
+                backend: AgentBackend::CloudApi {
+                    endpoint_url: "https://api.example.com/v1".to_string(),
+                    model: "gpt-4o".to_string(),
+                    temperature: bad_temp,
+                    max_context_tokens: 8192,
+                    keychain_service: "orrery-test".to_string(),
+                    keychain_account: "testuser".to_string(),
+                },
+            };
+            assert!(
+                matches!(
+                    cloud_agent.validate(),
+                    Err(Error::Validation { ref field, .. }) if field == "backend.temperature"
+                ),
+                "expected Validation error on backend.temperature for CloudApi temp={bad_temp}"
+            );
+        }
+
+        for bad_env in ["API_KEY=1", "API\0KEY", "API KEY"] {
+            let cli_agent = AgentConfig {
+                agent_id: "cli-test".to_string(),
+                display_name: "CLI Test".to_string(),
+                backend: AgentBackend::AgentCli {
+                    image: "ghcr.io/example/agent:1.0".to_string(),
+                    command: vec!["agent".to_string()],
+                    workspace_mount: WorkspaceMount::ReadOnly,
+                    memory_limit_mb: 1024,
+                    timeout_secs: 60,
+                    keychain_service: Some("orrery-test".to_string()),
+                    keychain_account: Some("testuser".to_string()),
+                    secret_env: Some(bad_env.to_string()),
+                },
+            };
+            assert!(
+                matches!(
+                    cli_agent.validate(),
+                    Err(Error::Validation { ref field, .. }) if field == "backend.secret_env"
+                ),
+                "expected Validation error on backend.secret_env for {bad_env:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn mcp_server_config_rejects_bad_url_scheme_and_embedded_secrets() {
+        for bad_url in ["file:///tmp/mcp", "ftp://example.com"] {
+            let cfg = McpServerConfig {
+                server_id: "http_srv".to_string(),
+                transport: McpTransportConfig::StreamableHttp {
+                    endpoint_url: bad_url.to_string(),
+                    keychain_service: None,
+                    keychain_account: None,
+                },
+                write_tools: vec![],
+            };
+            assert!(
+                matches!(
+                    cfg.validate(),
+                    Err(Error::Validation { ref field, .. }) if field == "transport.endpoint_url"
+                ),
+                "expected Validation error on transport.endpoint_url for {bad_url:?}"
+            );
+        }
+
+        let stdio_secret = McpServerConfig {
+            server_id: "stdio_srv".to_string(),
+            transport: McpTransportConfig::Stdio {
+                command: "mcp-server".to_string(),
+                args: vec!["--token".to_string(), "sk-ABCDEFGH12345678".to_string()],
+            },
+            write_tools: vec![],
+        };
+        assert!(matches!(
+            stdio_secret.validate(),
+            Err(Error::Security { .. })
+        ));
+
+        let http_secret = McpServerConfig {
+            server_id: "http_srv".to_string(),
+            transport: McpTransportConfig::StreamableHttp {
+                endpoint_url: "https://mcp.example.com/?key=sk-ABCDEFGH12345678".to_string(),
+                keychain_service: None,
+                keychain_account: None,
+            },
+            write_tools: vec![],
+        };
+        assert!(matches!(
+            http_secret.validate(),
+            Err(Error::Security { .. })
         ));
     }
 }
