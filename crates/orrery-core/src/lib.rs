@@ -90,6 +90,118 @@ pub(crate) fn is_loopback_host(host: &str) -> bool {
             .is_some_and(|prefix| !prefix.is_empty())
 }
 
+/// Returns `true` when `url` matches any comma-separated entry in `no_proxy`
+/// (`*`, domain / `.domain`, exact IPv4/IPv6, CIDR, with optional `:port`).
+fn matches_no_proxy(url: &reqwest::Url, no_proxy: &str) -> bool {
+    let Some(raw_host) = url.host_str() else {
+        return false;
+    };
+    let host_unbracketed = raw_host
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(raw_host);
+    let host_ip = host_unbracketed.parse::<std::net::IpAddr>().ok();
+    let host_domain = host_unbracketed
+        .strip_suffix('.')
+        .unwrap_or(host_unbracketed)
+        .to_ascii_lowercase();
+    let url_port = url.port_or_known_default();
+
+    for raw_entry in no_proxy.split(',') {
+        let entry = raw_entry.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        if entry == "*" {
+            return true;
+        }
+
+        let (entry_host, entry_port) = if let Some(rest) = entry.strip_prefix('[') {
+            let Some((bracketed, after)) = rest.split_once(']') else {
+                continue;
+            };
+            let port = if let Some(port_str) = after.strip_prefix(':') {
+                match port_str.parse::<u16>() {
+                    Ok(p) => Some(p),
+                    Err(_) => continue,
+                }
+            } else if after.is_empty() {
+                None
+            } else {
+                continue;
+            };
+            (bracketed, port)
+        } else if entry.contains('/') {
+            (entry, None)
+        } else if entry.matches(':').count() == 1 {
+            let Some((h, p)) = entry.split_once(':') else {
+                continue;
+            };
+            match p.parse::<u16>() {
+                Ok(port) => (h, Some(port)),
+                Err(_) => continue,
+            }
+        } else {
+            (entry, None)
+        };
+
+        if let Some(required_port) = entry_port
+            && url_port != Some(required_port)
+        {
+            continue;
+        }
+
+        if let Some((net_str, prefix_str)) = entry_host.split_once('/') {
+            let (Ok(net_ip), Ok(prefix), Some(ip)) = (
+                net_str.parse::<std::net::IpAddr>(),
+                prefix_str.parse::<u32>(),
+                host_ip,
+            ) else {
+                continue;
+            };
+            let matched = match (ip, net_ip) {
+                (std::net::IpAddr::V4(h), std::net::IpAddr::V4(n)) if prefix <= 32 => {
+                    prefix == 0 || {
+                        let mask = u32::MAX << (32 - prefix);
+                        (u32::from(h) & mask) == (u32::from(n) & mask)
+                    }
+                }
+                (std::net::IpAddr::V6(h), std::net::IpAddr::V6(n)) if prefix <= 128 => {
+                    prefix == 0 || {
+                        let mask = u128::MAX << (128 - prefix);
+                        (u128::from(h) & mask) == (u128::from(n) & mask)
+                    }
+                }
+                _ => false,
+            };
+            if matched {
+                return true;
+            }
+            continue;
+        }
+
+        if let (Ok(e_ip), Some(h_ip)) = (entry_host.parse::<std::net::IpAddr>(), host_ip) {
+            if e_ip == h_ip {
+                return true;
+            }
+            continue;
+        }
+
+        let trimmed = entry_host.trim_start_matches('.');
+        let entry_domain = trimmed
+            .strip_suffix('.')
+            .unwrap_or(trimmed)
+            .to_ascii_lowercase();
+        if !entry_domain.is_empty()
+            && (host_domain == entry_domain || host_domain.ends_with(&format!(".{entry_domain}")))
+        {
+            return true;
+        }
+    }
+
+    false
+}
+
 /// Builds a `reqwest::Client` that bypasses proxies for loopback hosts while
 /// respecting explicit proxy settings for non-loopback hosts.
 pub(crate) fn build_http_client_with_env(
@@ -106,12 +218,20 @@ pub(crate) fn build_http_client_with_env(
     let http_proxy = clean(http_proxy);
     let https_proxy = clean(https_proxy);
     let all_proxy = clean(all_proxy);
-    let no_proxy_matcher = clean(no_proxy).and_then(|s| reqwest::NoProxy::from_string(&s));
+    let no_proxy = clean(no_proxy);
 
     let mut builder = reqwest::Client::builder().no_proxy();
     if http_proxy.is_some() || https_proxy.is_some() || all_proxy.is_some() {
+        // `reqwest::Proxy::custom().no_proxy(...)` does not apply `no_proxy` in
+        // reqwest 0.13, so enforce `no_proxy` directly inside the custom matcher.
         let proxy = reqwest::Proxy::custom(move |url| {
             if url.host_str().is_some_and(is_loopback_host) {
+                return None;
+            }
+            if no_proxy
+                .as_deref()
+                .is_some_and(|list| matches_no_proxy(url, list))
+            {
                 return None;
             }
             match url.scheme() {
@@ -119,8 +239,7 @@ pub(crate) fn build_http_client_with_env(
                 "https" => https_proxy.clone().or_else(|| all_proxy.clone()),
                 _ => all_proxy.clone(),
             }
-        })
-        .no_proxy(no_proxy_matcher);
+        });
         builder = builder.proxy(proxy);
     }
 
@@ -353,5 +472,65 @@ mod tests {
             .expect("loopback request should bypass proxy");
         assert_eq!(resp.status(), reqwest::StatusCode::OK);
         let _ = server.await;
+    }
+
+    #[tokio::test]
+    async fn http_client_routes_non_loopback_via_proxy_and_honors_no_proxy() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::Duration;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock proxy listener");
+        let proxy_addr = listener.local_addr().expect("proxy local addr");
+        let proxy_hits = Arc::new(AtomicUsize::new(0));
+        let hits_clone = proxy_hits.clone();
+
+        let server = tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                hits_clone.fetch_add(1, Ordering::SeqCst);
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf).await;
+                let _ = stream
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\nvia-proxy",
+                    )
+                    .await;
+                let _ = stream.shutdown().await;
+            }
+        });
+
+        let proxy_url = format!("http://{proxy_addr}");
+        let proxied_client = super::build_http_client_with_env(Some(&proxy_url), None, None, None);
+        let resp = proxied_client
+            .get("http://api.example.test/health")
+            .send()
+            .await
+            .expect("non-loopback request should route through proxy");
+        assert_eq!(resp.status(), reqwest::StatusCode::OK);
+        let body = resp.text().await.expect("read proxy response body");
+        assert_eq!(body, "via-proxy");
+        assert_eq!(proxy_hits.load(Ordering::SeqCst), 1);
+
+        let bypassed_client = super::build_http_client_with_env(
+            Some(&proxy_url),
+            None,
+            None,
+            Some("api.example.test"),
+        );
+        let _ = tokio::time::timeout(
+            Duration::from_millis(250),
+            bypassed_client.get("http://api.example.test/health").send(),
+        )
+        .await;
+        assert_eq!(
+            proxy_hits.load(Ordering::SeqCst),
+            1,
+            "no_proxy host must not contact the proxy"
+        );
+
+        server.abort();
     }
 }

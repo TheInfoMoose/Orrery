@@ -3510,6 +3510,75 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn invalid_regular_report_toml_does_not_leak_raw_contents() {
+        const SENTINEL: &str = "RAW_SENTINEL_DO_NOT_LEAK_94821";
+
+        let tmp = TempDir::new().unwrap();
+        let hub = LiveStreamHub::new(
+            tmp.path().join("logs"),
+            LiveStreamConfig::default(),
+            Arc::new(SecretRedactor::new()),
+        )
+        .unwrap();
+        let mcp = McpGatekeeper::new();
+        let secrets = Arc::new(crate::security::InMemorySecretStore::new());
+        let backend = Arc::new(crate::docker::MockContainerBackend::new());
+
+        let recorded_prompts: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let prompts_clone = recorded_prompts.clone();
+
+        backend.set_run_script(Box::new(move |spec, stdin| {
+            prompts_clone
+                .lock()
+                .unwrap()
+                .push(String::from_utf8_lossy(stdin).into_owned());
+
+            let out_host = find_mount_host(spec, "/orrery/out");
+            std::fs::write(
+                out_host.join("report.toml"),
+                format!("not = [valid {SENTINEL}\n"),
+            )
+            .unwrap();
+            (Vec::new(), 0)
+        }));
+
+        let driver = CliContainerDriver::new(backend, secrets, tmp.path().to_path_buf());
+        let inv = sample_cli_invocation("cli-coder", WorkspaceMount::ReadOnly, 30, None);
+        let err = driver.run_turn(&inv, &mcp, &hub).await.unwrap_err();
+
+        let message = match err {
+            Error::Report { message } => message,
+            other => panic!("expected Error::Report, got {other:?}"),
+        };
+        assert!(
+            !message.contains(SENTINEL),
+            "Error::Report must not leak raw report contents: {message}"
+        );
+
+        let prompts = recorded_prompts.lock().unwrap().clone();
+        assert!(
+            prompts.len() >= 2,
+            "expected at least one retry attempt, got {} prompts",
+            prompts.len()
+        );
+        for retry_prompt in &prompts[1..] {
+            assert!(retry_prompt.contains("Previous report was invalid"));
+            assert!(
+                !retry_prompt.contains(SENTINEL),
+                "retry prompt must not leak raw report contents"
+            );
+        }
+
+        let io_dir = agent_io_dir(tmp.path(), &inv.run_id, &inv.agent.agent_id);
+        let disk_prompt = std::fs::read_to_string(io_dir.join("in").join("prompt.md")).unwrap();
+        assert!(disk_prompt.contains("Previous report was invalid"));
+        assert!(
+            !disk_prompt.contains(SENTINEL),
+            "on-disk in/prompt.md must not leak raw report contents"
+        );
+    }
+
+    #[tokio::test]
     async fn timeout_is_agent_error_and_removes_container() {
         let tmp = TempDir::new().unwrap();
         let hub = LiveStreamHub::new(
