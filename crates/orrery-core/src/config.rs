@@ -1908,6 +1908,24 @@ fn validate_config_file_id(id: &str, field: &str) -> Result<()> {
     Ok(())
 }
 
+fn base_dir_exists(base_dir: &Path) -> Result<bool> {
+    match fs::symlink_metadata(base_dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() && fs::canonicalize(base_dir).is_err() {
+                return Err(Error::PathTraversal {
+                    path: base_dir.to_path_buf(),
+                });
+            }
+            Ok(true)
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(source) => Err(Error::Io {
+            path: base_dir.to_path_buf(),
+            source,
+        }),
+    }
+}
+
 fn resolve_safe_within_dir(base_dir: &Path, rel: &Path, field: &str) -> Result<PathBuf> {
     validate_safe_relative_path(rel, field)?;
 
@@ -2139,14 +2157,13 @@ impl ConfigStore {
         let mut layered: Vec<RoleConfig> = Vec::new();
 
         if let Some(global_dir) = self.global_dir() {
-            let global_roles_dir = global_dir.join("roles");
-            for role in Self::read_roles_from_dir(&global_roles_dir)? {
+            for role in Self::read_roles_from_dir(&global_dir)? {
                 upsert_by_key(&mut layered, role, |r| &r.role_id);
             }
         }
 
-        let project_roles_dir = self.orrery_dir().join("roles");
-        for role in Self::read_roles_from_dir(&project_roles_dir)? {
+        let project_orrery = self.orrery_dir();
+        for role in Self::read_roles_from_dir(&project_orrery)? {
             upsert_by_key(&mut layered, role, |r| &r.role_id);
         }
 
@@ -2156,40 +2173,19 @@ impl ConfigStore {
     pub fn load_role_rules(&self, role_id: &str) -> Result<String> {
         validate_config_file_id(role_id, "role_id")?;
 
-        let project_roles_dir = self.orrery_dir().join("roles");
-        let project_role_toml = project_roles_dir.join(format!("{role_id}.toml"));
-        if project_role_toml.exists() {
-            let role = Self::read_single_role(&project_roles_dir, &project_role_toml)?;
-            let rules_path = resolve_safe_within_dir(
-                &project_roles_dir,
-                Path::new(&role.rules_file),
-                "rules_file",
-            )?;
-            return fs::read_to_string(&rules_path).map_err(|source| Error::Io {
-                path: rules_path,
-                source,
-            });
+        let project_orrery = self.orrery_dir();
+        if let Some(rules) = Self::try_load_role_rules_from_base(&project_orrery, role_id)? {
+            return Ok(rules);
         }
 
-        if let Some(global_dir) = self.global_dir() {
-            let global_roles_dir = global_dir.join("roles");
-            let global_role_toml = global_roles_dir.join(format!("{role_id}.toml"));
-            if global_role_toml.exists() {
-                let role = Self::read_single_role(&global_roles_dir, &global_role_toml)?;
-                let rules_path = resolve_safe_within_dir(
-                    &global_roles_dir,
-                    Path::new(&role.rules_file),
-                    "rules_file",
-                )?;
-                return fs::read_to_string(&rules_path).map_err(|source| Error::Io {
-                    path: rules_path,
-                    source,
-                });
-            }
+        if let Some(global_dir) = self.global_dir()
+            && let Some(rules) = Self::try_load_role_rules_from_base(&global_dir, role_id)?
+        {
+            return Ok(rules);
         }
 
         Err(Error::Io {
-            path: project_role_toml,
+            path: project_orrery.join("roles").join(format!("{role_id}.toml")),
             source: io::Error::new(
                 io::ErrorKind::NotFound,
                 format!("role '{role_id}' not found"),
@@ -2199,21 +2195,27 @@ impl ConfigStore {
 
     pub fn load_skill(&self, name: &str) -> Result<String> {
         validate_config_file_id(name, "skill")?;
+        let rel = PathBuf::from("skills").join(format!("{name}.md"));
 
-        let project_path = self.orrery_dir().join("skills").join(format!("{name}.md"));
-        match fs::read_to_string(&project_path) {
-            Ok(content) => return Ok(content),
-            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-            Err(source) => {
-                return Err(Error::Io {
-                    path: project_path,
-                    source,
-                });
+        let orrery_dir = self.orrery_dir();
+        if base_dir_exists(&orrery_dir)? {
+            let project_path = resolve_safe_within_dir(&orrery_dir, &rel, "skills")?;
+            match fs::read_to_string(&project_path) {
+                Ok(content) => return Ok(content),
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                Err(source) => {
+                    return Err(Error::Io {
+                        path: project_path,
+                        source,
+                    });
+                }
             }
         }
 
-        if let Some(global_dir) = self.global_dir() {
-            let global_path = global_dir.join("skills").join(format!("{name}.md"));
+        if let Some(global_dir) = self.global_dir()
+            && base_dir_exists(&global_dir)?
+        {
+            let global_path = resolve_safe_within_dir(&global_dir, &rel, "skills")?;
             match fs::read_to_string(&global_path) {
                 Ok(content) => return Ok(content),
                 Err(err) if err.kind() == io::ErrorKind::NotFound => {}
@@ -2242,7 +2244,14 @@ impl ConfigStore {
                 .to_string(),
         })?;
         let profiles_dir = global_dir.join("profiles");
-        let path = profiles_dir.join(format!("{name}.toml"));
+        if !base_dir_exists(&global_dir)? {
+            return Err(Error::Validation {
+                field: "profile".to_string(),
+                message: format!("profile '{name}' not found in {}", profiles_dir.display()),
+            });
+        }
+        let rel = PathBuf::from("profiles").join(format!("{name}.toml"));
+        let path = resolve_safe_within_dir(&global_dir, &rel, "profile")?;
         let content = match fs::read_to_string(&path) {
             Ok(content) => content,
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
@@ -2263,12 +2272,19 @@ impl ConfigStore {
             message: "no global config directory; profiles live in <config>/orrery/profiles/"
                 .to_string(),
         })?;
-        let profiles_dir = global_dir.join("profiles");
+        if !base_dir_exists(&global_dir)? {
+            fs::create_dir_all(&global_dir).map_err(|source| Error::Io {
+                path: global_dir.clone(),
+                source,
+            })?;
+        }
+        let profiles_dir = resolve_safe_within_dir(&global_dir, Path::new("profiles"), "profile")?;
         fs::create_dir_all(&profiles_dir).map_err(|source| Error::Io {
             path: profiles_dir.clone(),
             source,
         })?;
-        let path = profiles_dir.join(format!("{name}.toml"));
+        let rel = PathBuf::from("profiles").join(format!("{name}.toml"));
+        let path = resolve_safe_within_dir(&global_dir, &rel, "profile")?;
         let serialized = toml::to_string_pretty(profile)?;
         atomic_write(&path, serialized.as_bytes())?;
         Ok(path)
@@ -2278,24 +2294,8 @@ impl ConfigStore {
         let Some(global_dir) = self.global_dir() else {
             return Ok(Vec::new());
         };
-        let profiles_dir = global_dir.join("profiles");
-        if !profiles_dir.exists() {
-            return Ok(Vec::new());
-        }
-        let entries = fs::read_dir(&profiles_dir).map_err(|source| Error::Io {
-            path: profiles_dir.clone(),
-            source,
-        })?;
         let mut names = Vec::new();
-        for entry_res in entries {
-            let entry = entry_res.map_err(|source| Error::Io {
-                path: profiles_dir.clone(),
-                source,
-            })?;
-            let path = entry.path();
-            if path.extension() != Some(OsStr::new("toml")) {
-                continue;
-            }
+        for path in Self::sorted_toml_entries(&global_dir, Path::new("profiles"))? {
             if let Some(stem) = path.file_stem().and_then(OsStr::to_str)
                 && validate_config_file_id(stem, "profile").is_ok()
             {
@@ -2310,44 +2310,83 @@ impl ConfigStore {
         validate_config_file_id(&role.role_id, "role_id")?;
         role.validate()?;
 
-        let roles_dir = self.orrery_dir().join("roles");
+        let orrery_dir = self.orrery_dir();
+        if !base_dir_exists(&orrery_dir)? {
+            fs::create_dir_all(&orrery_dir).map_err(|source| Error::Io {
+                path: orrery_dir.clone(),
+                source,
+            })?;
+        }
+        let roles_dir = resolve_safe_within_dir(&orrery_dir, Path::new("roles"), "roles")?;
         fs::create_dir_all(&roles_dir).map_err(|source| Error::Io {
             path: roles_dir.clone(),
             source,
         })?;
 
+        resolve_safe_within_dir(
+            &orrery_dir,
+            &PathBuf::from("roles").join(&role.rules_file),
+            "rules_file",
+        )?;
         let rules_path =
             resolve_safe_within_dir(&roles_dir, Path::new(&role.rules_file), "rules_file")?;
         atomic_write(&rules_path, rules_markdown.as_bytes())?;
 
-        let role_toml_path = resolve_safe_within_dir(
-            &roles_dir,
-            Path::new(&format!("{}.toml", role.role_id)),
+        let role_file = format!("{}.toml", role.role_id);
+        resolve_safe_within_dir(
+            &orrery_dir,
+            &PathBuf::from("roles").join(&role_file),
             "role_id",
         )?;
+        let role_toml_path = resolve_safe_within_dir(&roles_dir, Path::new(&role_file), "role_id")?;
         let serialized = toml::to_string_pretty(role)?;
         atomic_write(&role_toml_path, serialized.as_bytes())
     }
 
     pub fn remove_role(&self, role_id: &str) -> Result<()> {
         validate_config_file_id(role_id, "role_id")?;
-        let roles_dir = self.orrery_dir().join("roles");
-        let role_toml_path = roles_dir.join(format!("{role_id}.toml"));
-        if !role_toml_path.exists() {
+        let orrery_dir = self.orrery_dir();
+        let role_file = format!("{role_id}.toml");
+        let raw_role_toml_path = orrery_dir.join("roles").join(&role_file);
+        if !base_dir_exists(&orrery_dir)? {
             return Err(Error::Io {
-                path: role_toml_path,
+                path: raw_role_toml_path,
                 source: io::Error::new(
                     io::ErrorKind::NotFound,
                     format!("role '{role_id}' not found in project"),
                 ),
             });
         }
+        let roles_dir = resolve_safe_within_dir(&orrery_dir, Path::new("roles"), "roles")?;
+        let role_toml_path = resolve_safe_within_dir(
+            &orrery_dir,
+            &PathBuf::from("roles").join(&role_file),
+            "role_id",
+        )?;
+        match fs::symlink_metadata(&role_toml_path) {
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                return Err(Error::Io {
+                    path: raw_role_toml_path,
+                    source: io::Error::new(
+                        io::ErrorKind::NotFound,
+                        format!("role '{role_id}' not found in project"),
+                    ),
+                });
+            }
+            Err(source) => {
+                return Err(Error::Io {
+                    path: role_toml_path,
+                    source,
+                });
+            }
+        }
 
-        let role = Self::read_single_role(&roles_dir, &role_toml_path)?;
+        let role = Self::read_single_role(&orrery_dir, &role_toml_path)?;
         let orphaned_rules =
             match resolve_safe_within_dir(&roles_dir, Path::new(&role.rules_file), "rules_file") {
                 Ok(rules_path) if rules_path.exists() => {
-                    let still_used = Self::read_roles_from_dir(&roles_dir)?.iter().any(|other| {
+                    let still_used = Self::read_roles_from_dir(&orrery_dir)?.iter().any(|other| {
                         other.role_id != role.role_id && other.rules_file == role.rules_file
                     });
                     (!still_used).then_some(rules_path)
@@ -2374,14 +2413,13 @@ impl ConfigStore {
         let mut layered: Vec<AgentConfig> = Vec::new();
 
         if let Some(global_dir) = self.global_dir() {
-            let global_agents_dir = global_dir.join("agents");
-            for agent in Self::read_agents_from_dir(&global_agents_dir)? {
+            for agent in Self::read_agents_from_dir(&global_dir)? {
                 upsert_by_key(&mut layered, agent, |a| &a.agent_id);
             }
         }
 
-        let project_agents_dir = self.orrery_dir().join("agents");
-        for agent in Self::read_agents_from_dir(&project_agents_dir)? {
+        let project_orrery = self.orrery_dir();
+        for agent in Self::read_agents_from_dir(&project_orrery)? {
             upsert_by_key(&mut layered, agent, |a| &a.agent_id);
         }
 
@@ -2392,35 +2430,69 @@ impl ConfigStore {
         validate_config_file_id(&agent.agent_id, "agent_id")?;
         agent.validate()?;
 
-        let agents_dir = self.orrery_dir().join("agents");
+        let orrery_dir = self.orrery_dir();
+        if !base_dir_exists(&orrery_dir)? {
+            fs::create_dir_all(&orrery_dir).map_err(|source| Error::Io {
+                path: orrery_dir.clone(),
+                source,
+            })?;
+        }
+        let agents_dir = resolve_safe_within_dir(&orrery_dir, Path::new("agents"), "agents")?;
         fs::create_dir_all(&agents_dir).map_err(|source| Error::Io {
             path: agents_dir.clone(),
             source,
         })?;
 
-        let agent_toml_path = resolve_safe_within_dir(
-            &agents_dir,
-            Path::new(&format!("{}.toml", agent.agent_id)),
+        let agent_file = format!("{}.toml", agent.agent_id);
+        resolve_safe_within_dir(
+            &orrery_dir,
+            &PathBuf::from("agents").join(&agent_file),
             "agent_id",
         )?;
+        let agent_toml_path =
+            resolve_safe_within_dir(&agents_dir, Path::new(&agent_file), "agent_id")?;
         let serialized = toml::to_string_pretty(agent)?;
         atomic_write(&agent_toml_path, serialized.as_bytes())
     }
 
     pub fn remove_agent(&self, agent_id: &str) -> Result<()> {
         validate_config_file_id(agent_id, "agent_id")?;
-        let agents_dir = self.orrery_dir().join("agents");
-        let agent_toml_path = agents_dir.join(format!("{agent_id}.toml"));
-        if !agent_toml_path.exists() {
+        let orrery_dir = self.orrery_dir();
+        let agent_file = format!("{agent_id}.toml");
+        let raw_agent_toml_path = orrery_dir.join("agents").join(&agent_file);
+        if !base_dir_exists(&orrery_dir)? {
             return Err(Error::Io {
-                path: agent_toml_path,
+                path: raw_agent_toml_path,
                 source: io::Error::new(
                     io::ErrorKind::NotFound,
                     format!("agent '{agent_id}' not found in project"),
                 ),
             });
         }
-        self.ensure_file_within_project(&agent_toml_path)?;
+        resolve_safe_within_dir(&orrery_dir, Path::new("agents"), "agents")?;
+        let agent_toml_path = resolve_safe_within_dir(
+            &orrery_dir,
+            &PathBuf::from("agents").join(&agent_file),
+            "agent_id",
+        )?;
+        match fs::symlink_metadata(&agent_toml_path) {
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                return Err(Error::Io {
+                    path: raw_agent_toml_path,
+                    source: io::Error::new(
+                        io::ErrorKind::NotFound,
+                        format!("agent '{agent_id}' not found in project"),
+                    ),
+                });
+            }
+            Err(source) => {
+                return Err(Error::Io {
+                    path: agent_toml_path,
+                    source,
+                });
+            }
+        }
         fs::remove_file(&agent_toml_path).map_err(|source| Error::Io {
             path: agent_toml_path,
             source,
@@ -2623,11 +2695,11 @@ impl ConfigStore {
 
         let (global_agents, global_roles, global_skills, global_mcp, global_inf) =
             if let Some(ref gdir) = global_dir {
-                let agents: Vec<String> = Self::read_agents_from_dir(&gdir.join("agents"))?
+                let agents: Vec<String> = Self::read_agents_from_dir(gdir)?
                     .into_iter()
                     .map(|a| a.agent_id)
                     .collect();
-                let roles: Vec<String> = Self::read_roles_from_dir(&gdir.join("roles"))?
+                let roles: Vec<String> = Self::read_roles_from_dir(gdir)?
                     .into_iter()
                     .map(|r| r.role_id)
                     .collect();
@@ -2647,12 +2719,11 @@ impl ConfigStore {
                 (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new())
             };
 
-        let project_agents: Vec<String> =
-            Self::read_agents_from_dir(&project_orrery.join("agents"))?
-                .into_iter()
-                .map(|a| a.agent_id)
-                .collect();
-        let project_roles: Vec<String> = Self::read_roles_from_dir(&project_orrery.join("roles"))?
+        let project_agents: Vec<String> = Self::read_agents_from_dir(&project_orrery)?
+            .into_iter()
+            .map(|a| a.agent_id)
+            .collect();
+        let project_roles: Vec<String> = Self::read_roles_from_dir(&project_orrery)?
             .into_iter()
             .map(|r| r.role_id)
             .collect();
@@ -2740,24 +2811,76 @@ impl ConfigStore {
         Ok(())
     }
 
-    fn sorted_toml_entries(dir: &Path) -> Result<Vec<PathBuf>> {
-        if !dir.exists() {
-            return Ok(Vec::new());
+    fn try_load_role_rules_from_base(base_dir: &Path, role_id: &str) -> Result<Option<String>> {
+        if !base_dir_exists(base_dir)? {
+            return Ok(None);
         }
-        let canonical_dir = fs::canonicalize(dir).map_err(|source| Error::Io {
-            path: dir.to_path_buf(),
+        let role_rel = PathBuf::from("roles").join(format!("{role_id}.toml"));
+        let role_toml = resolve_safe_within_dir(base_dir, &role_rel, "role_id")?;
+        match fs::symlink_metadata(&role_toml) {
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => {
+                return Err(Error::Io {
+                    path: role_toml,
+                    source,
+                });
+            }
+        }
+
+        let role = Self::read_single_role(base_dir, &role_toml)?;
+        let roles_dir = resolve_safe_within_dir(base_dir, Path::new("roles"), "roles")?;
+        resolve_safe_within_dir(
+            base_dir,
+            &PathBuf::from("roles").join(&role.rules_file),
+            "rules_file",
+        )?;
+        let rules_path =
+            resolve_safe_within_dir(&roles_dir, Path::new(&role.rules_file), "rules_file")?;
+        let content = fs::read_to_string(&rules_path).map_err(|source| Error::Io {
+            path: rules_path,
             source,
         })?;
+        Ok(Some(content))
+    }
+
+    fn sorted_toml_entries(base_dir: &Path, sub_dir: &Path) -> Result<Vec<PathBuf>> {
+        if !base_dir_exists(base_dir)? {
+            return Ok(Vec::new());
+        }
+        let canonical_base = fs::canonicalize(base_dir).map_err(|source| Error::Io {
+            path: base_dir.to_path_buf(),
+            source,
+        })?;
+        let field = sub_dir.to_string_lossy();
+        let resolved_dir = resolve_safe_within_dir(base_dir, sub_dir, &field)?;
+        match fs::symlink_metadata(&resolved_dir) {
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(source) => {
+                return Err(Error::Io {
+                    path: resolved_dir,
+                    source,
+                });
+            }
+        }
+        let canonical_dir = fs::canonicalize(&resolved_dir).map_err(|source| Error::Io {
+            path: resolved_dir.clone(),
+            source,
+        })?;
+        if !canonical_dir.starts_with(&canonical_base) {
+            return Err(Error::PathTraversal { path: resolved_dir });
+        }
 
         let mut paths = Vec::new();
-        let entries = fs::read_dir(dir).map_err(|source| Error::Io {
-            path: dir.to_path_buf(),
+        let entries = fs::read_dir(&resolved_dir).map_err(|source| Error::Io {
+            path: resolved_dir.clone(),
             source,
         })?;
 
         for entry_res in entries {
             let entry = entry_res.map_err(|source| Error::Io {
-                path: dir.to_path_buf(),
+                path: resolved_dir.clone(),
                 source,
             })?;
             let path = entry.path();
@@ -2781,7 +2904,9 @@ impl ConfigStore {
                     }
                 }
             })?;
-            if !canonical_file.starts_with(&canonical_dir) {
+            if !canonical_file.starts_with(&canonical_dir)
+                || !canonical_file.starts_with(&canonical_base)
+            {
                 return Err(Error::PathTraversal { path });
             }
             paths.push(path);
@@ -2791,12 +2916,14 @@ impl ConfigStore {
         Ok(paths)
     }
 
-    fn read_single_role(roles_dir: &Path, path: &Path) -> Result<RoleConfig> {
+    fn read_single_role(base_dir: &Path, path: &Path) -> Result<RoleConfig> {
         let file_name = path.file_name().ok_or_else(|| Error::Validation {
             field: "role_id".to_string(),
             message: "invalid role file path".to_string(),
         })?;
-        resolve_safe_within_dir(roles_dir, Path::new(file_name), "role_id")?;
+        let roles_dir = resolve_safe_within_dir(base_dir, Path::new("roles"), "roles")?;
+        resolve_safe_within_dir(base_dir, &PathBuf::from("roles").join(file_name), "role_id")?;
+        resolve_safe_within_dir(&roles_dir, Path::new(file_name), "role_id")?;
 
         let content = fs::read_to_string(path).map_err(|source| Error::Io {
             path: path.to_path_buf(),
@@ -2819,8 +2946,13 @@ impl ConfigStore {
             });
         }
 
+        resolve_safe_within_dir(
+            base_dir,
+            &PathBuf::from("roles").join(&role.rules_file),
+            "rules_file",
+        )?;
         let rules_path =
-            resolve_safe_within_dir(roles_dir, Path::new(&role.rules_file), "rules_file")?;
+            resolve_safe_within_dir(&roles_dir, Path::new(&role.rules_file), "rules_file")?;
         if !rules_path.exists() {
             return Err(Error::Io {
                 path: rules_path,
@@ -2837,18 +2969,18 @@ impl ConfigStore {
         Ok(role)
     }
 
-    fn read_roles_from_dir(roles_dir: &Path) -> Result<Vec<RoleConfig>> {
+    fn read_roles_from_dir(base_dir: &Path) -> Result<Vec<RoleConfig>> {
         let mut roles = Vec::new();
-        for path in Self::sorted_toml_entries(roles_dir)? {
-            let role = Self::read_single_role(roles_dir, &path)?;
+        for path in Self::sorted_toml_entries(base_dir, Path::new("roles"))? {
+            let role = Self::read_single_role(base_dir, &path)?;
             upsert_by_key(&mut roles, role, |r| &r.role_id);
         }
         Ok(roles)
     }
 
-    fn read_agents_from_dir(agents_dir: &Path) -> Result<Vec<AgentConfig>> {
+    fn read_agents_from_dir(base_dir: &Path) -> Result<Vec<AgentConfig>> {
         let mut agents = Vec::new();
-        for path in Self::sorted_toml_entries(agents_dir)? {
+        for path in Self::sorted_toml_entries(base_dir, Path::new("agents"))? {
             let content = fs::read_to_string(&path).map_err(|source| Error::Io {
                 path: path.clone(),
                 source,
@@ -5862,5 +5994,267 @@ max_context_tokens = 1024
         store
             .init_project_with_profile("p", Some(&profile))
             .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_skill_rejects_symlink_escape_and_broken_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let proj_tmp = tempfile::TempDir::new().unwrap();
+        let outside_tmp = tempfile::TempDir::new().unwrap();
+        let xdg_tmp = tempfile::TempDir::new().unwrap();
+        let store = ConfigStore::new(proj_tmp.path(), Some(xdg_tmp.path().to_path_buf())).unwrap();
+        store.init_project("skill-symlink-test").unwrap();
+
+        let outside_skill = outside_tmp.path().join("escaped.md");
+        fs::write(&outside_skill, "# Escaped Skill").unwrap();
+
+        // 1. Symlinked .orrery/skills/<name>.md pointing outside .orrery/
+        let skills_dir = store.orrery_dir().join("skills");
+        fs::create_dir_all(&skills_dir).unwrap();
+        symlink(&outside_skill, skills_dir.join("escaped.md")).unwrap();
+        assert!(matches!(
+            store.load_skill("escaped"),
+            Err(Error::PathTraversal { .. })
+        ));
+
+        // 2. Broken project skill symlink even when a valid global skill of the same name exists
+        let global_skills_dir = store.global_dir().unwrap().join("skills");
+        fs::create_dir_all(&global_skills_dir).unwrap();
+        fs::write(global_skills_dir.join("shared.md"), "# Global Shared").unwrap();
+        symlink(
+            outside_tmp.path().join("missing.md"),
+            skills_dir.join("shared.md"),
+        )
+        .unwrap();
+        assert!(matches!(
+            store.load_skill("shared"),
+            Err(Error::PathTraversal { .. })
+        ));
+
+        // 3. Symlinked .orrery/skills/ directory pointing outside .orrery/
+        fs::remove_dir_all(&skills_dir).unwrap();
+        symlink(outside_tmp.path(), &skills_dir).unwrap();
+        assert!(matches!(
+            store.load_skill("escaped"),
+            Err(Error::PathTraversal { .. })
+        ));
+
+        // 4. Global skill symlink escape and broken symlink
+        fs::remove_file(&skills_dir).unwrap();
+        symlink(&outside_skill, global_skills_dir.join("global-esc.md")).unwrap();
+        assert!(matches!(
+            store.load_skill("global-esc"),
+            Err(Error::PathTraversal { .. })
+        ));
+        symlink(
+            outside_tmp.path().join("missing-global.md"),
+            global_skills_dir.join("global-broken.md"),
+        )
+        .unwrap();
+        assert!(matches!(
+            store.load_skill("global-broken"),
+            Err(Error::PathTraversal { .. })
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn profiles_reject_symlink_escapes() {
+        use std::os::unix::fs::symlink;
+
+        let proj_tmp = tempfile::TempDir::new().unwrap();
+        let outside_tmp = tempfile::TempDir::new().unwrap();
+        let xdg_tmp = tempfile::TempDir::new().unwrap();
+        let store = ConfigStore::new(proj_tmp.path(), Some(xdg_tmp.path().to_path_buf())).unwrap();
+
+        let cfg = ProjectConfig::default_template("prof-src");
+        let profile = ProjectProfile::from_project(&cfg, &[]);
+        let profile_toml = toml::to_string_pretty(&profile).unwrap();
+
+        let outside_profile = outside_tmp.path().join("escaped.toml");
+        fs::write(&outside_profile, &profile_toml).unwrap();
+
+        let global_dir = store.global_dir().unwrap();
+        let profiles_dir = global_dir.join("profiles");
+        fs::create_dir_all(&profiles_dir).unwrap();
+
+        // 1. Symlinked profiles/<name>.toml escaping global_dir
+        symlink(&outside_profile, profiles_dir.join("escaped.toml")).unwrap();
+        assert!(matches!(
+            store.load_profile("escaped"),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.save_profile("escaped", &profile),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.list_profiles(),
+            Err(Error::PathTraversal { .. })
+        ));
+
+        // 2. Broken profiles/<name>.toml symlink
+        fs::remove_file(profiles_dir.join("escaped.toml")).unwrap();
+        symlink(
+            outside_tmp.path().join("missing.toml"),
+            profiles_dir.join("broken.toml"),
+        )
+        .unwrap();
+        assert!(matches!(
+            store.load_profile("broken"),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.save_profile("broken", &profile),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.list_profiles(),
+            Err(Error::PathTraversal { .. })
+        ));
+
+        // 3. Symlinked profiles/ directory escaping global_dir
+        fs::remove_dir_all(&profiles_dir).unwrap();
+        symlink(outside_tmp.path(), &profiles_dir).unwrap();
+        assert!(matches!(
+            store.load_profile("escaped"),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.save_profile("escaped", &profile),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.list_profiles(),
+            Err(Error::PathTraversal { .. })
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_roles_and_agents_dirs_rejected() {
+        use std::os::unix::fs::symlink;
+
+        let proj_tmp = tempfile::TempDir::new().unwrap();
+        let outside_tmp = tempfile::TempDir::new().unwrap();
+        let xdg_tmp = tempfile::TempDir::new().unwrap();
+        let store = ConfigStore::new(proj_tmp.path(), Some(xdg_tmp.path().to_path_buf())).unwrap();
+        store.init_project("dir-symlink-test").unwrap();
+
+        // Prepare outside roles dir with valid role + rules
+        let outside_roles = outside_tmp.path().join("roles");
+        fs::create_dir_all(&outside_roles).unwrap();
+        let role = RoleConfig {
+            role_id: "rogue-role".to_string(),
+            display_name: "Rogue Role".to_string(),
+            kind: RoleKind::Implementer,
+            rules_file: "rogue-role.md".to_string(),
+            allowed_mcp_tools: vec![],
+            skills: vec![],
+        };
+        fs::write(outside_roles.join("rogue-role.md"), "# Rogue Rules").unwrap();
+        fs::write(
+            outside_roles.join("rogue-role.toml"),
+            toml::to_string_pretty(&role).unwrap(),
+        )
+        .unwrap();
+
+        // Replace .orrery/roles with symlink to outside_roles
+        let project_roles_dir = store.orrery_dir().join("roles");
+        fs::remove_dir_all(&project_roles_dir).unwrap();
+        symlink(&outside_roles, &project_roles_dir).unwrap();
+
+        assert!(matches!(
+            store.load_roles(),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.save_role(&role, "# Rules"),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.remove_role("rogue-role"),
+            Err(Error::PathTraversal { .. })
+        ));
+
+        // Prepare outside agents dir with valid agent
+        let outside_agents = outside_tmp.path().join("agents");
+        fs::create_dir_all(&outside_agents).unwrap();
+        let agent = sample_agents().into_iter().next().unwrap();
+        fs::write(
+            outside_agents.join(format!("{}.toml", agent.agent_id)),
+            toml::to_string_pretty(&agent).unwrap(),
+        )
+        .unwrap();
+
+        // Replace .orrery/agents with symlink to outside_agents
+        let project_agents_dir = store.orrery_dir().join("agents");
+        fs::remove_dir_all(&project_agents_dir).unwrap();
+        symlink(&outside_agents, &project_agents_dir).unwrap();
+
+        assert!(matches!(
+            store.load_agents(),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.save_agent(&agent),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.remove_agent(&agent.agent_id),
+            Err(Error::PathTraversal { .. })
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_role_rules_rejects_broken_project_symlink_without_fallback() {
+        use std::os::unix::fs::symlink;
+
+        let proj_tmp = tempfile::TempDir::new().unwrap();
+        let outside_tmp = tempfile::TempDir::new().unwrap();
+        let xdg_tmp = tempfile::TempDir::new().unwrap();
+        let store = ConfigStore::new(proj_tmp.path(), Some(xdg_tmp.path().to_path_buf())).unwrap();
+        store.init_project("role-rules-symlink-test").unwrap();
+
+        // Create a valid global role
+        let global_roles_dir = store.global_dir().unwrap().join("roles");
+        fs::create_dir_all(&global_roles_dir).unwrap();
+        let global_role = RoleConfig {
+            role_id: "shared-role".to_string(),
+            display_name: "Shared Role".to_string(),
+            kind: RoleKind::Implementer,
+            rules_file: "shared-role.md".to_string(),
+            allowed_mcp_tools: vec![],
+            skills: vec![],
+        };
+        fs::write(global_roles_dir.join("shared-role.md"), "# Global Rules").unwrap();
+        fs::write(
+            global_roles_dir.join("shared-role.toml"),
+            toml::to_string_pretty(&global_role).unwrap(),
+        )
+        .unwrap();
+
+        // Sanity check: without the broken project symlink, fallback loads global rules
+        assert_eq!(
+            store.load_role_rules("shared-role").unwrap(),
+            "# Global Rules"
+        );
+
+        // Place a broken symlink at .orrery/roles/shared-role.toml
+        let project_roles_dir = store.orrery_dir().join("roles");
+        symlink(
+            outside_tmp.path().join("does-not-exist.toml"),
+            project_roles_dir.join("shared-role.toml"),
+        )
+        .unwrap();
+
+        // Must reject with PathTraversal rather than falling back to the global role
+        assert!(matches!(
+            store.load_role_rules("shared-role"),
+            Err(Error::PathTraversal { .. })
+        ));
     }
 }
