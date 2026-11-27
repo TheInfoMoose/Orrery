@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0104"
 type = "task"
 title = "Non-loopback proxy/no_proxy and invalid report.toml non-leakage tests (TASK-0100, TASK-0101)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-11-27T01:55:06Z"
-updated_at = "2026-11-27T01:55:06Z"
+updated_at = "2026-11-27T03:23:37Z"
 source_ref = "STEP 178"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 7
 iteration_count = 1
+last_timer_session = "TASK-0104@2026-11-27T03:16:00Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-27"
+commit = "68b767d"
+summary = "STEP 178: Non-Loopback Proxy Routing / `no_proxy` and Invalid `report.toml` Non-Leakage Tests (`TASK-0100`, `TASK-0101`) (phased check PASS)"
