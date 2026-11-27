@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0103"
 type = "task"
 title = "Upgrade CI with cargo deny, llvm-cov, live-backends, --release (TASK-0087)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "inbox"
 created_at = "2026-11-27T01:55:06Z"
-updated_at = "2026-11-27T01:55:06Z"
+updated_at = "2026-11-27T03:16:00Z"
 source_ref = "STEP 177"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 73
 iteration_count = 1
+last_timer_session = "TASK-0103@2026-11-27T02:02:25Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-27"
+commit = "41b7072"
+summary = "STEP 177: Upgrade CI Workflow with `cargo deny`, `llvm-cov`, `live-backends`, and `--release` (`TASK-0087`) (phased check PASS)"

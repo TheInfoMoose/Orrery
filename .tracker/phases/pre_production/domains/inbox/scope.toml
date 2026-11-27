@@ -143,6 +143,6 @@ created_at = "2026-11-25T19:15:35Z"
 [[items.tasks]]
 id = "TASK-0103"
 title = "Upgrade CI with cargo deny, llvm-cov, live-backends, --release (TASK-0087)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-27T01:55:06Z"
