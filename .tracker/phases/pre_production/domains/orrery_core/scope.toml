@@ -187,7 +187,7 @@ created_at = "2026-11-25T01:33:32Z"
 [[items.bugs]]
 id = "BUG-0037"
 title = "Add unload HTTP timeout, best-effort end_stage/shutdown cleanup, and Created container cleanup on attach/start failure"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-25T01:33:32Z"
 
@@ -208,14 +208,14 @@ created_at = "2026-11-25T01:33:32Z"
 [[items.bugs]]
 id = "BUG-0040"
 title = "Fix HttpChatDriver reprompt role alternation, SSE error payloads, non-2xx bodies, and MCP isError handling"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-25T01:33:32Z"
 
 [[items.bugs]]
 id = "BUG-0041"
 title = "Pass active SecretRedactor to DockerComposeCli::run_compose and add explicit shutdown/handle tracking to RmcpTransport"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-25T01:33:32Z"
 
@@ -267,6 +267,27 @@ title = "Preserve fatal error priority and reconstruct_step_history consistency 
 status = "pending"
 severity = "medium"
 created_at = "2026-11-28T03:29:19Z"
+
+[[items.bugs]]
+id = "BUG-0059"
+title = "Skip reading discarded non-2xx body before transient HTTP retry and test 4 KiB truncation and retry exhaustion"
+status = "pending"
+severity = "low"
+created_at = "2026-11-28T16:01:47Z"
+
+[[items.bugs]]
+id = "BUG-0060"
+title = "Harden MCP shutdown path (non-fatal inference notice, bounded cancel timeout, and RmcpTransport shutdown/drop test)"
+status = "pending"
+severity = "low"
+created_at = "2026-11-28T16:01:48Z"
+
+[[items.bugs]]
+id = "BUG-0061"
+title = "Allow DockerComposeCli::attach_redactor to replace an existing redactor instead of silently ignoring via OnceLock"
+status = "pending"
+severity = "low"
+created_at = "2026-11-28T16:01:48Z"
 
 [[items.features]]
 id = "FEAT-0004"
