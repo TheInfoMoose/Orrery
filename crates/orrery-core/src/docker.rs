@@ -196,10 +196,13 @@ pub trait InferenceControl: Send + Sync {
     async fn unload(&self, inference: &InferenceConfig, model: &str) -> Result<()>;
 }
 
+pub const INFERENCE_UNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
+
 pub struct DockerInferenceControl {
     pub containers: Arc<dyn ContainerBackend>,
     pub compose: Arc<dyn ComposeRunner>,
     client: reqwest::Client,
+    unload_timeout: Duration,
 }
 
 impl DockerInferenceControl {
@@ -208,7 +211,13 @@ impl DockerInferenceControl {
             containers,
             compose,
             client: crate::build_http_client(),
+            unload_timeout: INFERENCE_UNLOAD_TIMEOUT,
         }
+    }
+
+    pub fn with_unload_timeout(mut self, timeout: Duration) -> Self {
+        self.unload_timeout = timeout;
+        self
     }
 }
 
@@ -275,6 +284,7 @@ impl InferenceControl for DockerInferenceControl {
         if let Some((url, body)) = unload_request(inference, model) {
             self.client
                 .post(&url)
+                .timeout(self.unload_timeout)
                 .json(&body)
                 .send()
                 .await
@@ -919,11 +929,18 @@ impl ResourceManager {
     }
 
     pub async fn end_stage(&self, lease: StageLease) -> Result<()> {
+        let mut first_err: Option<Error> = None;
+
         for agent_id in &lease.cli_agents {
             let name = cli_container_name(&lease.run_id, agent_id);
             // Backends return Ok for a missing container; any other failure
-            // may leave a container holding secret env, so it propagates.
-            self.backend.remove(&name).await?;
+            // may leave a container holding secret env, so record it and keep
+            // cleaning up the remaining containers and I/O directory.
+            if let Err(err) = self.backend.remove(&name).await
+                && first_err.is_none()
+            {
+                first_err = Some(err);
+            }
         }
 
         let run_io_dir = self
@@ -931,15 +948,21 @@ impl ResourceManager {
             .join(".orrery")
             .join("agent_io")
             .join(lease.run_id.to_string());
-        if run_io_dir.exists() {
-            fs::remove_dir_all(&run_io_dir).map_err(|source| Error::Io {
+        if run_io_dir.exists()
+            && let Err(source) = fs::remove_dir_all(&run_io_dir)
+            && first_err.is_none()
+        {
+            first_err = Some(Error::Io {
                 path: run_io_dir,
                 source,
-            })?;
+            });
         }
 
         lease.open.store(false, Ordering::SeqCst);
-        Ok(())
+        match first_err {
+            Some(err) => Err(err),
+            None => Ok(()),
+        }
     }
 
     pub async fn remove_cli_agent(&self, run_id: &uuid::Uuid, agent_id: &str) -> Result<()> {
@@ -957,6 +980,8 @@ impl ResourceManager {
     }
 
     pub async fn shutdown(&self) -> Result<()> {
+        let mut first_err: Option<Error> = None;
+
         let held = {
             let mut guard = self.held.lock().map_err(|_| Error::Security {
                 message: "ResourceManager held lock poisoned".to_string(),
@@ -968,8 +993,10 @@ impl ResourceManager {
             if let Some(inf) = self.inference.iter().find(|i| &i.inference_id == inf_id)
                 && inf.mode == InferenceMode::Router
                 && inf.unload_after_stage
+                && let Err(err) = self.inference_control.unload(inf, model).await
+                && first_err.is_none()
             {
-                self.inference_control.unload(inf, model).await?;
+                first_err = Some(err);
             }
         }
 
@@ -981,12 +1008,18 @@ impl ResourceManager {
         };
 
         for inf in &self.inference {
-            if started.contains(&inf.inference_id) {
-                self.inference_control.stop(inf).await?;
+            if started.contains(&inf.inference_id)
+                && let Err(err) = self.inference_control.stop(inf).await
+                && first_err.is_none()
+            {
+                first_err = Some(err);
             }
         }
 
-        Ok(())
+        match first_err {
+            Some(err) => Err(err),
+            None => Ok(()),
+        }
     }
 }
 
@@ -1130,6 +1163,13 @@ impl BollardContainerBackend {
         let docker = bollard::Docker::connect_with_local_defaults().map_err(Error::Docker)?;
         Ok(Self { docker })
     }
+
+    #[cfg(test)]
+    fn connect_http(addr: &str) -> Result<Self> {
+        let docker = bollard::Docker::connect_with_http(addr, 10, bollard::API_DEFAULT_VERSION)
+            .map_err(Error::Docker)?;
+        Ok(Self { docker })
+    }
 }
 
 pub fn create_body(spec: &ContainerSpec) -> ContainerCreateBody {
@@ -1250,17 +1290,27 @@ impl ContainerBackend for BollardContainerBackend {
             .stderr(true)
             .stream(true)
             .build();
-        let attached = self
+        let attached = match self
             .docker
             .attach_container(&spec.name, Some(attach_opts))
             .await
-            .map_err(Error::Docker)?;
+        {
+            Ok(attached) => attached,
+            Err(err) => {
+                let _ = self.remove(&spec.name).await;
+                return Err(Error::Docker(err));
+            }
+        };
 
         let start_opts = StartContainerOptionsBuilder::default().build();
-        self.docker
+        if let Err(err) = self
+            .docker
             .start_container(&spec.name, Some(start_opts))
             .await
-            .map_err(Error::Docker)?;
+        {
+            let _ = self.remove(&spec.name).await;
+            return Err(Error::Docker(err));
+        }
 
         // Write stdin while draining output: writing everything first can
         // deadlock once the container's output fills the attach stream.
@@ -2689,6 +2739,374 @@ mod tests {
         assert_eq!(
             LineSplitter::with_cap(1).push(b"abcdefg\n"),
             vec!["abcd".to_string(), "efg".to_string()]
+        );
+    }
+
+    #[tokio::test]
+    async fn inference_unload_times_out_on_stalled_server() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_task = tokio::spawn(async move {
+            if let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf).await;
+                // Hold the connection open without responding until aborted.
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            }
+        });
+
+        let backend = Arc::new(MockContainerBackend::new());
+        let compose = Arc::new(RecordingComposeRunner::default());
+        let ctrl = DockerInferenceControl::new(backend, compose)
+            .with_unload_timeout(Duration::from_millis(100));
+
+        let mut router_inf = spec_router(tmp.path().join(".orrery").join("compose.yaml"));
+        router_inf.endpoint_url = format!("http://{addr}");
+
+        let err = ctrl.unload(&router_inf, "m1").await.unwrap_err();
+        server_task.abort();
+
+        match err {
+            Error::Http(http_err) => assert!(
+                http_err.is_timeout(),
+                "expected timeout error, got {http_err:?}"
+            ),
+            other => panic!("expected Error::Http, got {other:?}"),
+        }
+    }
+
+    struct FailingRemoveBackend {
+        fail_name: String,
+        removed: Mutex<Vec<String>>,
+    }
+
+    #[async_trait]
+    impl ContainerBackend for FailingRemoveBackend {
+        async fn start(&self, _name: &str) -> Result<()> {
+            Ok(())
+        }
+
+        async fn stop(&self, _name: &str) -> Result<()> {
+            Ok(())
+        }
+
+        async fn remove(&self, name: &str) -> Result<()> {
+            self.removed.lock().unwrap().push(name.to_string());
+            if name == self.fail_name {
+                return Err(Error::Validation {
+                    field: "container".to_string(),
+                    message: format!("failed to remove {name}"),
+                });
+            }
+            Ok(())
+        }
+
+        async fn inspect(&self, _name: &str) -> Result<ContainerState> {
+            Ok(ContainerState::Missing)
+        }
+
+        async fn run_to_completion(
+            &self,
+            _spec: &ContainerSpec,
+            _stdin: Vec<u8>,
+            _on_output: &(dyn Fn(String) + Send + Sync),
+        ) -> Result<ExitStatus> {
+            Ok(ExitStatus { code: 0 })
+        }
+    }
+
+    #[tokio::test]
+    async fn end_stage_cleans_remaining_containers_and_io_dir_after_remove_error() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let run_id = uuid::Uuid::new_v4();
+        let first_name = cli_container_name(&run_id, "cli-first");
+        let second_name = cli_container_name(&run_id, "cli-second");
+
+        let backend = Arc::new(FailingRemoveBackend {
+            fail_name: first_name.clone(),
+            removed: Mutex::new(Vec::new()),
+        });
+        let inf_ctrl = Arc::new(MockInferenceControl::new());
+        let rm = ResourceManager::new(
+            Arc::clone(&backend) as Arc<dyn ContainerBackend>,
+            inf_ctrl,
+            Vec::new(),
+            2,
+            tmp.path().to_path_buf(),
+        );
+
+        let run_io_dir = tmp
+            .path()
+            .join(".orrery")
+            .join("agent_io")
+            .join(run_id.to_string());
+        fs::create_dir_all(run_io_dir.join("cli-first").join("in")).unwrap();
+        fs::create_dir_all(run_io_dir.join("cli-second").join("out")).unwrap();
+        assert!(run_io_dir.exists());
+
+        let agents = vec![
+            cli_agent("cli-first", WorkspaceMount::ReadOnly),
+            cli_agent("cli-second", WorkspaceMount::ReadOnly),
+        ];
+        let lease = rm.begin_stage(run_id, &agents, false, &[]).await.unwrap();
+        let err = rm.end_stage(lease).await.unwrap_err();
+        assert!(matches!(err, Error::Validation { .. }));
+
+        let removed = backend.removed.lock().unwrap().clone();
+        assert_eq!(removed, vec![first_name, second_name]);
+        assert!(!run_io_dir.exists());
+
+        // Lease must be released even after a cleanup error.
+        let next_lease = rm.begin_stage(run_id, &[], false, &[]).await.unwrap();
+        rm.end_stage(next_lease).await.unwrap();
+    }
+
+    struct FailingFirstShutdownControl {
+        calls: Mutex<Vec<InferenceCall>>,
+        unload_failed: AtomicBool,
+        stop_failed: AtomicBool,
+    }
+
+    #[async_trait]
+    impl InferenceControl for FailingFirstShutdownControl {
+        async fn is_running(&self, inference: &InferenceConfig) -> Result<bool> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(InferenceCall::IsRunning(inference.inference_id.clone()));
+            Ok(false)
+        }
+
+        async fn start(&self, inference: &InferenceConfig) -> Result<()> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(InferenceCall::Start(inference.inference_id.clone()));
+            Ok(())
+        }
+
+        async fn stop(&self, inference: &InferenceConfig) -> Result<()> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(InferenceCall::Stop(inference.inference_id.clone()));
+            if !self.stop_failed.swap(true, Ordering::SeqCst) {
+                return Err(Error::Agent {
+                    agent_id: inference.inference_id.clone(),
+                    message: "stop failed".to_string(),
+                });
+            }
+            Ok(())
+        }
+
+        async fn wait_ready(&self, inference: &InferenceConfig) -> Result<()> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(InferenceCall::WaitReady(inference.inference_id.clone()));
+            Ok(())
+        }
+
+        async fn unload(&self, inference: &InferenceConfig, model: &str) -> Result<()> {
+            self.calls.lock().unwrap().push(InferenceCall::Unload(
+                inference.inference_id.clone(),
+                model.to_string(),
+            ));
+            if !self.unload_failed.swap(true, Ordering::SeqCst) {
+                return Err(Error::Agent {
+                    agent_id: inference.inference_id.clone(),
+                    message: "unload failed".to_string(),
+                });
+            }
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn shutdown_attempts_all_unloads_and_stops_after_first_error() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let backend = Arc::new(MockContainerBackend::new());
+        let inf_ctrl = Arc::new(FailingFirstShutdownControl {
+            calls: Mutex::new(Vec::new()),
+            unload_failed: AtomicBool::new(false),
+            stop_failed: AtomicBool::new(false),
+        });
+
+        let mut router_a = spec_router(tmp.path().join(".orrery").join("compose-a.yaml"));
+        router_a.inference_id = "router-a".to_string();
+        router_a.unload_after_stage = true;
+
+        let mut router_b = spec_router(tmp.path().join(".orrery").join("compose-b.yaml"));
+        router_b.inference_id = "router-b".to_string();
+        router_b.unload_after_stage = true;
+
+        let rm = ResourceManager::new(
+            backend,
+            Arc::clone(&inf_ctrl) as Arc<dyn InferenceControl>,
+            vec![router_a, router_b],
+            2,
+            tmp.path().to_path_buf(),
+        );
+
+        let agents = vec![
+            local_agent_on("a1", "router-a", "model-a"),
+            local_agent_on("a2", "router-b", "model-b"),
+        ];
+        let lease = rm
+            .begin_stage(uuid::Uuid::new_v4(), &agents, false, &[])
+            .await
+            .unwrap();
+        rm.end_stage(lease).await.unwrap();
+
+        let err = rm.shutdown().await.unwrap_err();
+        assert!(matches!(err, Error::Agent { message, .. } if message == "unload failed"));
+
+        let calls = inf_ctrl.calls.lock().unwrap().clone();
+        assert!(calls.contains(&InferenceCall::Unload(
+            "router-a".to_string(),
+            "model-a".to_string()
+        )));
+        assert!(calls.contains(&InferenceCall::Unload(
+            "router-b".to_string(),
+            "model-b".to_string()
+        )));
+        assert!(calls.contains(&InferenceCall::Stop("router-a".to_string())));
+        assert!(calls.contains(&InferenceCall::Stop("router-b".to_string())));
+    }
+
+    #[tokio::test]
+    async fn run_to_completion_removes_created_container_on_start_failure() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let recorded = Arc::new(Mutex::new(Vec::<String>::new()));
+        let recorded_srv = Arc::clone(&recorded);
+
+        let server_task = tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let recorded_conn = Arc::clone(&recorded_srv);
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut tmp = [0u8; 4096];
+                    loop {
+                        let header_end = loop {
+                            if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                                break pos + 4;
+                            }
+                            match stream.read(&mut tmp).await {
+                                Ok(0) | Err(_) => return,
+                                Ok(n) => buf.extend_from_slice(&tmp[..n]),
+                            }
+                        };
+
+                        let headers_str = String::from_utf8_lossy(&buf[..header_end]).into_owned();
+                        let request_line = headers_str.lines().next().unwrap_or("").to_string();
+                        let content_len: usize = headers_str
+                            .lines()
+                            .skip(1)
+                            .find_map(|line| {
+                                let (name, val) = line.split_once(':')?;
+                                if name.eq_ignore_ascii_case("content-length") {
+                                    val.trim().parse().ok()
+                                } else {
+                                    None
+                                }
+                            })
+                            .unwrap_or(0);
+
+                        while buf.len() < header_end + content_len {
+                            match stream.read(&mut tmp).await {
+                                Ok(0) | Err(_) => return,
+                                Ok(n) => buf.extend_from_slice(&tmp[..n]),
+                            }
+                        }
+                        buf.drain(..header_end + content_len);
+
+                        recorded_conn.lock().unwrap().push(request_line.clone());
+
+                        let mut parts = request_line.split_whitespace();
+                        let method = parts.next().unwrap_or("");
+                        let path = parts.next().unwrap_or("");
+
+                        if method == "POST" && path.contains("/containers/create") {
+                            let body = r#"{"Id":"cid-test","Warnings":[]}"#;
+                            let resp = format!(
+                                "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                                body.len()
+                            );
+                            if stream.write_all(resp.as_bytes()).await.is_err() {
+                                return;
+                            }
+                        } else if method == "POST" && path.contains("/attach") {
+                            let resp = "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n";
+                            let _ = stream.write_all(resp.as_bytes()).await;
+                            // Keep upgraded connection open until the client drops it.
+                            let _ = stream.read(&mut tmp).await;
+                            return;
+                        } else if method == "POST" && path.contains("/start") {
+                            let body = r#"{"message":"start failed"}"#;
+                            let resp = format!(
+                                "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                                body.len()
+                            );
+                            if stream.write_all(resp.as_bytes()).await.is_err() {
+                                return;
+                            }
+                        } else if method == "DELETE" && path.contains("/containers/") {
+                            let resp = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n";
+                            if stream.write_all(resp.as_bytes()).await.is_err() {
+                                return;
+                            }
+                        } else {
+                            let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n";
+                            if stream.write_all(resp.as_bytes()).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                });
+            }
+        });
+
+        let backend = BollardContainerBackend::connect_http(&format!("http://{addr}")).unwrap();
+        let spec = ContainerSpec {
+            name: "orrery-cli-test-created".to_string(),
+            image: "ghcr.io/example/cli@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".to_string(),
+            cmd: vec!["agent".to_string()],
+            env: Vec::new(),
+            mounts: Vec::new(),
+            memory_limit_mb: 256,
+            auto_remove: false,
+        };
+
+        let err = backend
+            .run_to_completion(&spec, Vec::new(), &|_| {})
+            .await
+            .unwrap_err();
+        server_task.abort();
+
+        assert!(
+            matches!(err, Error::Docker(_)),
+            "expected Error::Docker, got {err:?}"
+        );
+
+        let requests = recorded.lock().unwrap().clone();
+        assert!(
+            requests.iter().any(|req| req.starts_with("POST ")
+                && req.contains("/containers/create")
+                && req.contains("orrery-cli-test-created")),
+            "expected container create request, got {requests:?}"
+        );
+        assert!(
+            requests.iter().any(|req| req.starts_with("POST ")
+                && req.contains("/containers/orrery-cli-test-created/start")),
+            "expected container start request, got {requests:?}"
+        );
+        assert!(
+            requests.iter().any(|req| req.starts_with("DELETE ")
+                && req.contains("/containers/orrery-cli-test-created")
+                && req.contains("force=true")),
+            "expected force DELETE request for created container, got {requests:?}"
         );
     }
 }
