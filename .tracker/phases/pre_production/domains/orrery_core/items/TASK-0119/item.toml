@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0119"
 type = "task"
 title = "Pass active SecretRedactor to DockerComposeCli and add explicit shutdown/handle tracking to RmcpTransport (BUG-0041)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-11-28T15:23:19Z"
-updated_at = "2026-11-28T15:23:19Z"
+updated_at = "2026-11-28T15:54:52Z"
 source_ref = "STEP 191"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 11
 iteration_count = 1
+last_timer_session = "TASK-0119@2026-11-28T15:43:39Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-28"
+commit = "921ed0a"
+summary = "STEP 191: Pass Active `SecretRedactor` to `DockerComposeCli` and Add Explicit Shutdown/Handle Tracking to `RmcpTransport` (`BUG-0041`) (phased check PASS)"
