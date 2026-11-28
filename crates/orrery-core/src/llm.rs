@@ -22,7 +22,9 @@ use crate::config::{
 use crate::docker::{
     ContainerBackend, ContainerSpec, EnvValue, agent_io_dir, cli_container_name, mounts_for,
 };
-use crate::mcp::{McpGatekeeper, McpToolSchema, WriteScope, tool_result_text};
+use crate::mcp::{
+    McpGatekeeper, McpToolSchema, WriteScope, tool_result_is_error, tool_result_text,
+};
 use crate::plan::PlanStep;
 use crate::security::SecretStore;
 use crate::stream_log::{LiveStreamHub, StreamEvent, StreamEventKind};
@@ -504,6 +506,7 @@ pub struct ChatChunk {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SseItem {
     Chunk(ChatChunk),
+    Error(String),
     Done,
 }
 
@@ -518,6 +521,8 @@ pub struct SseParser {
 struct RawSsePayload {
     #[serde(default)]
     choices: Vec<RawChoice>,
+    #[serde(default)]
+    error: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -590,6 +595,18 @@ impl SseParser {
             }
 
             let parsed: RawSsePayload = serde_json::from_str(payload)?;
+            if let Some(err_val) = parsed.error
+                && !err_val.is_null()
+            {
+                let message = err_val
+                    .get("message")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+                    .or_else(|| err_val.as_str().map(str::to_owned))
+                    .unwrap_or_else(|| err_val.to_string());
+                items.push(SseItem::Error(message));
+                continue;
+            }
             if let Some(choice) = parsed.choices.into_iter().next() {
                 let reasoning = choice.delta.reasoning_content.or(choice.delta.reasoning);
                 let tool_calls = choice
@@ -675,6 +692,9 @@ impl ToolCallAccumulator {
 
 const DEFAULT_MAX_TOOL_CALLS: usize = 50;
 const DEFAULT_IDLE_TIMEOUT_SECS: u64 = 300;
+const DEFAULT_RETRY_BACKOFF_MS: u64 = 500;
+const MAX_TRANSIENT_HTTP_RETRIES: u32 = 2;
+const MAX_HTTP_ERROR_BODY_BYTES: usize = 4096;
 const MAX_LINE_BUFFER_BYTES: usize = 4096;
 
 pub struct HttpChatDriver {
@@ -683,6 +703,7 @@ pub struct HttpChatDriver {
     inference: Vec<InferenceConfig>,
     max_tool_calls: usize,
     idle_timeout: Duration,
+    retry_backoff: Duration,
 }
 
 impl HttpChatDriver {
@@ -693,6 +714,7 @@ impl HttpChatDriver {
             inference,
             max_tool_calls: DEFAULT_MAX_TOOL_CALLS,
             idle_timeout: Duration::from_secs(DEFAULT_IDLE_TIMEOUT_SECS),
+            retry_backoff: Duration::from_millis(DEFAULT_RETRY_BACKOFF_MS),
         }
     }
 
@@ -706,8 +728,48 @@ impl HttpChatDriver {
         self
     }
 
+    pub fn with_retry_backoff(mut self, backoff: Duration) -> Self {
+        self.retry_backoff = backoff;
+        self
+    }
+
     fn new_turn_state(&self, inv: &AgentInvocation) -> TurnState {
         TurnState::new(inv, self.max_tool_calls)
+    }
+}
+
+fn is_transient_http_status(status: reqwest::StatusCode) -> bool {
+    matches!(status.as_u16(), 429 | 502 | 503 | 504)
+}
+
+async fn read_bounded_error_body(resp: reqwest::Response, timeout: Duration) -> String {
+    let read_fut = async {
+        let mut buf = Vec::new();
+        let mut stream = resp.bytes_stream();
+        while let Some(chunk_res) = stream.next().await {
+            let Ok(chunk) = chunk_res else {
+                return String::new();
+            };
+            let remaining = MAX_HTTP_ERROR_BODY_BYTES.saturating_sub(buf.len());
+            let take = chunk.len().min(remaining);
+            buf.extend_from_slice(&chunk[..take]);
+            if buf.len() >= MAX_HTTP_ERROR_BODY_BYTES {
+                break;
+            }
+        }
+        String::from_utf8_lossy(&buf).trim().to_string()
+    };
+
+    tokio::time::timeout(timeout, read_fut)
+        .await
+        .unwrap_or_default()
+}
+
+fn format_http_status_error(status: reqwest::StatusCode, body: &str) -> String {
+    if body.is_empty() {
+        format!("HTTP {status}")
+    } else {
+        format!("HTTP {status}: {body}")
     }
 }
 
@@ -857,6 +919,12 @@ impl ResponseStreamProcessor {
                         self.tool_acc.apply(delta);
                     }
                 }
+                SseItem::Error(message) => {
+                    return Err(Error::Agent {
+                        agent_id: inv.agent.agent_id.clone(),
+                        message: message.clone(),
+                    });
+                }
                 SseItem::Done => {
                     self.done = true;
                     return Ok(true);
@@ -931,6 +999,10 @@ impl TurnState {
                 });
             }
             self.no_tool_call_reprompted = true;
+            self.messages.push(serde_json::json!({
+                "role": "assistant",
+                "content": assistant_content,
+            }));
             self.messages.push(serde_json::json!({
                 "role": "user",
                 "content": "You must call submit_report.",
@@ -1059,19 +1131,41 @@ impl TurnState {
 
             match exec_res {
                 Ok(val) => {
-                    stream.emit(StreamEvent {
-                        timestamp: Timestamp::now(),
-                        step_number: Some(inv.step_number),
-                        stage_index: Some(inv.stage_index),
-                        agent_id: Some(inv.agent.agent_id.clone()),
-                        kind: StreamEventKind::ToolCall,
-                        text: format!("{server_id}:{tool_name} ok"),
-                    })?;
-                    self.messages.push(serde_json::json!({
-                        "role": "tool",
-                        "tool_call_id": call.id,
-                        "content": tool_result_text(&val),
-                    }));
+                    if tool_result_is_error(&val) {
+                        let raw_text = tool_result_text(&val);
+                        let text = if raw_text.trim().is_empty() {
+                            "tool returned an error".to_string()
+                        } else {
+                            raw_text
+                        };
+                        stream.emit(StreamEvent {
+                            timestamp: Timestamp::now(),
+                            step_number: Some(inv.step_number),
+                            stage_index: Some(inv.stage_index),
+                            agent_id: Some(inv.agent.agent_id.clone()),
+                            kind: StreamEventKind::ToolCall,
+                            text: format!("{server_id}:{tool_name} error: {text}"),
+                        })?;
+                        self.messages.push(serde_json::json!({
+                            "role": "tool",
+                            "tool_call_id": call.id,
+                            "content": format!("error: {text}"),
+                        }));
+                    } else {
+                        stream.emit(StreamEvent {
+                            timestamp: Timestamp::now(),
+                            step_number: Some(inv.step_number),
+                            stage_index: Some(inv.stage_index),
+                            agent_id: Some(inv.agent.agent_id.clone()),
+                            kind: StreamEventKind::ToolCall,
+                            text: format!("{server_id}:{tool_name} ok"),
+                        })?;
+                        self.messages.push(serde_json::json!({
+                            "role": "tool",
+                            "tool_call_id": call.id,
+                            "content": tool_result_text(&val),
+                        }));
+                    }
                 }
                 Err(err) => {
                     stream.emit(StreamEvent {
@@ -1125,28 +1219,44 @@ impl AgentDriver for HttpChatDriver {
                     });
                 }
             }
-            let mut req = self.client.post(&url).json(&body);
-            if let Some(value) = auth_header_value(&inv.agent, self.secrets.as_ref())? {
-                req = req.header(reqwest::header::AUTHORIZATION, value);
-            }
+            let auth_header = auth_header_value(&inv.agent, self.secrets.as_ref())?;
+            let mut resp = None;
+            for attempt in 1..=(MAX_TRANSIENT_HTTP_RETRIES + 1) {
+                let mut req = self.client.post(&url).json(&body);
+                if let Some(value) = &auth_header {
+                    req = req.header(reqwest::header::AUTHORIZATION, value.clone());
+                }
 
-            let resp = tokio::time::timeout(self.idle_timeout, req.send())
-                .await
-                .map_err(|_| Error::Agent {
-                    agent_id: inv.agent.agent_id.clone(),
-                    message: format!(
-                        "no response from model within {}s",
-                        self.idle_timeout.as_secs()
-                    ),
-                })?
-                .map_err(Error::Http)?;
-            let status = resp.status();
-            if !status.is_success() {
+                let candidate = tokio::time::timeout(self.idle_timeout, req.send())
+                    .await
+                    .map_err(|_| Error::Agent {
+                        agent_id: inv.agent.agent_id.clone(),
+                        message: format!(
+                            "no response from model within {}s",
+                            self.idle_timeout.as_secs()
+                        ),
+                    })?
+                    .map_err(Error::Http)?;
+                let status = candidate.status();
+                if status.is_success() {
+                    resp = Some(candidate);
+                    break;
+                }
+
+                let err_body = read_bounded_error_body(candidate, self.idle_timeout).await;
+                if is_transient_http_status(status) && attempt <= MAX_TRANSIENT_HTTP_RETRIES {
+                    tokio::time::sleep(self.retry_backoff.saturating_mul(attempt)).await;
+                    continue;
+                }
+
                 return Err(Error::Agent {
                     agent_id: inv.agent.agent_id.clone(),
-                    message: format!("HTTP {status}"),
+                    message: format_http_status_error(status, &err_body),
                 });
             }
+            let Some(resp) = resp else {
+                unreachable!("retry loop either breaks with Some(resp) or returns Err");
+            };
 
             let mut proc = ResponseStreamProcessor::default();
             let mut byte_stream = resp.bytes_stream();
@@ -4251,5 +4361,283 @@ mod tests {
             .join("out")
             .join("report.toml");
         assert!(!report_path.exists());
+    }
+
+    #[tokio::test]
+    async fn no_tool_call_reprompt_preserves_assistant_turn_for_role_alternation() {
+        let tmp = TempDir::new().unwrap();
+        let hub = LiveStreamHub::new(
+            tmp.path().join("logs"),
+            LiveStreamConfig::default(),
+            Arc::new(SecretRedactor::new()),
+        )
+        .unwrap();
+        let mcp = McpGatekeeper::new();
+        let secrets = Arc::new(crate::security::InMemorySecretStore::new());
+        let driver = HttpChatDriver::new(secrets, Vec::new());
+        let inv = sample_invocation("coder-1");
+        let mut state = driver.new_turn_state(&inv);
+
+        let no_calls = vec![content_chunk("I am done.\n"), SseItem::Done];
+        let res = state
+            .handle_sse_response(&no_calls, &inv, &mcp, &hub)
+            .await
+            .unwrap();
+        assert!(res.is_none());
+
+        let msgs = state.messages();
+        assert!(msgs.len() >= 4);
+        assert_eq!(msgs[msgs.len() - 2]["role"], "assistant");
+        assert_eq!(msgs[msgs.len() - 2]["content"], "I am done.\n");
+        assert_eq!(msgs[msgs.len() - 1]["role"], "user");
+        assert_eq!(
+            msgs[msgs.len() - 1]["content"],
+            "You must call submit_report."
+        );
+
+        for pair in msgs.windows(2) {
+            assert!(
+                !(pair[0]["role"] == "user" && pair[1]["role"] == "user"),
+                "found consecutive user messages: {msgs:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn sse_error_payload_aborts_turn_with_server_message() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_task = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf).await;
+            let response = concat!(
+                "HTTP/1.1 200 OK\r\n",
+                "content-type: text/event-stream\r\n",
+                "connection: close\r\n",
+                "\r\n",
+                "data: {\"error\":{\"message\":\"context length exceeded\"}}\n\n",
+            );
+            sock.write_all(response.as_bytes()).await.unwrap();
+            sock.shutdown().await.unwrap();
+        });
+
+        let tmp = TempDir::new().unwrap();
+        let hub = LiveStreamHub::new(
+            tmp.path().join("logs"),
+            LiveStreamConfig::default(),
+            Arc::new(SecretRedactor::new()),
+        )
+        .unwrap();
+        let mcp = McpGatekeeper::new();
+        let secrets = Arc::new(crate::security::InMemorySecretStore::new());
+        let inference = vec![sample_inference("local-1", &format!("http://{addr}"))];
+        let driver = HttpChatDriver::new(secrets, inference);
+        let inv = sample_invocation("coder-1");
+
+        let err = driver.run_turn(&inv, &mcp, &hub).await.unwrap_err();
+        server_task.await.unwrap();
+
+        match err {
+            Error::Agent { agent_id, message } => {
+                assert_eq!(agent_id, "coder-1");
+                assert!(
+                    message.contains("context length exceeded"),
+                    "expected server error message, got: {message}"
+                );
+            }
+            other => panic!("expected Error::Agent, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn mcp_tool_result_is_error_emits_error_and_prefixes_tool_message() {
+        let tmp = TempDir::new().unwrap();
+        let hub = LiveStreamHub::new(
+            tmp.path().join("logs"),
+            LiveStreamConfig::default(),
+            Arc::new(SecretRedactor::new()),
+        )
+        .unwrap();
+
+        let transport = Arc::new(
+            crate::mcp::MockMcpTransport::new("filesystem")
+                .with_tool(
+                    "read_file",
+                    serde_json::json!({
+                        "isError": true,
+                        "content": [{"type": "text", "text": "permission denied"}]
+                    }),
+                )
+                .with_tool(
+                    "empty_err",
+                    serde_json::json!({
+                        "isError": true,
+                        "content": []
+                    }),
+                ),
+        );
+        let mut mcp = McpGatekeeper::new();
+        mcp.register("filesystem", transport, Vec::new());
+
+        let secrets = Arc::new(crate::security::InMemorySecretStore::new());
+        let driver = HttpChatDriver::new(secrets, Vec::new());
+        let inv = sample_invocation("coder-1");
+        let mut state = driver.new_turn_state(&inv);
+
+        let items = vec![
+            tool_call_chunk(
+                0,
+                Some("call_fs_err"),
+                "filesystem__read_file",
+                "{\"path\":\"secret.txt\"}",
+            ),
+            SseItem::Done,
+        ];
+        assert!(
+            state
+                .handle_sse_response(&items, &inv, &mcp, &hub)
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        let tool_msg = state.messages().last().unwrap();
+        assert_eq!(tool_msg["role"], "tool");
+        assert_eq!(tool_msg["tool_call_id"], "call_fs_err");
+        assert_eq!(tool_msg["content"], "error: permission denied");
+
+        let events = hub.recent(10).unwrap();
+        let tool_events: Vec<&str> = events
+            .iter()
+            .filter(|ev| ev.kind == StreamEventKind::ToolCall)
+            .map(|ev| ev.text.as_str())
+            .collect();
+        assert!(
+            tool_events
+                .iter()
+                .any(|text| text.contains("error: permission denied") && !text.contains(" ok")),
+            "expected ToolCall error event without ' ok', got {tool_events:?}"
+        );
+
+        // Verify fallback message when isError is true and text is empty.
+        let empty_err_items = vec![
+            tool_call_chunk(0, Some("call_fs_empty_err"), "filesystem__empty_err", "{}"),
+            SseItem::Done,
+        ];
+        assert!(
+            state
+                .handle_sse_response(&empty_err_items, &inv, &mcp, &hub)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let fallback_msg = state.messages().last().unwrap();
+        assert_eq!(fallback_msg["content"], "error: tool returned an error");
+    }
+
+    #[tokio::test]
+    async fn http_non_2xx_surfaces_bounded_body_and_retries_transient_statuses() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        // (a) Non-transient 400 fails in 1 attempt and surfaces HTTP 400 + bounded body.
+        let listener_400 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr_400 = listener_400.local_addr().unwrap();
+        let attempts_400 = Arc::new(AtomicUsize::new(0));
+        let attempts_400_srv = Arc::clone(&attempts_400);
+        let server_400 = tokio::spawn(async move {
+            let (mut sock, _) = listener_400.accept().await.unwrap();
+            attempts_400_srv.fetch_add(1, Ordering::SeqCst);
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf).await;
+            let body = "invalid model";
+            let resp = format!(
+                "HTTP/1.1 400 Bad Request\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            sock.write_all(resp.as_bytes()).await.unwrap();
+            sock.shutdown().await.unwrap();
+        });
+
+        let tmp = TempDir::new().unwrap();
+        let hub = LiveStreamHub::new(
+            tmp.path().join("logs"),
+            LiveStreamConfig::default(),
+            Arc::new(SecretRedactor::new()),
+        )
+        .unwrap();
+        let mcp = McpGatekeeper::new();
+        let secrets = Arc::new(crate::security::InMemorySecretStore::new());
+        let driver_400 = HttpChatDriver::new(
+            secrets.clone(),
+            vec![sample_inference("local-1", &format!("http://{addr_400}"))],
+        )
+        .with_retry_backoff(Duration::from_millis(1));
+        let inv = sample_invocation("coder-1");
+
+        let err = driver_400.run_turn(&inv, &mcp, &hub).await.unwrap_err();
+        server_400.await.unwrap();
+        assert_eq!(attempts_400.load(Ordering::SeqCst), 1);
+        match err {
+            Error::Agent { agent_id, message } => {
+                assert_eq!(agent_id, "coder-1");
+                assert!(
+                    message.contains("HTTP 400"),
+                    "unexpected message: {message}"
+                );
+                assert!(
+                    message.contains("invalid model"),
+                    "unexpected message: {message}"
+                );
+            }
+            other => panic!("expected Error::Agent, got {other:?}"),
+        }
+
+        // (b) Transient 503 followed by 200 OK SSE submit_report succeeds on retry.
+        let listener_503 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr_503 = listener_503.local_addr().unwrap();
+        let attempts_503 = Arc::new(AtomicUsize::new(0));
+        let attempts_503_srv = Arc::clone(&attempts_503);
+        let server_503 = tokio::spawn(async move {
+            for idx in 0..2 {
+                let (mut sock, _) = listener_503.accept().await.unwrap();
+                attempts_503_srv.fetch_add(1, Ordering::SeqCst);
+                let mut buf = [0u8; 4096];
+                let _ = sock.read(&mut buf).await;
+                if idx == 0 {
+                    let body = "temporarily overloaded";
+                    let resp = format!(
+                        "HTTP/1.1 503 Service Unavailable\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    sock.write_all(resp.as_bytes()).await.unwrap();
+                } else {
+                    let sse = concat!(
+                        "HTTP/1.1 200 OK\r\n",
+                        "content-type: text/event-stream\r\n",
+                        "connection: close\r\n",
+                        "\r\n",
+                        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_ok\",\"type\":\"function\",\"function\":{\"name\":\"submit_report\",\"arguments\":\"{\\\"status\\\":\\\"Complete\\\",\\\"summary\\\":\\\"Recovered after 503\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n",
+                        "data: [DONE]\n\n",
+                    );
+                    sock.write_all(sse.as_bytes()).await.unwrap();
+                }
+                sock.shutdown().await.unwrap();
+            }
+        });
+
+        let driver_503 = HttpChatDriver::new(
+            secrets,
+            vec![sample_inference("local-1", &format!("http://{addr_503}"))],
+        )
+        .with_retry_backoff(Duration::from_millis(1));
+        let report = driver_503.run_turn(&inv, &mcp, &hub).await.unwrap();
+        server_503.await.unwrap();
+
+        assert_eq!(attempts_503.load(Ordering::SeqCst), 2);
+        assert_eq!(report.status, ReportStatus::Complete);
+        assert_eq!(report.summary, "Recovered after 503");
     }
 }
