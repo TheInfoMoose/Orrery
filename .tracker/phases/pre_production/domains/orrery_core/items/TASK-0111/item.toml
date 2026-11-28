@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0111"
 type = "task"
 title = "Persist EnginePhase::Done on queue completion and fix sole/trailing User and Loop deferral outcomes (BUG-0034)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-11-28T02:23:06Z"
-updated_at = "2026-11-28T02:23:06Z"
+updated_at = "2026-11-28T02:42:03Z"
 source_ref = "STEP 184"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 6
 iteration_count = 1
+last_timer_session = "TASK-0111@2026-11-28T02:35:32Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-28"
+commit = "b39a5fa"
+summary = "STEP 184: Persist `EnginePhase::Done` on Queue Completion & Fix Sole/Trailing User and Loop Deferral Outcomes (`BUG-0034`) (phased check PASS)"
