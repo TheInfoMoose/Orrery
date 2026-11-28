@@ -417,6 +417,12 @@ impl WorkflowEngine {
                 "inference shutdown failed: {err}"
             )))?;
         }
+        if let Err(err) = self.ctx.gatekeeper.shutdown().await {
+            let _ = self
+                .ctx
+                .stream
+                .emit(StreamEvent::notice(format!("MCP shutdown failed: {err}")));
+        }
         result
     }
 
@@ -2324,7 +2330,7 @@ impl Backends {
         let containers: Arc<dyn ContainerBackend> = Arc::new(BollardContainerBackend::connect()?);
         let inference_control: Arc<dyn InferenceControl> = Arc::new(DockerInferenceControl::new(
             Arc::clone(&containers),
-            Arc::new(DockerComposeCli),
+            Arc::new(DockerComposeCli::new()),
         ));
         let connector: Arc<dyn McpConnector> = Arc::new(RmcpConnector {
             secrets: Arc::clone(&secrets),
@@ -2481,6 +2487,10 @@ pub async fn build_engine(store: &ConfigStore, backends: Backends) -> Result<Wor
             }
         }
     }
+
+    backends
+        .inference_control
+        .attach_redactor(Arc::clone(&redactor));
 
     let orrery_dir = store.orrery_dir();
     let stream = Arc::new(LiveStreamHub::new(
@@ -8493,5 +8503,167 @@ mod tests {
             }),
             "expected imp-2 Ok report to be persisted even though imp-1 failed; got: {reports:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn build_engine_attaches_redactor_to_inference_control() {
+        use crate::docker::InferenceControl;
+        use std::sync::Mutex;
+
+        struct CapturingInferenceControl {
+            redactor: Arc<Mutex<Option<Arc<SecretRedactor>>>>,
+        }
+
+        #[async_trait::async_trait]
+        impl InferenceControl for CapturingInferenceControl {
+            async fn is_running(&self, _inference: &InferenceConfig) -> crate::Result<bool> {
+                Ok(true)
+            }
+
+            async fn start(&self, _inference: &InferenceConfig) -> crate::Result<()> {
+                Ok(())
+            }
+
+            async fn stop(&self, _inference: &InferenceConfig) -> crate::Result<()> {
+                Ok(())
+            }
+
+            async fn wait_ready(&self, _inference: &InferenceConfig) -> crate::Result<()> {
+                Ok(())
+            }
+
+            async fn unload(
+                &self,
+                _inference: &InferenceConfig,
+                _model: &str,
+            ) -> crate::Result<()> {
+                Ok(())
+            }
+
+            fn attach_redactor(&self, redactor: Arc<SecretRedactor>) {
+                *self.redactor.lock().unwrap() = Some(redactor);
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let (store, mut backends, _mock_driver, secrets) =
+            init_project_with_agents(dir.path(), true);
+
+        let agent_secret = "agent-session-secret-554433";
+        secrets
+            .set(
+                "orrery.cloud",
+                "testuser",
+                &SecretValue::new(agent_secret.to_string()),
+            )
+            .unwrap();
+
+        store
+            .save_agent(&AgentConfig {
+                agent_id: "imp".to_string(),
+                display_name: "Cloud Implementer".to_string(),
+                backend: AgentBackend::CloudApi {
+                    endpoint_url: "https://api.example.com/v1/chat/completions".to_string(),
+                    model: "cloud-model".to_string(),
+                    temperature: 0.0,
+                    max_context_tokens: 8192,
+                    keychain_service: "orrery.cloud".to_string(),
+                    keychain_account: "testuser".to_string(),
+                },
+            })
+            .unwrap();
+
+        let captured = Arc::new(Mutex::new(None));
+        backends.inference_control = Arc::new(CapturingInferenceControl {
+            redactor: Arc::clone(&captured),
+        });
+
+        let _engine = build_engine(&store, backends).await.unwrap();
+        let redactor = captured
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("attach_redactor should be called by build_engine");
+        let redacted = redactor
+            .redact(&format!("stderr leaked {agent_secret}"))
+            .unwrap();
+        assert_eq!(redacted, "stderr leaked [REDACTED]");
+    }
+
+    #[tokio::test]
+    async fn workflow_engine_run_shuts_down_mcp_transports() {
+        use crate::mcp::{McpToolSchema, McpTransport};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct RecordingShutdownTransport {
+            shutdown_calls: Arc<AtomicUsize>,
+        }
+
+        #[async_trait::async_trait]
+        impl McpTransport for RecordingShutdownTransport {
+            async fn list_tools(&self) -> crate::Result<Vec<McpToolSchema>> {
+                Ok(Vec::new())
+            }
+
+            async fn call_tool(
+                &self,
+                _name: &str,
+                _args: serde_json::Value,
+            ) -> crate::Result<serde_json::Value> {
+                Ok(serde_json::json!({}))
+            }
+
+            async fn shutdown(&self) -> crate::Result<()> {
+                self.shutdown_calls.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_context(
+            dir.path(),
+            &[
+                (RoleKind::Orchestrator, &["orch"]),
+                (RoleKind::Implementer, &["imp"]),
+                (RoleKind::Validator, &["val"]),
+            ],
+        );
+        ctx.project.validation_mode = ValidationMode::Agents;
+
+        let shutdown_calls = Arc::new(AtomicUsize::new(0));
+        let mut gatekeeper = McpGatekeeper::new();
+        gatekeeper.register(
+            "srv",
+            Arc::new(RecordingShutdownTransport {
+                shutdown_calls: Arc::clone(&shutdown_calls),
+            }),
+            Vec::new(),
+        );
+        ctx.gatekeeper = Arc::new(gatekeeper);
+
+        let mock = attach_mock_driver(&mut ctx);
+        mock.push("orch", Ok(dispatch_report(1, "imp", "Implement step 1")));
+        mock.push("imp", Ok(complete_report()));
+        mock.push("orch", Ok(dispatch_report(2, "val", "Validate step 1")));
+        mock.push(
+            "val",
+            Ok(AgentReport {
+                status: ReportStatus::Confirmed,
+                summary: "confirmed".to_string(),
+                target_stage: None,
+                allocations: Vec::new(),
+                feedback: None,
+                artifacts: Vec::new(),
+            }),
+        );
+        mock.push("orch", Ok(step_passed_report()));
+
+        let engine = WorkflowEngine::new(ctx).unwrap();
+        let outcome = engine
+            .run(RunOptions::default(), CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(outcome, RunOutcome::Completed { steps_passed: 1 });
+        assert_eq!(shutdown_calls.load(Ordering::SeqCst), 1);
     }
 }

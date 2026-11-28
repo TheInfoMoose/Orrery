@@ -83,6 +83,7 @@ pub trait ComposeRunner: Send + Sync {
     async fn up(&self, file: &Path, service: Option<&str>) -> Result<()>;
     async fn down(&self, file: &Path, service: Option<&str>) -> Result<()>;
     async fn is_running(&self, file: &Path, service: Option<&str>) -> Result<bool>;
+    fn attach_redactor(&self, _redactor: Arc<SecretRedactor>) {}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,11 +139,32 @@ fn ensure_absolute_compose_file(file: &Path) -> Result<()> {
     Ok(())
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct DockerComposeCli;
+#[derive(Default)]
+pub struct DockerComposeCli {
+    redactor: std::sync::OnceLock<Arc<SecretRedactor>>,
+}
 
 impl DockerComposeCli {
-    async fn run_compose(file: &Path, args: &[String]) -> Result<std::process::Output> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_redactor(redactor: Arc<SecretRedactor>) -> Self {
+        let cell = std::sync::OnceLock::new();
+        let _ = cell.set(redactor);
+        Self { redactor: cell }
+    }
+
+    pub fn redact_stderr(&self, raw_stderr: &[u8]) -> Result<String> {
+        let raw = String::from_utf8_lossy(raw_stderr);
+        let trimmed = raw.trim();
+        match self.redactor.get() {
+            Some(redactor) => redactor.redact(trimmed),
+            None => SecretRedactor::new().redact(trimmed),
+        }
+    }
+
+    async fn run_compose(&self, file: &Path, args: &[String]) -> Result<std::process::Output> {
         let output = tokio::process::Command::new("docker")
             .args(args)
             .output()
@@ -152,8 +174,7 @@ impl DockerComposeCli {
                 source,
             })?;
         if !output.status.success() {
-            let raw_stderr = String::from_utf8_lossy(&output.stderr);
-            let redacted = SecretRedactor::new().redact(raw_stderr.trim())?;
+            let redacted = self.redact_stderr(&output.stderr)?;
             return Err(Error::Validation {
                 field: "compose".to_string(),
                 message: redacted,
@@ -168,22 +189,26 @@ impl ComposeRunner for DockerComposeCli {
     async fn up(&self, file: &Path, service: Option<&str>) -> Result<()> {
         ensure_absolute_compose_file(file)?;
         let args = compose_args(file, service, ComposeOp::Up);
-        Self::run_compose(file, &args).await?;
+        self.run_compose(file, &args).await?;
         Ok(())
     }
 
     async fn down(&self, file: &Path, service: Option<&str>) -> Result<()> {
         ensure_absolute_compose_file(file)?;
         let args = compose_args(file, service, ComposeOp::Down);
-        Self::run_compose(file, &args).await?;
+        self.run_compose(file, &args).await?;
         Ok(())
     }
 
     async fn is_running(&self, file: &Path, service: Option<&str>) -> Result<bool> {
         ensure_absolute_compose_file(file)?;
         let args = compose_args(file, service, ComposeOp::Ps);
-        let output = Self::run_compose(file, &args).await?;
+        let output = self.run_compose(file, &args).await?;
         Ok(!String::from_utf8_lossy(&output.stdout).trim().is_empty())
+    }
+
+    fn attach_redactor(&self, redactor: Arc<SecretRedactor>) {
+        let _ = self.redactor.set(redactor);
     }
 }
 
@@ -194,6 +219,7 @@ pub trait InferenceControl: Send + Sync {
     async fn stop(&self, inference: &InferenceConfig) -> Result<()>;
     async fn wait_ready(&self, inference: &InferenceConfig) -> Result<()>;
     async fn unload(&self, inference: &InferenceConfig, model: &str) -> Result<()>;
+    fn attach_redactor(&self, _redactor: Arc<SecretRedactor>) {}
 }
 
 pub const INFERENCE_UNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
@@ -293,6 +319,10 @@ impl InferenceControl for DockerInferenceControl {
                 .map_err(Error::Http)?;
         }
         Ok(())
+    }
+
+    fn attach_redactor(&self, redactor: Arc<SecretRedactor>) {
+        self.compose.attach_redactor(redactor);
     }
 }
 
@@ -2450,7 +2480,7 @@ mod tests {
 
     #[tokio::test]
     async fn compose_cli_rejects_relative_file() {
-        let cli = DockerComposeCli;
+        let cli = DockerComposeCli::new();
         let rel = Path::new("compose.yaml");
 
         for res in [
@@ -3108,5 +3138,22 @@ mod tests {
                 && req.contains("force=true")),
             "expected force DELETE request for created container, got {requests:?}"
         );
+    }
+
+    #[test]
+    fn compose_cli_redacts_registered_session_secrets() {
+        let redactor = Arc::new(SecretRedactor::new());
+        let secret = SecretValue::new("custom-session-token-98765");
+        redactor.register(&secret).unwrap();
+
+        let compose = Arc::new(DockerComposeCli::new());
+        let control =
+            DockerInferenceControl::new(Arc::new(MockContainerBackend::new()), compose.clone());
+        control.attach_redactor(Arc::clone(&redactor));
+
+        let stderr = b"ERROR: compose failed with token=custom-session-token-98765\n";
+        let redacted = compose.redact_stderr(stderr).unwrap();
+        assert!(!redacted.contains("custom-session-token-98765"));
+        assert!(redacted.contains("[REDACTED]"));
     }
 }

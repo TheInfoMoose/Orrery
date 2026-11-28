@@ -28,6 +28,9 @@ pub struct McpToolSchema {
 pub trait McpTransport: Send + Sync {
     async fn list_tools(&self) -> Result<Vec<McpToolSchema>>;
     async fn call_tool(&self, name: &str, args: serde_json::Value) -> Result<serde_json::Value>;
+    async fn shutdown(&self) -> Result<()> {
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -212,6 +215,25 @@ impl McpGatekeeper {
 
     pub fn catalog(&self) -> &[McpToolSchema] {
         &self.catalog
+    }
+
+    pub async fn shutdown(&self) -> Result<()> {
+        let mut server_ids: Vec<String> = self.transports.keys().cloned().collect();
+        server_ids.sort();
+
+        let mut first_err: Option<Error> = None;
+        for server_id in server_ids {
+            if let Some(transport) = self.transports.get(&server_id)
+                && let Err(err) = transport.shutdown().await
+                && first_err.is_none()
+            {
+                first_err = Some(err);
+            }
+        }
+        match first_err {
+            Some(err) => Err(err),
+            None => Ok(()),
+        }
     }
 
     pub fn is_tool_allowed(role: &RoleConfig, server_id: &str, tool: &str) -> bool {
@@ -539,7 +561,9 @@ pub fn resolve_stdio_command(
 
 pub struct RmcpTransport {
     server_id: String,
-    service: rmcp::service::RunningService<rmcp::RoleClient, ()>,
+    peer: rmcp::Peer<rmcp::RoleClient>,
+    service: tokio::sync::Mutex<Option<rmcp::service::RunningService<rmcp::RoleClient, ()>>>,
+    stderr_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 impl RmcpTransport {
@@ -562,6 +586,7 @@ impl RmcpTransport {
         stream: Option<Arc<LiveStreamHub>>,
     ) -> Result<Self> {
         let server_id = server.server_id.clone();
+        let mut stderr_task: Option<tokio::task::JoinHandle<()>> = None;
         let service = match &server.transport {
             McpTransportConfig::Stdio { command, args } => {
                 let mut cmd = tokio::process::Command::new(command);
@@ -582,24 +607,39 @@ impl RmcpTransport {
                                 source: Box::new(e),
                             })?;
                         if let Some(handle) = stderr {
-                            spawn_stderr_forwarder(server_id.clone(), handle, hub);
+                            stderr_task =
+                                Some(spawn_stderr_forwarder(server_id.clone(), handle, hub));
                         }
                         transport
                     }
                 };
-                tokio::time::timeout(MCP_CONNECT_TIMEOUT, rmcp::ServiceExt::serve((), transport))
-                    .await
-                    .map_err(|_| Error::Mcp {
-                        server_id: server_id.clone(),
-                        source: Box::new(std::io::Error::new(
-                            std::io::ErrorKind::TimedOut,
-                            "MCP handshake timed out after 60s",
-                        )),
-                    })?
-                    .map_err(|e| Error::Mcp {
+                let serve_result = tokio::time::timeout(
+                    MCP_CONNECT_TIMEOUT,
+                    rmcp::ServiceExt::serve((), transport),
+                )
+                .await
+                .map_err(|_| Error::Mcp {
+                    server_id: server_id.clone(),
+                    source: Box::new(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "MCP handshake timed out after 60s",
+                    )),
+                })
+                .and_then(|res| {
+                    res.map_err(|e| Error::Mcp {
                         server_id: server_id.clone(),
                         source: Box::new(e),
-                    })?
+                    })
+                });
+                match serve_result {
+                    Ok(svc) => svc,
+                    Err(err) => {
+                        if let Some(handle) = stderr_task.take() {
+                            handle.abort();
+                        }
+                        return Err(err);
+                    }
+                }
             }
             McpTransportConfig::StreamableHttp {
                 endpoint_url,
@@ -643,7 +683,54 @@ impl RmcpTransport {
             }
         };
 
-        Ok(Self { server_id, service })
+        let peer = service.peer().clone();
+        Ok(Self {
+            server_id,
+            peer,
+            service: tokio::sync::Mutex::new(Some(service)),
+            stderr_task: Mutex::new(stderr_task),
+        })
+    }
+
+    pub async fn shutdown(&self) -> Result<()> {
+        let mut cancel_err: Option<Error> = None;
+        let service = self.service.lock().await.take();
+        if let Some(svc) = service
+            && let Err(e) = svc.cancel().await
+        {
+            cancel_err = Some(Error::Mcp {
+                server_id: self.server_id.clone(),
+                source: Box::new(e),
+            });
+        }
+
+        let handle = self
+            .stderr_task
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(mut handle) = handle
+            && tokio::time::timeout(std::time::Duration::from_secs(2), &mut handle)
+                .await
+                .is_err()
+        {
+            handle.abort();
+        }
+
+        if let Some(err) = cancel_err {
+            return Err(err);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for RmcpTransport {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.stderr_task.try_lock()
+            && let Some(handle) = guard.take()
+        {
+            handle.abort();
+        }
     }
 }
 
@@ -699,15 +786,10 @@ where
 impl McpTransport for RmcpTransport {
     async fn list_tools(&self) -> Result<Vec<McpToolSchema>> {
         tokio::time::timeout(MCP_CONNECT_TIMEOUT, async {
-            let tools = self
-                .service
-                .peer()
-                .list_all_tools()
-                .await
-                .map_err(|e| Error::Mcp {
-                    server_id: self.server_id.clone(),
-                    source: Box::new(e),
-                })?;
+            let tools = self.peer.list_all_tools().await.map_err(|e| Error::Mcp {
+                server_id: self.server_id.clone(),
+                source: Box::new(e),
+            })?;
 
             Ok(tools
                 .into_iter()
@@ -740,16 +822,15 @@ impl McpTransport for RmcpTransport {
             });
         };
         let params = rmcp::model::CallToolRequestParams::new(name.to_owned()).with_arguments(obj);
-        let result = self
-            .service
-            .peer()
-            .call_tool(params)
-            .await
-            .map_err(|e| Error::Mcp {
-                server_id: self.server_id.clone(),
-                source: Box::new(e),
-            })?;
+        let result = self.peer.call_tool(params).await.map_err(|e| Error::Mcp {
+            server_id: self.server_id.clone(),
+            source: Box::new(e),
+        })?;
         Ok(serde_json::to_value(result)?)
+    }
+
+    async fn shutdown(&self) -> Result<()> {
+        RmcpTransport::shutdown(self).await
     }
 }
 
@@ -1772,5 +1853,70 @@ mod tests {
         let err = mcp_bearer_headers(&SecretValue::new("bad\ntoken")).unwrap_err();
         assert!(matches!(err, Error::Validation { .. }));
         assert!(!err.to_string().contains("bad"));
+    }
+
+    #[tokio::test]
+    async fn gatekeeper_shutdown_calls_all_transports_best_effort() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct ShutdownMockTransport {
+            server_id: String,
+            fail: bool,
+            shutdown_calls: Arc<AtomicUsize>,
+        }
+
+        #[async_trait::async_trait]
+        impl McpTransport for ShutdownMockTransport {
+            async fn list_tools(&self) -> crate::Result<Vec<super::McpToolSchema>> {
+                Ok(Vec::new())
+            }
+
+            async fn call_tool(
+                &self,
+                _name: &str,
+                _args: serde_json::Value,
+            ) -> crate::Result<serde_json::Value> {
+                Ok(json!({}))
+            }
+
+            async fn shutdown(&self) -> crate::Result<()> {
+                self.shutdown_calls.fetch_add(1, Ordering::SeqCst);
+                if self.fail {
+                    Err(Error::Mcp {
+                        server_id: self.server_id.clone(),
+                        source: Box::new(std::io::Error::other("shutdown failed")),
+                    })
+                } else {
+                    Ok(())
+                }
+            }
+        }
+
+        let calls_a = Arc::new(AtomicUsize::new(0));
+        let calls_b = Arc::new(AtomicUsize::new(0));
+        let mut gatekeeper = McpGatekeeper::new();
+        gatekeeper.register(
+            "alpha",
+            Arc::new(ShutdownMockTransport {
+                server_id: "alpha".to_string(),
+                fail: true,
+                shutdown_calls: Arc::clone(&calls_a),
+            }),
+            Vec::new(),
+        );
+        gatekeeper.register(
+            "beta",
+            Arc::new(ShutdownMockTransport {
+                server_id: "beta".to_string(),
+                fail: false,
+                shutdown_calls: Arc::clone(&calls_b),
+            }),
+            Vec::new(),
+        );
+
+        let err = gatekeeper.shutdown().await.unwrap_err();
+        assert!(matches!(err, Error::Mcp { ref server_id, .. } if server_id == "alpha"));
+        assert_eq!(calls_a.load(Ordering::SeqCst), 1);
+        assert_eq!(calls_b.load(Ordering::SeqCst), 1);
     }
 }
