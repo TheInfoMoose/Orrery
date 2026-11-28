@@ -300,6 +300,10 @@ pub struct WorkflowCheckpoint {
     pub hook_results: Vec<HookResult>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub operator_passes: Vec<OperatorPass>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_notes: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reset_last_stage_run: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -344,6 +348,8 @@ impl WorkflowCheckpoint {
             operator_decision: None,
             hook_results: Vec::new(),
             operator_passes: Vec::new(),
+            pending_notes: Vec::new(),
+            reset_last_stage_run: false,
         }
     }
 
@@ -572,6 +578,8 @@ impl WorkflowCheckpoint {
             self.phase = EnginePhase::Idle;
             self.awaiting_reason = None;
             self.operator_decision = None;
+            self.pending_notes.clear();
+            self.reset_last_stage_run = false;
         }
 
         let step_id = self
@@ -612,6 +620,8 @@ impl WorkflowCheckpoint {
         self.phase = EnginePhase::Idle;
         self.awaiting_reason = None;
         self.operator_decision = None;
+        self.pending_notes.clear();
+        self.reset_last_stage_run = false;
         Ok(())
     }
 
@@ -1848,5 +1858,28 @@ extra = 123
             legacy_ok.reconcile(&plan).unwrap(),
             ReconcileOutcome::Unchanged
         );
+    }
+
+    #[test]
+    fn checkpoint_deserializes_without_pending_notes_or_reset_flag() {
+        let legacy_toml = r#"
+run_id = "01234567-89ab-cdef-0123-456789abcdef"
+plan_sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+step_hashes = ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
+step_ids = ["1"]
+step_statuses = ["InProgress"]
+current_step_index = 0
+round = 2
+retry_count = 1
+steps_passed_this_run = 0
+phase = "OrchestratorTurn"
+"#;
+        let cp: WorkflowCheckpoint = toml::from_str(legacy_toml).unwrap();
+        assert!(cp.pending_notes.is_empty());
+        assert!(!cp.reset_last_stage_run);
+
+        let encoded = toml::to_string(&cp).unwrap();
+        assert!(!encoded.contains("pending_notes"));
+        assert!(!encoded.contains("reset_last_stage_run"));
     }
 }

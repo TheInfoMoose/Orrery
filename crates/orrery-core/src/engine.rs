@@ -64,6 +64,11 @@ fn retries_exhausted_reason(max_step_retries: usize, notes: &[String]) -> String
     format!("{base}; last failure: {note}")
 }
 
+fn push_step_note(state: &mut WorkflowCheckpoint, step_state: &mut StepRunState, note: String) {
+    state.pending_notes.push(note.clone());
+    step_state.notes.push(note);
+}
+
 pub struct DriverSet {
     pub chat: Arc<dyn AgentDriver>,
     pub cli: Arc<dyn AgentDriver>,
@@ -650,13 +655,18 @@ impl WorkflowEngine {
                     .checkpoints
                     .delete_reports(step.number, state.round)?;
                 let (history, last_stage_run, _) = self.reconstruct_step_history(step.number)?;
+                let last_stage_run = if state.reset_last_stage_run {
+                    None
+                } else {
+                    last_stage_run
+                };
                 state.round = state.round.saturating_sub(1);
                 state.active_stage_index = None;
                 state.awaiting_reason = None;
                 let mut resumed = StepRunState {
                     step_idx,
                     step_number: step.number,
-                    notes: Vec::new(),
+                    notes: state.pending_notes.clone(),
                     history,
                     last_stage_run,
                     consecutive_violations: 0,
@@ -686,6 +696,8 @@ impl WorkflowEngine {
                 state.active_stage_index = None;
                 state.retry_count = 0;
                 state.awaiting_reason = None;
+                state.pending_notes.clear();
+                state.reset_last_stage_run = false;
                 self.emit_event(EngineEvent::StepStatusChanged {
                     step_number: step.number,
                     status: StepStatus::InProgress,
@@ -779,7 +791,14 @@ impl WorkflowEngine {
                     step,
                     self.run_orchestrator_turn(&state, step, &stage_summaries, &turn_notes)
                 ) {
-                    Ok(report) => report,
+                    Ok(report) => {
+                        if !state.pending_notes.is_empty() || state.reset_last_stage_run {
+                            state.pending_notes.clear();
+                            state.reset_last_stage_run = false;
+                            self.ctx.checkpoints.save_state(&state)?;
+                        }
+                        report
+                    }
                     Err(Error::Report { message }) => {
                         if let Some(outcome) = race_cancel!(
                             self,
@@ -877,9 +896,14 @@ impl WorkflowEngine {
                                     "max step retries ({}) exhausted",
                                     self.ctx.project.max_step_retries
                                 );
+                                let failure_notes = if step_state.notes.is_empty() {
+                                    &turn_notes
+                                } else {
+                                    &step_state.notes
+                                };
                                 let escalation_reason = retries_exhausted_reason(
                                     self.ctx.project.max_step_retries,
-                                    &step_state.notes,
+                                    failure_notes,
                                 );
                                 if self.ctx.project.on_retries_exhausted == RetriesExhausted::Defer
                                 {
@@ -1091,7 +1115,8 @@ impl WorkflowEngine {
                                         continue;
                                     }
                                     step_state.stage_ran_since_gate_failure = false;
-                                    step_state.notes.push(note);
+                                    push_step_note(&mut state, &mut step_state, note);
+                                    self.ctx.checkpoints.save_state(&state)?;
                                     continue;
                                 }
                             }
@@ -1130,7 +1155,8 @@ impl WorkflowEngine {
                                     continue;
                                 }
                                 step_state.stage_ran_since_gate_failure = false;
-                                step_state.notes.push(note);
+                                push_step_note(&mut state, &mut step_state, note);
+                                self.ctx.checkpoints.save_state(&state)?;
                                 continue;
                             }
 
@@ -1281,7 +1307,8 @@ impl WorkflowEngine {
         step_state.consecutive_violations += 1;
         let reason = format!("protocol violation: {msg}");
         if step_state.consecutive_violations < 2 {
-            step_state.notes.push(reason);
+            push_step_note(state, step_state, reason);
+            self.ctx.checkpoints.save_state(state)?;
             return Ok(None);
         }
 
@@ -1463,6 +1490,8 @@ impl WorkflowEngine {
         state.operator_decision = None;
         state.retry_count = 0;
         state.round = 0;
+        state.pending_notes.clear();
+        state.reset_last_stage_run = false;
         self.ctx.checkpoints.save_state(state)?;
         self.emit_event(EngineEvent::StepStatusChanged {
             step_number: step_state.step_number,
@@ -1517,9 +1546,8 @@ impl WorkflowEngine {
             (AwaitingContext::PassCheck, OperatorDecision::Reject { feedback }) => {
                 state.retry_count += 1;
                 step_state.last_stage_run = None;
-                step_state
-                    .notes
-                    .push(format!("operator rejected: {feedback}"));
+                state.reset_last_stage_run = true;
+                push_step_note(state, step_state, format!("operator rejected: {feedback}"));
                 state.step_statuses[step_state.step_idx] = StepStatus::InProgress;
                 self.emit_event(EngineEvent::StepStatusChanged {
                     step_number: step_state.step_number,
@@ -1543,9 +1571,7 @@ impl WorkflowEngine {
                 OperatorDecision::Reject { feedback },
             ) => {
                 state.retry_count = 0;
-                step_state
-                    .notes
-                    .push(format!("operator rejected: {feedback}"));
+                push_step_note(state, step_state, format!("operator rejected: {feedback}"));
                 state.step_statuses[step_state.step_idx] = StepStatus::InProgress;
                 self.emit_event(EngineEvent::StepStatusChanged {
                     step_number: step_state.step_number,
@@ -1570,6 +1596,8 @@ impl WorkflowEngine {
             state.step_statuses[step_state.step_idx] = StepStatus::Passed;
             state.active_stage_index = None;
             state.awaiting_reason = None;
+            state.pending_notes.clear();
+            state.reset_last_stage_run = false;
             self.ctx.checkpoints.save_state(state)?;
             self.emit_event(EngineEvent::StepStatusChanged {
                 step_number: step.number,
@@ -8170,5 +8198,212 @@ mod tests {
         assert_eq!(state.step_statuses[0], StepStatus::Passed);
         assert_eq!(state.phase, EnginePhase::Idle);
         assert_eq!(state.active_stage_index, None);
+    }
+
+    #[tokio::test]
+    async fn retries_exhausted_escalation_includes_last_failure_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_context(
+            dir.path(),
+            &[
+                (RoleKind::Orchestrator, &["orch"]),
+                (RoleKind::Implementer, &["imp"]),
+                (RoleKind::Validator, &["val"]),
+            ],
+        );
+        ctx.project.max_step_retries = 0;
+        ctx.project.gate_tools = vec!["cargo:test".to_string()];
+
+        let mut gk = McpGatekeeper::new();
+        gk.register(
+            "cargo",
+            Arc::new(MockMcpTransport::new("cargo").with_tool(
+                "test",
+                serde_json::json!({
+                    "isError": true,
+                    "content": [{ "type": "text", "text": "cargo test failed: assertion error" }]
+                }),
+            )),
+            Vec::new(),
+        );
+        ctx.gatekeeper = Arc::new(gk);
+
+        let mock = attach_mock_driver(&mut ctx);
+        mock.push("orch", Ok(dispatch_report(1, "imp", "Implement step 1")));
+        mock.push("imp", Ok(complete_report()));
+        mock.push("orch", Ok(dispatch_report(2, "val", "Validate step 1")));
+        mock.push("val", Ok(confirmed_report()));
+        mock.push("orch", Ok(step_passed_report()));
+        // Gate fails; orchestrator dispatches a retry which exhausts max_step_retries = 0.
+        mock.push(
+            "orch",
+            Ok(dispatch_report(1, "imp", "Retry after gate failure")),
+        );
+
+        let engine = WorkflowEngine::new(ctx).unwrap();
+        let outcome = engine
+            .run(RunOptions::default(), CancellationToken::new())
+            .await
+            .unwrap();
+        match outcome {
+            RunOutcome::AwaitingOperator {
+                step_number: 1,
+                reason,
+            } => {
+                assert!(
+                    reason.contains("max step retries (0) exhausted; last failure: "),
+                    "unexpected reason: {reason}"
+                );
+                assert!(
+                    reason.contains("cargo test failed: assertion error"),
+                    "reason missing gate failure detail: {reason}"
+                );
+            }
+            other => panic!("expected AwaitingOperator, got {other:?}"),
+        }
+    }
+
+    struct BlockingOrchDriver {
+        started: Arc<tokio::sync::Notify>,
+    }
+
+    #[async_trait::async_trait]
+    impl AgentDriver for BlockingOrchDriver {
+        async fn run_turn(
+            &self,
+            _inv: &AgentInvocation,
+            _mcp: &McpGatekeeper,
+            _stream: &LiveStreamHub,
+        ) -> crate::Result<AgentReport> {
+            self.started.notify_one();
+            std::future::pending::<()>().await;
+            unreachable!()
+        }
+    }
+
+    #[tokio::test]
+    async fn pass_check_reject_survives_interrupt_and_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let make_ctx = || {
+            let mut ctx = test_context(
+                dir.path(),
+                &[
+                    (RoleKind::Orchestrator, &["orch"]),
+                    (RoleKind::Implementer, &["imp"]),
+                ],
+            );
+            ctx.project.validation_mode = ValidationMode::GateAndOperator;
+            ctx.project.max_step_retries = 2;
+            ctx
+        };
+
+        // Run 1: reach PassCheck and halt awaiting operator decision.
+        let mut ctx1 = make_ctx();
+        let checkpoints = ctx1.checkpoints.clone();
+        let mock1 = attach_mock_driver(&mut ctx1);
+        mock1.push("orch", Ok(dispatch_report(1, "imp", "Implement step 1")));
+        mock1.push("imp", Ok(complete_report()));
+        mock1.push("orch", Ok(step_passed_report()));
+
+        let engine1 = WorkflowEngine::new(ctx1).unwrap();
+        let outcome1 = engine1
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            outcome1,
+            RunOutcome::AwaitingOperator { step_number: 1, .. }
+        ));
+
+        // Record PassCheck rejection on disk, then cancel while the next orchestrator turn is in flight.
+        let mut st = checkpoints.load_state().unwrap().unwrap();
+        st.operator_decision = Some(OperatorDecision::Reject {
+            feedback: "fix edge case".to_string(),
+        });
+        checkpoints.save_state(&st).unwrap();
+
+        let mut ctx2 = make_ctx();
+        let started = Arc::new(tokio::sync::Notify::new());
+        let blocking: Arc<dyn AgentDriver> = Arc::new(BlockingOrchDriver {
+            started: Arc::clone(&started),
+        });
+        ctx2.drivers = DriverSet {
+            chat: Arc::clone(&blocking),
+            cli: blocking,
+        };
+        let engine2 = WorkflowEngine::new(ctx2).unwrap();
+        let cancel = CancellationToken::new();
+        let cancel_trigger = cancel.clone();
+        tokio::spawn(async move {
+            started.notified().await;
+            cancel_trigger.cancel();
+        });
+        let outcome2 = engine2
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                cancel,
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome2, RunOutcome::Interrupted);
+
+        let interrupted_state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(interrupted_state.step_statuses[0], StepStatus::InProgress);
+        assert_eq!(interrupted_state.retry_count, 1);
+        assert!(interrupted_state.reset_last_stage_run);
+        assert!(
+            interrupted_state
+                .pending_notes
+                .iter()
+                .any(|n| n.contains("operator rejected: fix edge case")),
+            "pending_notes missing rejection: {:?}",
+            interrupted_state.pending_notes
+        );
+
+        // Run 3: fresh engine resumes; orchestrator sees rejection note and stage 1 dispatch is Forward.
+        let mut ctx3 = make_ctx();
+        let mock3 = attach_mock_driver(&mut ctx3);
+        mock3.push("orch", Ok(dispatch_report(1, "imp", "Fix edge case")));
+        mock3.push("imp", Ok(complete_report()));
+        mock3.push("orch", Ok(step_passed_report()));
+
+        let engine3 = WorkflowEngine::new(ctx3).unwrap();
+        let outcome3 = engine3
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            outcome3,
+            RunOutcome::AwaitingOperator { step_number: 1, .. }
+        ));
+
+        let invocations = mock3.invocations();
+        assert!(
+            invocations[0]
+                .user_prompt
+                .contains("operator rejected: fix edge case"),
+            "resumed orchestrator prompt missing rejection note: {}",
+            invocations[0].user_prompt
+        );
+
+        let final_state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(final_state.retry_count, 1);
+        assert!(final_state.pending_notes.is_empty());
+        assert!(!final_state.reset_last_stage_run);
     }
 }
