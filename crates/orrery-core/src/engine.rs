@@ -1243,6 +1243,14 @@ impl WorkflowEngine {
             return Ok(RunOutcome::Interrupted);
         }
 
+        if state.step_statuses[step_idx] == StepStatus::Passed {
+            state.phase = EnginePhase::Idle;
+            state.active_stage_index = None;
+            self.ctx.checkpoints.save_state(state)?;
+            self.emit_event(EngineEvent::RunFinished(RunOutcome::Interrupted));
+            return Ok(RunOutcome::Interrupted);
+        }
+
         state.step_statuses[step_idx] = StepStatus::InProgress;
         state.phase = EnginePhase::OrchestratorTurn;
         state.active_stage_index = None;
@@ -8028,5 +8036,139 @@ mod tests {
         let state = checkpoints.load_state().unwrap().unwrap();
         assert_eq!(state.phase, EnginePhase::Done);
         assert_eq!(state.steps_deferred_this_run, 3);
+    }
+
+    struct BlockingMcpTransport {
+        started: Arc<tokio::sync::Notify>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::mcp::McpTransport for BlockingMcpTransport {
+        async fn list_tools(&self) -> crate::Result<Vec<crate::mcp::McpToolSchema>> {
+            Ok(Vec::new())
+        }
+
+        async fn call_tool(
+            &self,
+            _name: &str,
+            _args: serde_json::Value,
+        ) -> crate::Result<serde_json::Value> {
+            self.started.notify_one();
+            std::future::pending().await
+        }
+    }
+
+    #[tokio::test]
+    async fn cancel_during_step_pass_hook_preserves_passed_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_context(
+            dir.path(),
+            &[
+                (RoleKind::Orchestrator, &["orch"]),
+                (RoleKind::Implementer, &["imp"]),
+                (RoleKind::Validator, &["val"]),
+            ],
+        );
+        ctx.project.hooks.on_step_pass = Some(HookConfig {
+            tool: "git:commit".to_string(),
+            on_failure: HookFailure::Halt,
+            args: Default::default(),
+        });
+
+        let started = Arc::new(tokio::sync::Notify::new());
+        let mut gk = McpGatekeeper::new();
+        gk.register(
+            "git",
+            Arc::new(BlockingMcpTransport {
+                started: Arc::clone(&started),
+            }),
+            Vec::new(),
+        );
+        ctx.gatekeeper = Arc::new(gk);
+
+        let checkpoints = ctx.checkpoints.clone();
+        let mock = attach_mock_driver(&mut ctx);
+        script_passing_step(&mock, "orch", "imp", "val");
+
+        let engine = WorkflowEngine::new(ctx).unwrap();
+        let cancel = CancellationToken::new();
+        let cancel_trigger = cancel.clone();
+        tokio::spawn(async move {
+            started.notified().await;
+            cancel_trigger.cancel();
+        });
+
+        let outcome = engine.run(RunOptions::default(), cancel).await.unwrap();
+        assert_eq!(outcome, RunOutcome::Interrupted);
+
+        let state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(state.step_statuses[0], StepStatus::Passed);
+        assert_eq!(state.phase, EnginePhase::Idle);
+        assert_eq!(state.active_stage_index, None);
+    }
+
+    #[tokio::test]
+    async fn cancel_during_halt_hook_after_step_pass_failure_preserves_passed_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_context(
+            dir.path(),
+            &[
+                (RoleKind::Orchestrator, &["orch"]),
+                (RoleKind::Implementer, &["imp"]),
+                (RoleKind::Validator, &["val"]),
+            ],
+        );
+        ctx.project.hooks.on_step_pass = Some(HookConfig {
+            tool: "git:commit".to_string(),
+            on_failure: HookFailure::Halt,
+            args: Default::default(),
+        });
+        ctx.project.hooks.on_halt = Some(HookConfig {
+            tool: "notify:halt".to_string(),
+            on_failure: HookFailure::Warn,
+            args: Default::default(),
+        });
+
+        let started = Arc::new(tokio::sync::Notify::new());
+        let mut gk = McpGatekeeper::new();
+        gk.register(
+            "git",
+            Arc::new(MockMcpTransport::new("git").with_tool(
+                "commit",
+                serde_json::json!({
+                    "isError": true,
+                    "content": [{ "type": "text", "text": "commit failed" }]
+                }),
+            )),
+            Vec::new(),
+        );
+        gk.register(
+            "notify",
+            Arc::new(BlockingMcpTransport {
+                started: Arc::clone(&started),
+            }),
+            Vec::new(),
+        );
+        ctx.gatekeeper = Arc::new(gk);
+
+        let checkpoints = ctx.checkpoints.clone();
+        let mock = attach_mock_driver(&mut ctx);
+        script_passing_step(&mock, "orch", "imp", "val");
+
+        let engine = WorkflowEngine::new(ctx).unwrap();
+        let cancel = CancellationToken::new();
+        let cancel_trigger = cancel.clone();
+        tokio::spawn(async move {
+            started.notified().await;
+            cancel_trigger.cancel();
+        });
+
+        let outcome = engine.run(RunOptions::default(), cancel).await.unwrap();
+        assert_eq!(outcome, RunOutcome::Interrupted);
+
+        let state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(state.step_statuses[0], StepStatus::Passed);
+        assert_eq!(state.phase, EnginePhase::Idle);
+        assert_eq!(state.active_stage_index, None);
     }
 }
