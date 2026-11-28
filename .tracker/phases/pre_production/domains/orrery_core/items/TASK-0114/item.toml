@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0114"
 type = "task"
 title = "Key checkpoint report directories by step_id, persist all parallel Ok reports, and reconcile edited Failed steps (BUG-0051)"
-status = "pending"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-11-28T02:23:07Z"
-updated_at = "2026-11-28T03:00:52Z"
+updated_at = "2026-11-28T03:23:13Z"
 source_ref = "STEP 187"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 27
 iteration_count = 1
+last_timer_session = "TASK-0114@2026-11-28T02:55:26Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-28"
+commit = "1882c81"
+summary = "STEP 187: Key Checkpoint Report Directories by `step_id`, Persist All Parallel `Ok` Reports, and Reconcile Edited `Failed` Steps (`BUG-0051`) (phased check PASS)"
