@@ -166,21 +166,21 @@ created_at = "2026-11-25T01:33:32Z"
 [[items.bugs]]
 id = "BUG-0034"
 title = "Persist EnginePhase::Done on queue completion and fix sole/trailing User and Loop deferral outcomes"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-25T01:33:32Z"
 
 [[items.bugs]]
 id = "BUG-0035"
 title = "Fix handle_cancel overwriting StepStatus::Passed back to InProgress during StepPass/halt hooks"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-25T01:33:32Z"
 
 [[items.bugs]]
 id = "BUG-0036"
 title = "Preserve StepRunState::notes for retries_exhausted_reason and persist PassCheck rejection state across restarts"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-25T01:33:32Z"
 
@@ -222,14 +222,14 @@ created_at = "2026-11-25T01:33:32Z"
 [[items.bugs]]
 id = "BUG-0050"
 title = "Scope build_engine skill, MCP, and keychain loading to active project.stages and validate gate_tools/hooks server IDs"
-status = "pending"
+status = "closed"
 severity = "high"
 created_at = "2026-11-25T01:33:33Z"
 
 [[items.bugs]]
 id = "BUG-0051"
 title = "Key CheckpointManager report directories by step_id across phases and fix parallel report persistence and Failed reconciliation"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-25T01:33:33Z"
 
@@ -239,6 +239,34 @@ title = "Fix plan.rs inline backtick fence parsing, stream_log.rs unchecked addi
 status = "pending"
 severity = "low"
 created_at = "2026-11-25T01:33:33Z"
+
+[[items.bugs]]
+id = "BUG-0055"
+title = "Clear pending_notes and reset_last_stage_run only after round commits (not on orchestrator Ok)"
+status = "pending"
+severity = "medium"
+created_at = "2026-11-28T03:29:18Z"
+
+[[items.bugs]]
+id = "BUG-0056"
+title = "handle_cancel preserving StepStatus::Passed silently skips interrupted or failed on_step_pass hooks"
+status = "pending"
+severity = "medium"
+created_at = "2026-11-28T03:29:19Z"
+
+[[items.bugs]]
+id = "BUG-0057"
+title = "Handle legacy positional step_NNN report directories when resuming pre-migration checkpoints"
+status = "pending"
+severity = "low"
+created_at = "2026-11-28T03:29:19Z"
+
+[[items.bugs]]
+id = "BUG-0058"
+title = "Preserve fatal error priority and reconstruct_step_history consistency on partial parallel stage failures"
+status = "pending"
+severity = "medium"
+created_at = "2026-11-28T03:29:19Z"
 
 [[items.features]]
 id = "FEAT-0004"
@@ -586,7 +614,7 @@ created_at = "2026-11-27T01:55:07Z"
 [[items.tasks]]
 id = "TASK-0107"
 title = "Scope build_engine loading to active stages and validate gate_tools/hooks server IDs (BUG-0050)"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-27T01:55:07Z"
 
@@ -628,6 +656,6 @@ created_at = "2026-11-28T02:23:07Z"
 [[items.tasks]]
 id = "TASK-0115"
 title = "Add step_id field to StampedReport literal in llm.rs test helper"
-status = "pending"
+status = "closed"
 severity = "high"
 created_at = "2026-11-28T02:58:22Z"
