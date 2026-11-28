@@ -216,6 +216,8 @@ pub fn report_json_schema() -> serde_json::Value {
 #[serde(deny_unknown_fields)]
 pub struct StampedReport {
     pub step_number: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_id: Option<String>,
     pub plan_step_sha256: String,
     pub round: usize,
     pub stage_index: usize,
@@ -409,7 +411,7 @@ impl WorkflowCheckpoint {
                     });
                 }
                 changed_steps.push(i);
-                if status == StepStatus::Deferred {
+                if matches!(status, StepStatus::Deferred | StepStatus::Failed) {
                     self.step_statuses[i] = StepStatus::Pending;
                 }
             }
@@ -518,7 +520,9 @@ impl WorkflowCheckpoint {
                     }
                     changed_steps.push(i);
                 }
-                if old_hash != step.sha256_hex && status == StepStatus::Deferred {
+                if old_hash != step.sha256_hex
+                    && matches!(status, StepStatus::Deferred | StepStatus::Failed)
+                {
                     new_statuses.push(StepStatus::Pending);
                 } else {
                     new_statuses.push(status);
@@ -638,9 +642,32 @@ pub struct CheckpointManager {
     dir: PathBuf,
 }
 
+fn validate_step_id(step_id: &str) -> Result<()> {
+    if step_id.is_empty()
+        || step_id == "."
+        || step_id == ".."
+        || step_id.contains(['/', '\\', '\0'])
+    {
+        return Err(Error::Validation {
+            field: "step_id".to_string(),
+            message: format!("invalid step_id '{step_id}'"),
+        });
+    }
+    Ok(())
+}
+
 impl CheckpointManager {
     pub fn new(dir: PathBuf) -> Self {
         Self { dir }
+    }
+
+    fn step_id_dir(&self, step_id: &str) -> Result<PathBuf> {
+        validate_step_id(step_id)?;
+        Ok(self.dir.join(format!("step_id_{step_id}")))
+    }
+
+    fn positional_step_dir(&self, step_number: usize) -> PathBuf {
+        self.dir.join(format!("step_{step_number:03}"))
     }
 
     pub fn save_state(&self, state: &WorkflowCheckpoint) -> Result<()> {
@@ -663,7 +690,10 @@ impl CheckpointManager {
     }
 
     pub fn save_report(&self, report: &StampedReport) -> Result<PathBuf> {
-        let step_dir = self.dir.join(format!("step_{:03}", report.step_number));
+        let step_dir = match report.step_id.as_deref() {
+            Some(id) => self.step_id_dir(id)?,
+            None => self.positional_step_dir(report.step_number),
+        };
         let file_name = format!(
             "round_{:02}_stage_{:02}_{}.toml",
             report.round, report.stage_index, report.agent_id
@@ -679,7 +709,22 @@ impl CheckpointManager {
         step_number: usize,
         round: Option<usize>,
     ) -> Result<Vec<StampedReport>> {
-        let step_dir = self.dir.join(format!("step_{step_number:03}"));
+        self.load_reports_from_dir(self.positional_step_dir(step_number), round)
+    }
+
+    pub fn load_reports_for_id(
+        &self,
+        step_id: &str,
+        round: Option<usize>,
+    ) -> Result<Vec<StampedReport>> {
+        self.load_reports_from_dir(self.step_id_dir(step_id)?, round)
+    }
+
+    fn load_reports_from_dir(
+        &self,
+        step_dir: PathBuf,
+        round: Option<usize>,
+    ) -> Result<Vec<StampedReport>> {
         let entries = match fs::read_dir(&step_dir) {
             Ok(iter) => iter,
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -727,7 +772,14 @@ impl CheckpointManager {
     }
 
     pub fn delete_reports(&self, step_number: usize, round: usize) -> Result<()> {
-        let step_dir = self.dir.join(format!("step_{step_number:03}"));
+        self.delete_reports_in_dir(self.positional_step_dir(step_number), round)
+    }
+
+    pub fn delete_reports_for_id(&self, step_id: &str, round: usize) -> Result<()> {
+        self.delete_reports_in_dir(self.step_id_dir(step_id)?, round)
+    }
+
+    fn delete_reports_in_dir(&self, step_dir: PathBuf, round: usize) -> Result<()> {
         let entries = match fs::read_dir(&step_dir) {
             Ok(iter) => iter,
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -760,7 +812,14 @@ impl CheckpointManager {
     }
 
     pub fn clear_step(&self, step_number: usize) -> Result<()> {
-        let step_dir = self.dir.join(format!("step_{step_number:03}"));
+        self.clear_step_dir(self.positional_step_dir(step_number))
+    }
+
+    pub fn clear_step_by_id(&self, step_id: &str) -> Result<()> {
+        self.clear_step_dir(self.step_id_dir(step_id)?)
+    }
+
+    fn clear_step_dir(&self, step_dir: PathBuf) -> Result<()> {
         match fs::remove_dir_all(&step_dir) {
             Ok(()) => Ok(()),
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -1065,6 +1124,7 @@ extra = 123
                 artifacts: vec!["crates/orrery-core/src/checkpoint.rs".to_string()],
             },
             step_number: 7,
+            step_id: None,
             plan_step_sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
                 .to_string(),
             round: 1,
@@ -1142,6 +1202,7 @@ extra = 123
     ) -> StampedReport {
         StampedReport {
             step_number,
+            step_id: None,
             plan_step_sha256: "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
                 .to_string(),
             round,
@@ -1748,6 +1809,7 @@ extra = 123
     fn stamped_report_reads_legacy_timestamp() {
         let stamped = StampedReport {
             step_number: 7,
+            step_id: None,
             plan_step_sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
                 .to_string(),
             round: 1,
@@ -1881,5 +1943,107 @@ phase = "OrchestratorTurn"
         let encoded = toml::to_string(&cp).unwrap();
         assert!(!encoded.contains("pending_notes"));
         assert!(!encoded.contains("reset_last_stage_run"));
+    }
+
+    #[test]
+    fn checkpoint_reports_isolated_by_step_id_across_phases() {
+        let dir = TempDir::new().unwrap();
+        let mgr = CheckpointManager::new(dir.path().join("checkpoints"));
+
+        let mut report_10 = make_stamped_report(1, 1, 1, "coder-a");
+        report_10.step_id = Some("10".to_string());
+        report_10.report.summary = "phase 1 step 10".to_string();
+
+        let mut report_20 = make_stamped_report(1, 1, 1, "coder-a");
+        report_20.step_id = Some("20".to_string());
+        report_20.report.summary = "phase 2 step 20".to_string();
+
+        let path_10 = mgr.save_report(&report_10).unwrap();
+        let path_20 = mgr.save_report(&report_20).unwrap();
+        assert!(path_10.ends_with("step_id_10/round_01_stage_01_coder-a.toml"));
+        assert!(path_20.ends_with("step_id_20/round_01_stage_01_coder-a.toml"));
+
+        mgr.clear_step_by_id("20").unwrap();
+        assert!(mgr.load_reports_for_id("20", None).unwrap().is_empty());
+        assert_eq!(
+            mgr.load_reports_for_id("10", None).unwrap(),
+            vec![report_10]
+        );
+
+        for invalid in ["../escape", "", ".", "..", "a/b", "a\\b", "a\0b"] {
+            let err = mgr.load_reports_for_id(invalid, None).unwrap_err();
+            assert!(
+                matches!(err, Error::Validation { ref field, .. } if field == "step_id"),
+                "expected Validation(step_id) for {invalid:?}, got {err:?}"
+            );
+            let err = mgr.delete_reports_for_id(invalid, 1).unwrap_err();
+            assert!(
+                matches!(err, Error::Validation { ref field, .. } if field == "step_id"),
+                "expected Validation(step_id) for {invalid:?}, got {err:?}"
+            );
+            let err = mgr.clear_step_by_id(invalid).unwrap_err();
+            assert!(
+                matches!(err, Error::Validation { ref field, .. } if field == "step_id"),
+                "expected Validation(step_id) for {invalid:?}, got {err:?}"
+            );
+            let mut bad_report = make_stamped_report(1, 1, 1, "coder-a");
+            bad_report.step_id = Some(invalid.to_string());
+            let err = mgr.save_report(&bad_report).unwrap_err();
+            assert!(
+                matches!(err, Error::Validation { ref field, .. } if field == "step_id"),
+                "expected Validation(step_id) for {invalid:?}, got {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn reconcile_resets_edited_failed_step_to_pending() {
+        let orig_plan = ImplementationPlan::parse(
+            "## Step 1: alpha\nbody one\n## Step 2: beta\nbody two\n",
+            "## Step ",
+        )
+        .unwrap();
+        let edited_plan = ImplementationPlan::parse(
+            "## Step 1: alpha\nbody one edited\n## Step 2: beta\nbody two\n",
+            "## Step ",
+        )
+        .unwrap();
+
+        // By-ID reconciliation: edited Failed -> Pending, unchanged Failed -> Failed.
+        let mut by_id = WorkflowCheckpoint::new(&orig_plan);
+        by_id.step_statuses = vec![StepStatus::Failed, StepStatus::Failed];
+
+        let outcome = by_id.reconcile(&edited_plan).unwrap();
+        assert_eq!(
+            outcome,
+            ReconcileOutcome::Updated {
+                changed_steps: vec![0],
+                appended: 0,
+                removed: 0,
+            }
+        );
+        assert_eq!(
+            by_id.step_statuses,
+            vec![StepStatus::Pending, StepStatus::Failed]
+        );
+
+        // Positional reconciliation (legacy checkpoint with empty step_ids).
+        let mut positional = WorkflowCheckpoint::new(&orig_plan);
+        positional.step_ids.clear();
+        positional.step_statuses = vec![StepStatus::Failed, StepStatus::Failed];
+
+        let outcome = positional.reconcile(&edited_plan).unwrap();
+        assert_eq!(
+            outcome,
+            ReconcileOutcome::Updated {
+                changed_steps: vec![0],
+                appended: 0,
+                removed: 0,
+            }
+        );
+        assert_eq!(
+            positional.step_statuses,
+            vec![StepStatus::Pending, StepStatus::Failed]
+        );
     }
 }

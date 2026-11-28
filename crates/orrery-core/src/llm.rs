@@ -1529,6 +1529,7 @@ mod tests {
     ) -> StampedReport {
         StampedReport {
             step_number: 1,
+            step_id: None,
             plan_step_sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
                 .to_string(),
             round,

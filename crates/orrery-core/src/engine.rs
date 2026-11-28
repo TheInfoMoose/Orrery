@@ -562,7 +562,7 @@ impl WorkflowEngine {
 
             let mut step_state = if state.step_statuses[step_idx] == StepStatus::AwaitingOperator {
                 let (history, last_stage_run, last_is_step_passed) =
-                    self.reconstruct_step_history(step.number)?;
+                    self.reconstruct_step_history(&step.id)?;
                 let mut resumed = StepRunState {
                     step_idx,
                     step_number: step.number,
@@ -653,8 +653,8 @@ impl WorkflowEngine {
             } else if state.step_statuses[step_idx] == StepStatus::InProgress {
                 self.ctx
                     .checkpoints
-                    .delete_reports(step.number, state.round)?;
-                let (history, last_stage_run, _) = self.reconstruct_step_history(step.number)?;
+                    .delete_reports_for_id(&step.id, state.round)?;
+                let (history, last_stage_run, _) = self.reconstruct_step_history(&step.id)?;
                 let last_stage_run = if state.reset_last_stage_run {
                     None
                 } else {
@@ -702,7 +702,7 @@ impl WorkflowEngine {
                     step_number: step.number,
                     status: StepStatus::InProgress,
                 });
-                self.ctx.checkpoints.clear_step(step.number)?;
+                self.ctx.checkpoints.clear_step_by_id(&step.id)?;
                 let mut fresh = StepRunState {
                     step_idx,
                     step_number: step.number,
@@ -1891,9 +1891,9 @@ impl WorkflowEngine {
 
     fn reconstruct_step_history(
         &self,
-        step_number: usize,
+        step_id: &str,
     ) -> Result<(Vec<StageTurnRecord>, Option<usize>, bool)> {
-        let reports = self.ctx.checkpoints.load_reports(step_number, None)?;
+        let reports = self.ctx.checkpoints.load_reports_for_id(step_id, None)?;
         let last_is_step_passed = reports
             .last()
             .is_some_and(|r| r.stage_index == 0 && r.report.status == ReportStatus::StepPassed);
@@ -2071,7 +2071,7 @@ impl WorkflowEngine {
             .map(String::as_str)
             .unwrap_or_default();
 
-        let prior = self.ctx.checkpoints.load_reports(step.number, None)?;
+        let prior = self.ctx.checkpoints.load_reports_for_id(&step.id, None)?;
         let system_prompt = build_agent_system_prompt(
             &role,
             rules,
@@ -2162,7 +2162,7 @@ impl WorkflowEngine {
             allocations.to_vec()
         };
 
-        let prior = self.ctx.checkpoints.load_reports(step.number, None)?;
+        let prior = self.ctx.checkpoints.load_reports_for_id(&step.id, None)?;
         let mode = self.ctx.project.effective_validation_mode(&self.ctx.roles);
 
         let mut invocations = Vec::with_capacity(effective_allocations.len());
@@ -2234,14 +2234,17 @@ impl WorkflowEngine {
                         &agent_id,
                         &report,
                     ) {
-                        turn_error = Some(err);
-                        break;
+                        if turn_error.is_none() {
+                            turn_error = Some(err);
+                        }
+                    } else {
+                        statuses.push((agent_id, report.status));
                     }
-                    statuses.push((agent_id, report.status));
                 }
                 Err(err) => {
-                    turn_error = Some(err);
-                    break;
+                    if turn_error.is_none() {
+                        turn_error = Some(err);
+                    }
                 }
             }
         }
@@ -2282,6 +2285,7 @@ impl WorkflowEngine {
         let recorded_at = Timestamp::now();
         let stamped = StampedReport {
             step_number: step.number,
+            step_id: Some(step.id.clone()),
             plan_step_sha256: step.sha256_hex.clone(),
             round,
             stage_index,
@@ -3405,7 +3409,7 @@ mod tests {
             .unwrap();
         assert_eq!(outcome, RunOutcome::Completed { steps_passed: 1 });
 
-        let reports = checkpoints.load_reports(1, None).unwrap();
+        let reports = checkpoints.load_reports_for_id("1", None).unwrap();
         assert_eq!(reports.len(), 5);
         for stamped in &reports {
             assert_eq!(stamped.step_number, 1);
@@ -4731,7 +4735,7 @@ mod tests {
         assert_eq!(state.hook_results[1].event, HookEvent::StepRetry);
 
         // Verify each retry hook ran before the retried stage's invocation
-        let reports = checkpoints.load_reports(1, None).unwrap();
+        let reports = checkpoints.load_reports_for_id("1", None).unwrap();
         let retry1_stage_report = reports
             .iter()
             .find(|r| r.round == 3 && r.stage_index == 1)
@@ -5713,7 +5717,7 @@ mod tests {
         assert_eq!(first_outcome, RunOutcome::Interrupted);
 
         // Before resume, round 1's stale orchestrator report exists on disk
-        let stale_reports = checkpoints.load_reports(1, Some(1)).unwrap();
+        let stale_reports = checkpoints.load_reports_for_id("1", Some(1)).unwrap();
         assert_eq!(stale_reports.len(), 1);
         assert_eq!(
             stale_reports[0].report.summary,
@@ -5751,7 +5755,7 @@ mod tests {
                 .contains("Stale round 1 dispatch before interrupt")
         );
 
-        let round1_reports = checkpoints.load_reports(1, Some(1)).unwrap();
+        let round1_reports = checkpoints.load_reports_for_id("1", Some(1)).unwrap();
         assert!(
             round1_reports
                 .iter()
@@ -7138,6 +7142,7 @@ mod tests {
         ctx.checkpoints
             .save_report(&StampedReport {
                 step_number: 1,
+                step_id: Some(ctx.plan.steps[0].id.clone()),
                 plan_step_sha256: ctx.plan.steps[0].sha256_hex.clone(),
                 round: 2,
                 stage_index: 0,
@@ -7165,7 +7170,11 @@ mod tests {
             .unwrap();
         assert_eq!(outcome, RunOutcome::Completed { steps_passed: 1 });
 
-        let reports = engine.ctx.checkpoints.load_reports(1, None).unwrap();
+        let reports = engine
+            .ctx
+            .checkpoints
+            .load_reports_for_id("1", None)
+            .unwrap();
         assert!(!reports.is_empty());
         assert!(
             !reports
@@ -8405,5 +8414,84 @@ mod tests {
         assert_eq!(final_state.retry_count, 1);
         assert!(final_state.pending_notes.is_empty());
         assert!(!final_state.reset_last_stage_run);
+    }
+
+    #[tokio::test]
+    async fn run_stage_turn_persists_all_parallel_ok_reports_when_one_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_context(
+            dir.path(),
+            &[
+                (RoleKind::Orchestrator, &["orch"]),
+                (RoleKind::Implementer, &["imp-1", "imp-2"]),
+                (RoleKind::Validator, &["val"]),
+            ],
+        );
+        set_max_concurrency(&mut ctx, 2);
+
+        let step_id = ctx.plan.steps[0].id.clone();
+        let checkpoints = ctx.checkpoints.clone();
+        let mock = attach_mock_driver(&mut ctx);
+
+        mock.push(
+            "orch",
+            Ok(dispatch_two_implementers(Vec::new(), Vec::new())),
+        );
+        mock.push(
+            "imp-1",
+            Err(Error::Report {
+                message: "imp-1 returned malformed report".to_string(),
+            }),
+        );
+        mock.push(
+            "imp-2",
+            Ok(AgentReport {
+                status: ReportStatus::Complete,
+                summary: "imp-2 finished cleanly".to_string(),
+                target_stage: None,
+                allocations: Vec::new(),
+                feedback: None,
+                artifacts: Vec::new(),
+            }),
+        );
+        mock.push(
+            "orch",
+            Ok(AgentReport {
+                status: ReportStatus::Escalate,
+                summary: "escalating after imp-1 protocol violation".to_string(),
+                target_stage: None,
+                allocations: Vec::new(),
+                feedback: Some("imp-1 failed to report".to_string()),
+                artifacts: Vec::new(),
+            }),
+        );
+
+        let engine = WorkflowEngine::new(ctx).unwrap();
+        let outcome = engine
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            outcome,
+            RunOutcome::AwaitingOperator { step_number: 1, .. }
+        ));
+
+        let reports = checkpoints.load_reports_for_id(&step_id, None).unwrap();
+        assert!(
+            reports.iter().any(|r| {
+                r.round == 1
+                    && r.stage_index == 1
+                    && r.agent_id == "imp-2"
+                    && r.step_id.as_deref() == Some(step_id.as_str())
+                    && r.report.summary == "imp-2 finished cleanly"
+            }),
+            "expected imp-2 Ok report to be persisted even though imp-1 failed; got: {reports:?}"
+        );
     }
 }
