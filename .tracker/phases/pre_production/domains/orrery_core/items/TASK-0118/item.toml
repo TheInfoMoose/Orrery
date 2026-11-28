@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0118"
 type = "task"
 title = "Fix HttpChatDriver reprompt alternation, SSE error payloads, non-2xx bodies/retries, and MCP isError handling (BUG-0040)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-11-28T15:23:19Z"
-updated_at = "2026-11-28T15:23:19Z"
+updated_at = "2026-11-28T15:43:38Z"
 source_ref = "STEP 190"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 7
 iteration_count = 1
+last_timer_session = "TASK-0118@2026-11-28T15:36:35Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-28"
+commit = "39d964b"
+summary = "STEP 190: Fix `HttpChatDriver` Reprompt Alternation, SSE Error Payloads, Non-2xx Bodies/Retries, and MCP `isError` Handling (`BUG-0040`) (phased check PASS)"
