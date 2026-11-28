@@ -10864,6 +10864,7 @@ Halt immediately after POST_GATE exits 0 and report verification status.
 ### STEP 187: Key Checkpoint Report Directories by `step_id`, Persist All Parallel `Ok` Reports, and Reconcile Edited `Failed` Steps (`BUG-0051`)
 
 * **Recommended Command:** `/boost`
+* **Restaged:** 1
 
 ```text
 [STEP_ID]
@@ -10873,6 +10874,7 @@ STEP 187: isolate `CheckpointManager` report directories by `step_id`, persist a
 ALLOWED_FILES:
   - crates/orrery-core/src/checkpoint.rs
   - crates/orrery-core/src/engine.rs
+  - crates/orrery-core/src/llm.rs
 READ_ONLY_REFS:
   - crates/orrery-core/src/checkpoint.rs:215-226 (StampedReport)
   - crates/orrery-core/src/checkpoint.rs:384-555 (reconcile_positional, reconcile_by_id)
@@ -10892,7 +10894,7 @@ Goal: Reports from different phases or reordered queues never collide or overwri
 
 Contract & Behavior:
   1. `step_id`-keyed report storage (`crates/orrery-core/src/checkpoint.rs`):
-     - Add `#[serde(default, skip_serializing_if = "Option::is_none")] pub step_id: Option<String>` to `StampedReport`.
+     - Add `#[serde(default, skip_serializing_if = "Option::is_none")] pub step_id: Option<String>` to `StampedReport` (and add `step_id: None` to the `StampedReport` test literal in `crates/orrery-core/src/llm.rs` `sample_stamped_report`).
      - Validate `step_id` before constructing a directory path: reject empty strings, `"."`, `".."`, `'/'`, `'\\'`, or `'\0'` with `Error::Validation { field: "step_id", .. }`.
      - Directory layout: `step_id_<step_id>` under `self.dir` when keyed by `step_id`.
      - In `CheckpointManager::save_report(&self, report: &StampedReport)`: when `report.step_id` is `Some(ref id)`, validate `id` and write to `step_id_<id>`; when `None`, preserve existing `step_{:03}` directory behavior.
