@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0112"
 type = "task"
 title = "Preserve StepStatus::Passed on cancel during StepPass or halt hooks (BUG-0035)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-11-28T02:23:06Z"
-updated_at = "2026-11-28T02:23:06Z"
+updated_at = "2026-11-28T02:48:01Z"
 source_ref = "STEP 185"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 5
 iteration_count = 1
+last_timer_session = "TASK-0112@2026-11-28T02:42:04Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-28"
+commit = "b80a71e"
+summary = "STEP 185: Preserve `StepStatus::Passed` on Cancel During `StepPass` or Halt Hooks (`BUG-0035`) (phased check PASS)"

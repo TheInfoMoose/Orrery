@@ -607,7 +607,7 @@ created_at = "2026-11-28T02:23:06Z"
 [[items.tasks]]
 id = "TASK-0112"
 title = "Preserve StepStatus::Passed on cancel during StepPass or halt hooks (BUG-0035)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-28T02:23:06Z"
 
