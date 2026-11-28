@@ -3897,7 +3897,8 @@ mod tests {
         let (mut ctx, out, _err) =
             setup_runnable_project(dir.path(), "## Step 1: First\nb1\n", driver, secrets).await;
 
-        // Register a CloudApi agent referencing that keychain entry so build_engine registers the secret with SecretRedactor.
+        // Register a CloudApi agent referencing that keychain entry and assign it to an active stage
+        // so build_engine queries its keychain entry and registers the secret with SecretRedactor.
         dispatch(
             Command::Agent {
                 command: AgentCmd::AddCloud {
@@ -3914,6 +3915,19 @@ mod tests {
         )
         .await
         .expect("add cloud agent");
+
+        dispatch(
+            Command::Workflow {
+                command: WorkflowCmd::Assign {
+                    stage: 1,
+                    agent_id: "cloud-helper".to_string(),
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("assign cloud agent to stage 1");
 
         dispatch(
             Command::Run {

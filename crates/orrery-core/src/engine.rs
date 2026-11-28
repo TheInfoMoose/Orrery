@@ -2336,8 +2336,12 @@ pub fn referenced_mcp_servers(project: &ProjectConfig, roles: &[RoleConfig]) -> 
 pub async fn build_engine(store: &ConfigStore, backends: Backends) -> Result<WorkflowEngine> {
     let project = store.load_project()?;
     let roles = store.load_roles()?;
-    let mut role_rules = HashMap::with_capacity(roles.len());
+    let active_roles: BTreeSet<&str> = project.stages.iter().map(|s| s.role_id.as_str()).collect();
+    let mut role_rules = HashMap::with_capacity(active_roles.len());
     for role in &roles {
+        if !active_roles.contains(role.role_id.as_str()) {
+            continue;
+        }
         let rules = store.load_role_rules(&role.role_id)?;
         let skills = role
             .skills
@@ -2361,6 +2365,9 @@ pub async fn build_engine(store: &ConfigStore, backends: Backends) -> Result<Wor
             .stages
             .iter()
             .any(|s| s.agent_ids.contains(&agent.agent_id));
+        if !on_stage {
+            continue;
+        }
         let pair = match &agent.backend {
             AgentBackend::LocalModel { .. } => None,
             AgentBackend::AgentCli {
@@ -2377,11 +2384,10 @@ pub async fn build_engine(store: &ConfigStore, backends: Backends) -> Result<Wor
         if let Some((service, account)) = pair {
             match backends.secrets.get(service, account) {
                 Ok(secret) => redactor.register(&secret)?,
-                Err(err) if on_stage => keychain_notices.push(format!(
+                Err(err) => keychain_notices.push(format!(
                     "keychain entry {service}/{account} for agent '{}' could not be read ({err}); it will not be redacted",
                     agent.agent_id
                 )),
-                Err(_) => {}
             }
         }
     }
@@ -2441,6 +2447,9 @@ pub async fn build_engine(store: &ConfigStore, backends: Backends) -> Result<Wor
         }
     }
     for role in &roles {
+        if !active_roles.contains(role.role_id.as_str()) {
+            continue;
+        }
         for pattern in &role.allowed_mcp_tools {
             if let Some((server_id, _)) = pattern.split_once(':')
                 && !servers.iter().any(|s| s.server_id == server_id)
@@ -2453,6 +2462,35 @@ pub async fn build_engine(store: &ConfigStore, backends: Backends) -> Result<Wor
                     ),
                 });
             }
+        }
+    }
+    for entry in &project.gate_tools {
+        if let Some((server_id, _)) = entry.split_once(':')
+            && !servers.iter().any(|s| s.server_id == server_id)
+        {
+            return Err(Error::Validation {
+                field: "gate_tools".to_string(),
+                message: format!("gate_tools references unknown MCP server '{server_id}'"),
+            });
+        }
+    }
+    for hook in [
+        &project.hooks.on_step_start,
+        &project.hooks.on_step_pass,
+        &project.hooks.on_step_retry,
+        &project.hooks.on_halt,
+        &project.hooks.on_step_defer,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if let Some((server_id, _)) = hook.tool.split_once(':')
+            && !servers.iter().any(|s| s.server_id == server_id)
+        {
+            return Err(Error::Validation {
+                field: "hooks".to_string(),
+                message: format!("hooks references unknown MCP server '{server_id}'"),
+            });
         }
     }
     gatekeeper.refresh_catalog().await?;
@@ -7687,5 +7725,141 @@ mod tests {
             orrery_obj.get("item_id").and_then(|v| v.as_str()),
             Some("TASK-0001")
         );
+    }
+
+    #[tokio::test]
+    async fn build_engine_ignores_unreferenced_roles_and_agents() {
+        use std::sync::Mutex;
+
+        struct SpySecretStore {
+            inner: Arc<InMemorySecretStore>,
+            queried: Arc<Mutex<Vec<(String, String)>>>,
+        }
+
+        impl SecretStore for SpySecretStore {
+            fn set(&self, service: &str, account: &str, secret: &SecretValue) -> crate::Result<()> {
+                self.inner.set(service, account, secret)
+            }
+
+            fn get(&self, service: &str, account: &str) -> crate::Result<SecretValue> {
+                self.queried
+                    .lock()
+                    .unwrap()
+                    .push((service.to_string(), account.to_string()));
+                if service == "orrery.unused" && account == "testuser" {
+                    panic!("unreferenced agent keychain entry must not be queried");
+                }
+                self.inner.get(service, account)
+            }
+
+            fn delete(&self, service: &str, account: &str) -> crate::Result<()> {
+                self.inner.delete(service, account)
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let (store, mut backends, _mock_driver, secrets) =
+            init_project_with_agents(dir.path(), true);
+
+        let queried = Arc::new(Mutex::new(Vec::new()));
+        backends.secrets = Arc::new(SpySecretStore {
+            inner: Arc::clone(&secrets),
+            queried: Arc::clone(&queried),
+        });
+
+        let unused_role = RoleConfig {
+            role_id: "unused-role".to_string(),
+            display_name: "Unused Role".to_string(),
+            kind: RoleKind::Implementer,
+            rules_file: "unused-role.md".to_string(),
+            allowed_mcp_tools: vec!["unknown_unused_srv:*".to_string()],
+            skills: vec!["missing-skill".to_string()],
+        };
+        store.save_role(&unused_role, "Unused rules.").unwrap();
+
+        store
+            .save_agent(&AgentConfig {
+                agent_id: "unused-cloud".to_string(),
+                display_name: "Unused Cloud".to_string(),
+                backend: AgentBackend::CloudApi {
+                    endpoint_url: "https://api.example.com/v1/chat/completions".to_string(),
+                    model: "cloud-model".to_string(),
+                    temperature: 0.0,
+                    max_context_tokens: 8192,
+                    keychain_service: "orrery.unused".to_string(),
+                    keychain_account: "testuser".to_string(),
+                },
+            })
+            .unwrap();
+
+        let engine = build_engine(&store, backends).await.unwrap();
+        assert!(!engine.ctx.role_rules.contains_key("unused-role"));
+        let calls = queried.lock().unwrap();
+        assert!(
+            !calls
+                .iter()
+                .any(|(s, a)| s == "orrery.unused" && a == "testuser"),
+            "unexpected keychain queries: {calls:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn build_engine_rejects_unknown_gate_and_hook_mcp_servers() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, backends, mock_driver, secrets) = init_project_with_agents(dir.path(), true);
+
+        let mut project = store.load_project().unwrap();
+        project.gate_tools = vec!["missing_gate_srv:check".to_string()];
+        store.save_project(&project).unwrap();
+
+        let err = match build_engine(&store, backends).await {
+            Ok(_) => panic!("expected Error::Validation for unknown gate_tools MCP server"),
+            Err(err) => err,
+        };
+        match err {
+            Error::Validation { field, message } => {
+                assert_eq!(field, "gate_tools");
+                assert!(
+                    message.contains("missing_gate_srv"),
+                    "unexpected message: {message}"
+                );
+            }
+            other => panic!("expected Error::Validation, got {other:?}"),
+        }
+
+        project.gate_tools.clear();
+        project.hooks.on_step_pass = Some(HookConfig {
+            tool: "missing_hook_srv:notify".to_string(),
+            on_failure: HookFailure::Warn,
+            args: Default::default(),
+        });
+        store.save_project(&project).unwrap();
+
+        let dyn_driver: Arc<dyn AgentDriver> = Arc::clone(&mock_driver) as Arc<dyn AgentDriver>;
+        let backends2 = Backends {
+            secrets: Arc::clone(&secrets) as Arc<dyn SecretStore>,
+            containers: Arc::new(MockContainerBackend::new()),
+            inference_control: Arc::new(MockInferenceControl::new()),
+            connector: Arc::new(MockMcpConnector::default()),
+            drivers: DriverSet {
+                chat: Arc::clone(&dyn_driver),
+                cli: dyn_driver,
+            },
+        };
+
+        let err = match build_engine(&store, backends2).await {
+            Ok(_) => panic!("expected Error::Validation for unknown hooks MCP server"),
+            Err(err) => err,
+        };
+        match err {
+            Error::Validation { field, message } => {
+                assert_eq!(field, "hooks");
+                assert!(
+                    message.contains("missing_hook_srv"),
+                    "unexpected message: {message}"
+                );
+            }
+            other => panic!("expected Error::Validation, got {other:?}"),
+        }
     }
 }
