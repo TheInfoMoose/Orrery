@@ -1,0 +1,20 @@
+schema_version = 2
+
+[item]
+id = "TASK-0113"
+type = "task"
+title = "Preserve StepRunState::notes for retries_exhausted_reason and persist PassCheck rejection state across restarts (BUG-0036)"
+status = "open"
+severity = "medium"
+scope_ref = "orrery_core"
+created_at = "2026-11-28T02:23:06Z"
+updated_at = "2026-11-28T02:23:06Z"
+source_ref = "STEP 186"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

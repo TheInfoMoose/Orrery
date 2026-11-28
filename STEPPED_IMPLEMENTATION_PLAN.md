@@ -18,7 +18,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`, `Orrery_Initial.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (181). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (187). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Hydrogen (`project-plan` / `phase-plan` / `phase-review`, fresh session per role):** plans the roadmap (`project-plan`), writes one phase at a time as behavior/interface/test contract steps with real-dependency `PRE_GATE`s (`phase-plan`, never pre-writing function bodies), and runs an independent code-first review at phase end (`phase-review`).
@@ -27,7 +27,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose `PRE_GATE` then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase AA):** Close symlink containment gaps in `ConfigStore` (`BUG-0038`), tighten `AgentConfig` and `McpServerConfig` validation (`BUG-0039`), scope `build_engine` skill/MCP/keychain loading to active `project.stages` and validate `gate_tools`/`hooks` server IDs (`BUG-0050`), land the deferred CI regression gates (`TASK-0087`), and close the Phase Z review test gaps (`TASK-0100`, `TASK-0101`).
+**Phase goal (Phase AB):** Complete the deferred `build_engine` active-stage scoping and `gate_tools`/`hooks` server-ID validation (`BUG-0050`, `TASK-0108`), persist `EnginePhase::Done` and fix sole/trailing `User` and `Loop` deferral outcomes (`BUG-0034`), preserve `StepStatus::Passed` on cancel during `StepPass`/halt hooks (`BUG-0035`), preserve `StepRunState::notes` and `PassCheck` rejection state across retries and restarts (`BUG-0036`), and key checkpoint report directories by `step_id` while persisting all parallel `Ok` reports and reconciling edited `Failed` steps (`BUG-0051`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -37,12 +37,12 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 176** | `/goal` | Step-heading count for Phase AA | `crates/orrery-core/src/plan.rs` | — |
-| 2 | **STEP 177** | `/goal` | Upgrade CI with `cargo deny`, `llvm-cov`, `live-backends`, `--release` (`TASK-0087`) | `.github/workflows/ci.yml` | STEP 176 |
-| 3 | **STEP 178** | `/goal` | Non-loopback proxy/`no_proxy` and invalid `report.toml` non-leakage tests (`TASK-0100`, `TASK-0101`) | `crates/orrery-core/src/lib.rs`, `crates/orrery-core/src/llm.rs` | STEP 176 |
-| 4 | **STEP 179** | `/goal` | Enforce symlink containment in `ConfigStore` (`BUG-0038`) | `crates/orrery-core/src/config.rs` | STEP 176 |
-| 5 | **STEP 180** | `/goal` | Tighten `AgentConfig` and `McpServerConfig` validation (`BUG-0039`) | `crates/orrery-core/src/config.rs` | STEP 176 |
-| 6 | **STEP 181** | `/goal` | Scope `build_engine` loading to active stages and validate `gate_tools`/`hooks` server IDs (`BUG-0050`) | `crates/orrery-core/src/engine.rs` | STEP 176 |
+| 1 | **STEP 182** | `/goal` | Step-heading count for Phase AB | `crates/orrery-core/src/plan.rs` | — |
+| 2 | **STEP 183** | `/goal` | Scope `build_engine` loading to active stages and validate `gate_tools`/`hooks` server IDs (`BUG-0050`, `TASK-0108`) | `crates/orrery-core/src/engine.rs`, `crates/orrery-cli/src/commands.rs` | STEP 182 |
+| 3 | **STEP 184** | `/goal` | Persist `EnginePhase::Done` on queue completion and fix sole/trailing `User` and `Loop` deferral outcomes (`BUG-0034`) | `crates/orrery-core/src/engine.rs` | STEP 182 |
+| 4 | **STEP 185** | `/goal` | Preserve `StepStatus::Passed` on cancel during `StepPass` or halt hooks (`BUG-0035`) | `crates/orrery-core/src/engine.rs` | STEP 182 |
+| 5 | **STEP 186** | `/boost` | Preserve `StepRunState::notes` for `retries_exhausted_reason` and persist `PassCheck` rejection state across restarts (`BUG-0036`) | `crates/orrery-core/src/checkpoint.rs`, `crates/orrery-core/src/engine.rs` | STEP 182 |
+| 6 | **STEP 187** | `/boost` | Key checkpoint report directories by `step_id`, persist all parallel `Ok` reports, and reconcile edited `Failed` steps (`BUG-0051`) | `crates/orrery-core/src/checkpoint.rs`, `crates/orrery-core/src/engine.rs` | STEP 182 |
 
 ### Completed
 
@@ -228,6 +228,11 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 172** | **COMPLETED** (2026-11-26, phased via Orrery: host `check` PASS, commit `40d5f64`; phase review PASS) | `/goal` | Add `xox` Slack redaction and pre-prefix boundary checks (`BUG-0033`) | `crates/orrery-core/src/security.rs`, `crates/orrery-core/src/config.rs` |
 | **STEP 173** | **COMPLETED** (2026-11-26, phased via Orrery, restaged: host `check` PASS, commit `2288183`; phase review PASS) | `/goal` | Root LICENSE files, crate metadata, release profile, toolchain, `.gitignore` (`TASK-0085`) | `LICENSE-MIT` (NEW), `LICENSE-APACHE` (NEW), `rust-toolchain.toml` (NEW), `.gitignore`, `Cargo.toml`, `crates/orrery-core/Cargo.toml`, `crates/orrery-tui/Cargo.toml`, `crates/orrery-cli/Cargo.toml` |
 | **STEP 174** | **COMPLETED** (2026-11-26, phased via Orrery, restaged: host `check` PASS, commit `95d121d`; phase review PASS) | `/goal` | Add `#[command(version)]` and `about` to CLI parser (`TASK-0086`) | `crates/orrery-cli/src/args.rs`, `crates/orrery-cli/tests/cli_smoke.rs` |
+| **STEP 176** | **COMPLETED** (2026-11-27, phased via Orrery: host `check` PASS, commit `f6f89f8`) | `/goal` | Step-heading count for Phase AA | `crates/orrery-core/src/plan.rs` |
+| **STEP 177** | **COMPLETED** (2026-11-27, phased via Orrery: host `check` PASS, commit `41b7072`) | `/goal` | Upgrade CI with `cargo deny`, `llvm-cov`, `live-backends`, `--release` (`TASK-0087`) | `.github/workflows/ci.yml` |
+| **STEP 178** | **COMPLETED** (2026-11-27, phased via Orrery: host `check` PASS, commit `68b767d`) | `/goal` | Non-loopback proxy/`no_proxy` and invalid `report.toml` non-leakage tests (`TASK-0100`, `TASK-0101`) | `crates/orrery-core/src/lib.rs`, `crates/orrery-core/src/llm.rs` |
+| **STEP 179** | **COMPLETED** (2026-11-27, phased via Orrery: host `check` PASS, commit `fd1746b`) | `/goal` | Enforce symlink containment in `ConfigStore` (`BUG-0038`) | `crates/orrery-core/src/config.rs` |
+| **STEP 180** | **COMPLETED** (2026-11-27, phased via Orrery: host `check` PASS, commit `13916e2`) | `/goal` | Tighten `AgentConfig` and `McpServerConfig` validation (`BUG-0039`) | `crates/orrery-core/src/config.rs` |
 
 ### Future phases
 
@@ -10588,6 +10593,334 @@ Tests:
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn build_engine_ignores_unreferenced_roles_and_agents' crates/orrery-core/src/engine.rs && grep -q 'fn build_engine_rejects_unknown_gate_and_hook_mcp_servers' crates/orrery-core/src/engine.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 182: Step-Heading Count for Phase AB
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 182: update `acceptance_fixture_counts_plan_steps` in `crates/orrery-core/src/plan.rs` to match the 187 step headings in `STEPPED_IMPLEMENTATION_PLAN.md`
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/plan.rs:525-540 (acceptance_fixture_counts_plan_steps)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change plan parsing logic.
+
+[PRE_GATE]
+true
+
+[MUTATION_SPEC]
+Goal: `acceptance_fixture_counts_plan_steps` passes against the updated `STEPPED_IMPLEMENTATION_PLAN.md` containing 187 `### STEP ` headings (Steps 1..=187).
+
+Contract & Behavior:
+  1. `crates/orrery-core/src/plan.rs` (`acceptance_fixture_counts_plan_steps`):
+     - Update the expected step count from `181` to `187`.
+     - Update the expected sequential numbers range from `1..=181` to `1..=187`.
+
+Must still work:
+  - All other assertions in `acceptance_fixture_counts_plan_steps` (`step.id == step.number.to_string()`, `plan.steps[5].title.starts_with("6: ")`, `completed_ids` checks) and all other `plan.rs` tests.
+
+Drops: none
+
+Tests:
+  - `acceptance_fixture_counts_plan_steps` (`crates/orrery-core/src/plan.rs`): parses `STEPPED_IMPLEMENTATION_PLAN.md` with `"### STEP "` -> `plan.steps.len() == 187` and `numbers == (1..=187).collect::<Vec<_>>()`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'assert_eq!(plan.steps.len(), 187);' crates/orrery-core/src/plan.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 183: Scope `build_engine` Loading to Active Stages & Validate `gate_tools`/`hooks` Server IDs (`BUG-0050`, `TASK-0108`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 183: scope `build_engine` role-rule/skill, MCP-tool, and keychain loading to active `project.stages`, validate `gate_tools`/`hooks` MCP server IDs (`BUG-0050`), and assign `cloud-helper` to a stage in `logs_tail_shows_redacted_lines` (`TASK-0108`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/engine.rs
+  - crates/orrery-cli/src/commands.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/engine.rs:2303-2493 (referenced_mcp_servers, build_engine)
+  - crates/orrery-core/src/engine.rs:6058-6225 (build_engine tests)
+  - crates/orrery-core/src/engine.rs:7065-7098 (build_engine_warns_on_unreadable_keychain)
+  - crates/orrery-core/src/engine.rs:7395-7437 (build_engine_includes_role_skills)
+  - crates/orrery-cli/src/commands.rs:3885-3950 (logs_tail_shows_redacted_lines)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change `build_engine`'s signature or `WorkflowEngine::new`.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 187);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: `build_engine` loads role rules, skills, keychain entries, and validates `allowed_mcp_tools` only for roles and agents referenced in `project.stages`, rejects unknown MCP server IDs referenced in `project.gate_tools` or `project.hooks` with `Error::Validation`, and CLI redaction test `logs_tail_shows_redacted_lines` assigns its `cloud-helper` agent to an active stage.
+
+Contract & Behavior:
+  1. Active role scoping in `build_engine` (`crates/orrery-core/src/engine.rs`):
+     - Collect the set of role IDs referenced by `project.stages`.
+     - Only load `store.load_role_rules(&role.role_id)` and `store.load_skill(name)` into `role_rules` for roles in that active set. An unreferenced global/project role with a missing skill or broken rules file must not block `build_engine`.
+     - Only validate `role.allowed_mcp_tools` server existence against `servers` for roles in that active set.
+  2. Active agent keychain scoping in `build_engine` (`crates/orrery-core/src/engine.rs`):
+     - Only call `backends.secrets.get(service, account)` for agents that are assigned to at least one stage in `project.stages` (`on_stage`). Do not query `backends.secrets` at all for unreferenced global/project agents.
+  3. `project.gate_tools` and `project.hooks` server validation in `build_engine` (`crates/orrery-core/src/engine.rs`):
+     - For every entry in `project.gate_tools` with `<server_id>:<tool>`, if `server_id` is not present in `servers`, return `Err(Error::Validation { field: "gate_tools", message: ... })` naming `server_id`.
+     - For every configured hook in `project.hooks` (`on_step_start`, `on_step_pass`, `on_step_retry`, `on_halt`, `on_step_defer`) whose `tool` has `<server_id>:<tool>`, if `server_id` is not present in `servers`, return `Err(Error::Validation { field: "hooks", message: ... })` naming `server_id`.
+  4. CLI test fixture update (`crates/orrery-cli/src/commands.rs`, `logs_tail_shows_redacted_lines`):
+     - After registering `"cloud-helper"` via `AgentCmd::AddCloud`, assign `"cloud-helper"` to an active stage in `project.stages` (e.g., via `Command::Stage` assign on stage 1) so `build_engine` queries its keychain entry and registers `raw_secret` with `SecretRedactor`.
+
+Must still work:
+  - `build_engine_from_initialized_project`, `build_engine_registers_secrets_with_redactor`, `build_engine_warns_on_unreadable_keychain`, `build_engine_includes_role_skills`, `build_engine_unknown_mcp_server_errors`, `referenced_servers_from_stages_gates_hooks`, and `commands::tests::logs_tail_shows_redacted_lines`.
+
+Drops: none
+
+Tests:
+  - `build_engine_ignores_unreferenced_roles_and_agents` (`crates/orrery-core/src/engine.rs`): configures an unreferenced role with a missing skill and an unknown MCP server in `allowed_mcp_tools`, plus an unreferenced `CloudApi` agent backed by a spy `SecretStore` that records/fails on `get()` for its `(service, account)` -> `build_engine` succeeds and never queries the unreferenced agent's keychain entry.
+  - `build_engine_rejects_unknown_gate_and_hook_mcp_servers` (`crates/orrery-core/src/engine.rs`): sets `project.gate_tools` to `["missing_gate_srv:check"]` -> `build_engine` returns `Err(Error::Validation { field: "gate_tools", .. })`; clears `gate_tools` and sets `project.hooks.on_step_pass` to `missing_hook_srv:notify` -> `build_engine` returns `Err(Error::Validation { field: "hooks", .. })`.
+  - `logs_tail_shows_redacted_lines` (`crates/orrery-cli/src/commands.rs`): assigns `"cloud-helper"` to an active stage, runs, and asserts `orrery logs --tail 5` redacts `raw_secret` as `[REDACTED]`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn build_engine_ignores_unreferenced_roles_and_agents' crates/orrery-core/src/engine.rs && grep -q 'fn build_engine_rejects_unknown_gate_and_hook_mcp_servers' crates/orrery-core/src/engine.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 184: Persist `EnginePhase::Done` on Queue Completion & Fix Sole/Trailing User and Loop Deferral Outcomes (`BUG-0034`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 184: persist `EnginePhase::Done` on queue completion and return accurate `RunOutcome` values for sole/trailing `StepKind::User` approval and all-deferred `ExecutionMode::Loop` runs (`BUG-0034`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/engine.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/engine.rs:390-530 (run, run_with_deferrals, run_steps)
+  - crates/orrery-core/src/engine.rs:1264-1321 (run_user_step)
+  - crates/orrery-core/src/engine.rs:1383-1444 (defer_step)
+  - crates/orrery-core/src/engine.rs:3626-3678 (loop_mode_defers_each_step_and_completes)
+  - crates/orrery-core/src/engine.rs:7438-7507 (user_step_pauses_then_approve_passes)
+  - ORRERY_TECHNICAL_SPECIFICATION.md:1643-1648 (§9.20.5 User steps)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not add or change `RunOutcome` enum variants. Do not violate §9.20.5 (`StepKind::User` must not increment `steps_passed_this_run`, must not stop `ExecutionMode::Run` by itself, and must not count toward `Loop` `cycles`).
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 187);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: When the engine finishes a queue (`pick_next_step_index` returns `None`), `EnginePhase::Done` is persisted to `workflow_state.toml`; approving a sole or trailing `StepKind::User` returns `RunOutcome::Completed { steps_passed: 0 }` instead of `NoPendingSteps`; and an `ExecutionMode::Loop` run where every remaining step defers (zero steps passed) returns `RunOutcome::Deferred { step_number, reason }` for the last deferred step instead of `Completed { steps_passed: 0 }`.
+
+Contract & Behavior:
+  1. Persist `EnginePhase::Done` (`crates/orrery-core/src/engine.rs`, `run_steps` when `pick_next_step_index` returns `None`):
+     - Set `state.phase = EnginePhase::Done` and `state.active_stage_index = None`.
+     - Persist with `self.ctx.checkpoints.save_state(&state)?` before emitting `EngineEvent::PhaseChanged(EnginePhase::Done)` and returning.
+  2. Sole/trailing `StepKind::User` approval outcome (`crates/orrery-core/src/engine.rs`, preserving §9.20.5):
+     - Track whether at least one `StepKind::User` step transitioned to `StepStatus::Passed` during the run (without incrementing `state.steps_passed_this_run`).
+     - When `pick_next_step_index` returns `None`: if no agent step passed (`state.steps_passed_this_run == 0`) and no step deferred (`state.steps_deferred_this_run == 0`), return `RunOutcome::Completed { steps_passed: 0 }` when a `StepKind::User` step passed in this run, and `RunOutcome::NoPendingSteps` only when nothing passed or deferred in this run.
+     - Approving a `StepKind::User` step followed by an agent step in `ExecutionMode::Run` must still continue to the agent step and return `RunOutcome::Completed { steps_passed: 1 }`.
+  3. All-deferred `ExecutionMode::Loop` outcome (`crates/orrery-core/src/engine.rs`, `run_with_deferrals` & `run_steps`):
+     - In `run_with_deferrals`, record the last `(step_number, reason)` from `RunOutcome::Deferred { step_number, reason }`.
+     - When the loop ends because `pick_next_step_index` returns `None` and `state.steps_passed_this_run == 0` and no `StepKind::User` step passed and `state.steps_deferred_this_run > 0`: persist `state.phase = EnginePhase::Done`, emit `EngineEvent::PhaseChanged(EnginePhase::Done)`, and return `RunOutcome::Deferred { step_number, reason }` for the last deferred step (ensure `EngineEvent::RunFinished(RunOutcome::Deferred { .. })` is emitted exactly once via `WorkflowEngine::run`, not duplicated).
+     - If at least one step passed in the same `Loop` run (`state.steps_passed_this_run > 0` or a `User` step passed), returning `RunOutcome::Completed { steps_passed: state.steps_passed_this_run }` is unchanged.
+     - Update existing test `loop_mode_defers_each_step_and_completes` to assert `RunOutcome::Deferred { step_number: 3, .. }` and `state.phase == EnginePhase::Done`.
+
+Must still work:
+  - `user_step_pauses_then_approve_passes` (§9.20.5), `user_step_reject_halts`, `loop_mode_stops_at_defer_limit`, `run_mode_defers_single_step`, and `NoPendingSteps` when re-running an already completed plan.
+
+Drops:
+  - `ExecutionMode::Loop` when all remaining steps defer and zero steps pass now returns `RunOutcome::Deferred { step_number, reason }` (last deferred step) instead of `RunOutcome::Completed { steps_passed: 0 }` (overrides spec §9.23.6 line 1749; `loop_mode_defers_each_step_and_completes` updated accordingly).
+
+Tests:
+  - `trailing_user_step_approve_completes_and_persists_done` (`crates/orrery-core/src/engine.rs`): queue with a sole `StepKind::User` step -> first run returns `AwaitingOperator`; after recording `OperatorDecision::Approve` and resuming, returns `RunOutcome::Completed { steps_passed: 0 }`, and `checkpoints.load_state()` has `phase == EnginePhase::Done` and `step_statuses == [StepStatus::Passed]`.
+  - `loop_mode_all_deferred_returns_deferred_and_persists_done` (`crates/orrery-core/src/engine.rs`): `ExecutionMode::Loop` with 3 steps all deferring via `on_step_start` hook (`HookFailure::Defer`) -> returns `RunOutcome::Deferred { step_number: 3, .. }`, emits `EngineEvent::RunFinished(RunOutcome::Deferred { .. })` exactly once, and `checkpoints.load_state()` has `phase == EnginePhase::Done` and `steps_deferred_this_run == 3`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn trailing_user_step_approve_completes_and_persists_done' crates/orrery-core/src/engine.rs && grep -q 'fn loop_mode_all_deferred_returns_deferred_and_persists_done' crates/orrery-core/src/engine.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 185: Preserve `StepStatus::Passed` on Cancel During `StepPass` or Halt Hooks (`BUG-0035`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 185: prevent `handle_cancel` from overwriting `StepStatus::Passed` back to `StepStatus::InProgress` when cancelled during `HookEvent::StepPass` or `run_halt_hook` (`BUG-0035`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/engine.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/engine.rs:1173-1229 (handle_cancel)
+  - crates/orrery-core/src/engine.rs:1323-1381 (enter_awaiting_operator)
+  - crates/orrery-core/src/engine.rs:1521-1587 (complete_step_pass)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change `RunOutcome`, `EngineEvent`, or `StepStatus` enum definitions.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 187);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Cancelling a run while `HookEvent::StepPass` is running (in `complete_step_pass`) or while `run_halt_hook` is running (in `enter_awaiting_operator` after a `StepPass` hook failure) never regresses `state.step_statuses[step_idx]` from `StepStatus::Passed` back to `StepStatus::InProgress`.
+
+Contract & Behavior:
+  1. `handle_cancel` (`crates/orrery-core/src/engine.rs`):
+     - After releasing any active stage lease / cleaning up CLI containers as today, check `state.step_statuses[step_idx]`:
+       - If `StepStatus::AwaitingOperator`: preserve existing behavior (set `phase = EnginePhase::AwaitingOperator`, `active_stage_index = None`, save, emit `RunFinished(Interrupted)`, return `Ok(RunOutcome::Interrupted)`).
+       - If `StepStatus::Passed`: do **not** overwrite `step_statuses[step_idx]` to `StepStatus::InProgress`. Keep `step_statuses[step_idx] == StepStatus::Passed`, set `state.phase = EnginePhase::Idle`, `state.active_stage_index = None`, save `self.ctx.checkpoints.save_state(state)?`, emit `EngineEvent::RunFinished(RunOutcome::Interrupted)`, and return `Ok(RunOutcome::Interrupted)`.
+       - Otherwise (`InProgress` / `Pending` / etc.): preserve existing behavior (set `InProgress`, `OrchestratorTurn`, save, run `run_halt_hook`, emit `RunFinished(Interrupted)`, return `Ok(RunOutcome::Interrupted)`).
+
+Must still work:
+  - All existing cancellation tests (`cancel_during_orchestrator_turn`, `cancel_during_stage_turn`, `cancel_while_awaiting_operator`, `cancel_without_lease_removes_cli_orchestrator`, and `StepPass` hook halt/approve retry tests).
+
+Drops: none
+
+Tests:
+  - `cancel_during_step_pass_hook_preserves_passed_status` (`crates/orrery-core/src/engine.rs`): configure `hooks.on_step_pass` backed by a mock MCP transport that blocks until cancelled; run a passing step and trigger `CancellationToken::cancel()` while the `StepPass` hook is in flight -> `engine.run` returns `Ok(RunOutcome::Interrupted)` and `checkpoints.load_state()` has `step_statuses[0] == StepStatus::Passed`.
+  - `cancel_during_halt_hook_after_step_pass_failure_preserves_passed_status` (`crates/orrery-core/src/engine.rs`): configure `hooks.on_step_pass` to fail with `HookFailure::Halt` and `hooks.on_halt` backed by a mock MCP transport that blocks until cancelled; trigger `CancellationToken::cancel()` while `on_halt` is in flight -> `engine.run` returns `Ok(RunOutcome::Interrupted)` and `checkpoints.load_state()` has `step_statuses[0] == StepStatus::Passed` (never `StepStatus::InProgress`).
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn cancel_during_step_pass_hook_preserves_passed_status' crates/orrery-core/src/engine.rs && grep -q 'fn cancel_during_halt_hook_after_step_pass_failure_preserves_passed_status' crates/orrery-core/src/engine.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 186: Preserve `StepRunState::notes` for `retries_exhausted_reason` & Persist `PassCheck` Rejection State Across Restarts (`BUG-0036`)
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 186: pass the active round's failure notes to `retries_exhausted_reason` and persist pending notes and `PassCheck` stage-order reset state in `WorkflowCheckpoint` across interrupts and restarts (`BUG-0036`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/checkpoint.rs
+  - crates/orrery-core/src/engine.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/checkpoint.rs:277-350 (WorkflowCheckpoint fields and new)
+  - crates/orrery-core/src/checkpoint.rs:557-616 (mark_passed, reset_from)
+  - crates/orrery-core/src/engine.rs:41-66 (retries_exhausted_reason)
+  - crates/orrery-core/src/engine.rs:527-688 (AwaitingOperator / InProgress / Pending step resume)
+  - crates/orrery-core/src/engine.rs:731-885 (orchestrator loop and retry exhaustion)
+  - crates/orrery-core/src/engine.rs:1446-1519 (apply_operator_decision)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not break deserialization of existing `workflow_state.toml` files that omit the new checkpoint fields.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 187);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Retry-exhaustion escalations include the last failure note (`"; last failure: ..."`), and pending failure/rejection notes plus `PassCheck` rejection stage-order resets (`last_stage_run = None`) survive interrupts and engine restarts via `WorkflowCheckpoint`.
+
+Contract & Behavior:
+  1. Backward-compatible checkpoint fields (`crates/orrery-core/src/checkpoint.rs`, `WorkflowCheckpoint`):
+     - Add `#[serde(default, skip_serializing_if = "Vec::is_empty")] pub pending_notes: Vec<String>` and `#[serde(default, skip_serializing_if = "std::ops::Not::not")] pub reset_last_stage_run: bool` to `WorkflowCheckpoint`.
+     - Initialize `pending_notes: Vec::new()` and `reset_last_stage_run: false` in `WorkflowCheckpoint::new`.
+     - Clear both fields (`pending_notes.clear()`, `reset_last_stage_run = false`) in `mark_passed` (when `index == self.current_step_index`) and `reset_from`.
+  2. Live failure notes for `retries_exhausted_reason` (`crates/orrery-core/src/engine.rs`):
+     - In `run_steps`, do not lose the notes passed to `run_orchestrator_turn` (`turn_notes`) before the `dispatch_kind == DispatchKind::Retry` / `state.retry_count > self.ctx.project.max_step_retries` check in the same round.
+     - Pass the non-empty failure notes for that round (`&turn_notes`, or retained notes when `step_state.notes` was drained for the orchestrator call) into `retries_exhausted_reason(self.ctx.project.max_step_retries, ...)` so the escalation reason includes `"; last failure: <note>"` whenever a failure note preceded the exhausted retry.
+  3. Durable pending notes and `PassCheck` rejection state (`crates/orrery-core/src/engine.rs`):
+     - Whenever notes are pushed to `step_state.notes` (gate failures, protocol violations, operator rejections), mirror them into `state.pending_notes` and persist on `save_state` (including immediately on `apply_operator_decision`).
+     - In `apply_operator_decision` for `(AwaitingContext::PassCheck, OperatorDecision::Reject { feedback })`: in addition to setting `step_state.last_stage_run = None` and pushing `"operator rejected: {feedback}"`, set `state.reset_last_stage_run = true` and mirror the note into `state.pending_notes` before `self.ctx.checkpoints.save_state(state)?`.
+     - Only clear `state.pending_notes` and `state.reset_last_stage_run` **after** `run_orchestrator_turn` succeeds (not before awaiting it), so an interrupt during `run_orchestrator_turn` preserves both on disk. Also clear both in `defer_step`, `complete_step_pass`, and fresh `Pending` step start.
+     - On `StepStatus::InProgress` resume (`engine.rs:617-633`): initialize `resumed.notes` from `state.pending_notes.clone()`, and if `state.reset_last_stage_run` is `true`, set `resumed.last_stage_run = None` instead of the disk-reconstructed stage index.
+
+Must still work:
+  - Existing `workflow_state.toml` deserialization without `pending_notes` or `reset_last_stage_run` (`#[serde(default)]`), all existing `retries_exhausted_*` unit tests, `PassCheck` approve/reject tests, and `InProgress` interrupt/resume tests.
+
+Drops: none
+
+Tests:
+  - `retries_exhausted_escalation_includes_last_failure_note` (`crates/orrery-core/src/engine.rs`): step with `max_step_retries = 0` fails a gate with `"cargo test failed: assertion error"`, orchestrator then dispatches a retry -> `RunOutcome::AwaitingOperator { reason, .. }` contains `"max step retries (0) exhausted; last failure: "` and `"cargo test failed: assertion error"`.
+  - `pass_check_reject_survives_interrupt_and_restart` (`crates/orrery-core/src/engine.rs`): in `ValidationMode::GateAndOperator`, step reaches `PassCheck`; operator records `OperatorDecision::Reject { feedback: "fix edge case".into() }`; resume is cancelled while the next orchestrator turn is in flight; a fresh `WorkflowEngine` resumes -> the orchestrator prompt contains `"operator rejected: fix edge case"` and its dispatch to stage 1 is treated as `DispatchKind::Forward` (`retry_count` stays `1`, not incremented to `2`).
+  - `checkpoint_deserializes_without_pending_notes_or_reset_flag` (`crates/orrery-core/src/checkpoint.rs`): parses a legacy `workflow_state.toml` omitting `pending_notes` and `reset_last_stage_run` -> defaults to empty `Vec` and `false`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn retries_exhausted_escalation_includes_last_failure_note' crates/orrery-core/src/engine.rs && grep -q 'fn pass_check_reject_survives_interrupt_and_restart' crates/orrery-core/src/engine.rs && grep -q 'fn checkpoint_deserializes_without_pending_notes_or_reset_flag' crates/orrery-core/src/checkpoint.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 187: Key Checkpoint Report Directories by `step_id`, Persist All Parallel `Ok` Reports, and Reconcile Edited `Failed` Steps (`BUG-0051`)
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 187: isolate `CheckpointManager` report directories by `step_id`, persist all parallel `Ok` reports in `run_stage_turn` even when another agent fails, and reset edited `StepStatus::Failed` steps to `Pending` during reconciliation (`BUG-0051`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/checkpoint.rs
+  - crates/orrery-core/src/engine.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/checkpoint.rs:215-226 (StampedReport)
+  - crates/orrery-core/src/checkpoint.rs:384-555 (reconcile_positional, reconcile_by_id)
+  - crates/orrery-core/src/checkpoint.rs:626-763 (CheckpointManager)
+  - crates/orrery-core/src/engine.rs:617-668 (delete_reports, clear_step)
+  - crates/orrery-core/src/engine.rs:1825-1873 (reconstruct_step_history)
+  - crates/orrery-core/src/engine.rs:2000-2236 (orchestrator/stage turns, run_stage_turn, stamp_and_save_report)
+  - crates/orrery-core/src/phase.rs:120-168 (apply_queue renumbering step.number)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not remove existing `CheckpointManager::load_reports`, `delete_reports`, or `clear_step` methods; keep them working for legacy `step_{:03}` callers.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 187);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Reports from different phases or reordered queues never collide or overwrite each other under `step_001`, parallel stage runs save every `Ok` agent report even if a sibling agent returns `Err`, and editing a `StepStatus::Failed` step resets it to `StepStatus::Pending` on reconciliation.
+
+Contract & Behavior:
+  1. `step_id`-keyed report storage (`crates/orrery-core/src/checkpoint.rs`):
+     - Add `#[serde(default, skip_serializing_if = "Option::is_none")] pub step_id: Option<String>` to `StampedReport`.
+     - Validate `step_id` before constructing a directory path: reject empty strings, `"."`, `".."`, `'/'`, `'\\'`, or `'\0'` with `Error::Validation { field: "step_id", .. }`.
+     - Directory layout: `step_id_<step_id>` under `self.dir` when keyed by `step_id`.
+     - In `CheckpointManager::save_report(&self, report: &StampedReport)`: when `report.step_id` is `Some(ref id)`, validate `id` and write to `step_id_<id>`; when `None`, preserve existing `step_{:03}` directory behavior.
+     - Add public methods on `CheckpointManager`:
+       - `pub fn load_reports_for_id(&self, step_id: &str, round: Option<usize>) -> Result<Vec<StampedReport>>`
+       - `pub fn delete_reports_for_id(&self, step_id: &str, round: usize) -> Result<()>`
+       - `pub fn clear_step_by_id(&self, step_id: &str) -> Result<()>`
+       Each validates `step_id` and operates strictly on `step_id_<step_id>` (never falling back to positional `step_{:03}` so a new phase at position 1 cannot read or wipe a prior phase's reports).
+  2. Engine `step_id` wiring (`crates/orrery-core/src/engine.rs`):
+     - Populate `step_id: Some(step.id.clone())` in `stamp_and_save_report`.
+     - Update `reconstruct_step_history`, `delete_reports`, `clear_step`, and `load_reports` call sites in `WorkflowEngine` (and affected `engine::tests` assertions/fixtures such as `fresh_step_start_clears_old_reports`) to pass `&step.id` and use `load_reports_for_id`, `delete_reports_for_id`, and `clear_step_by_id`.
+  3. Parallel `Ok` report persistence (`crates/orrery-core/src/engine.rs`, `run_stage_turn`):
+     - Do not `break` on the first `Err` in the `for res in turn_results` loop. Process every result in `turn_results`, calling `stamp_and_save_report` for every `Ok((agent_id, report))`, and record the first `Err` encountered in `turn_error` (`if turn_error.is_none() { turn_error = Some(err); }`).
+  4. Reconcile edited `Failed` steps (`crates/orrery-core/src/checkpoint.rs`):
+     - In both `reconcile_positional` and `reconcile_by_id`: when a step's hash changed (`old_hash != step.sha256_hex`) and its prior status is `StepStatus::Deferred | StepStatus::Failed`, reset its status to `StepStatus::Pending` (keep `StepStatus::Failed` if its hash did not change).
+
+Must still work:
+  - All existing `CheckpointManager` tests (`load_reports_filters_and_sorts`, `delete_reports_removes_round_only`, `clear_step_removes_reports`), `reconcile_by_id_*` tests, `fresh_step_start_clears_old_reports`, and parallel stage tests in `engine.rs`.
+
+Drops: none
+
+Tests:
+  - `checkpoint_reports_isolated_by_step_id_across_phases` (`crates/orrery-core/src/checkpoint.rs`): saves reports for `step_id: Some("10")` and `step_id: Some("20")` both with `step_number: 1`, then calls `clear_step_by_id("20")` -> `load_reports_for_id("20", None)` is empty while `load_reports_for_id("10", None)` still returns step `"10"`'s report; also asserts invalid `step_id` `"../escape"` returns `Err(Error::Validation { field: "step_id", .. })`.
+  - `reconcile_resets_edited_failed_step_to_pending` (`crates/orrery-core/src/checkpoint.rs`): verifies both positional (`step_ids` empty) and by-ID reconciliation reset a `StepStatus::Failed` step to `StepStatus::Pending` when its text changes, and preserve `StepStatus::Failed` when unchanged.
+  - `run_stage_turn_persists_all_parallel_ok_reports_when_one_fails` (`crates/orrery-core/src/engine.rs`): 2-agent parallel stage where the first agent returns `Err(Error::Report { .. })` and the second agent returns `Ok(report)` -> the second agent's report is still persisted and returned by `checkpoints.load_reports_for_id(&step.id, None)`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn checkpoint_reports_isolated_by_step_id_across_phases' crates/orrery-core/src/checkpoint.rs && grep -q 'fn reconcile_resets_edited_failed_step_to_pending' crates/orrery-core/src/checkpoint.rs && grep -q 'fn run_stage_turn_persists_all_parallel_ok_reports_when_one_fails' crates/orrery-core/src/engine.rs
 
 [HALT_INVARIANT]
 Halt immediately after POST_GATE exits 0 and report verification status.
