@@ -18,7 +18,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`, `Orrery_Initial.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (187). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (191). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Hydrogen (`project-plan` / `phase-plan` / `phase-review`, fresh session per role):** plans the roadmap (`project-plan`), writes one phase at a time as behavior/interface/test contract steps with real-dependency `PRE_GATE`s (`phase-plan`, never pre-writing function bodies), and runs an independent code-first review at phase end (`phase-review`).
@@ -27,7 +27,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose `PRE_GATE` then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase AB):** Complete the deferred `build_engine` active-stage scoping and `gate_tools`/`hooks` server-ID validation (`BUG-0050`, `TASK-0108`), persist `EnginePhase::Done` and fix sole/trailing `User` and `Loop` deferral outcomes (`BUG-0034`), preserve `StepStatus::Passed` on cancel during `StepPass`/halt hooks (`BUG-0035`), preserve `StepRunState::notes` and `PassCheck` rejection state across retries and restarts (`BUG-0036`), and key checkpoint report directories by `step_id` while persisting all parallel `Ok` reports and reconciling edited `Failed` steps (`BUG-0051`).
+**Phase goal (Phase AC):** Add `DockerInferenceControl::unload` HTTP timeout, best-effort `ResourceManager::end_stage`/`shutdown` cleanup, and `Created` container removal on `attach`/`start` failure (`BUG-0037`), fix `HttpChatDriver` reprompt role alternation, SSE error payloads, non-2xx bodies/transient retries, and MCP `isError` handling (`BUG-0040`), and wire the active `SecretRedactor` into `DockerComposeCli` plus explicit shutdown and stderr task tracking into `RmcpTransport`/`McpGatekeeper` (`BUG-0041`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -37,12 +37,10 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 182** | `/goal` | Step-heading count for Phase AB | `crates/orrery-core/src/plan.rs` | — |
-| 2 | **STEP 183** | `/goal` | Scope `build_engine` loading to active stages and validate `gate_tools`/`hooks` server IDs (`BUG-0050`, `TASK-0108`) | `crates/orrery-core/src/engine.rs`, `crates/orrery-cli/src/commands.rs` | STEP 182 |
-| 3 | **STEP 184** | `/goal` | Persist `EnginePhase::Done` on queue completion and fix sole/trailing `User` and `Loop` deferral outcomes (`BUG-0034`) | `crates/orrery-core/src/engine.rs` | STEP 182 |
-| 4 | **STEP 185** | `/goal` | Preserve `StepStatus::Passed` on cancel during `StepPass` or halt hooks (`BUG-0035`) | `crates/orrery-core/src/engine.rs` | STEP 182 |
-| 5 | **STEP 186** | `/boost` | Preserve `StepRunState::notes` for `retries_exhausted_reason` and persist `PassCheck` rejection state across restarts (`BUG-0036`) | `crates/orrery-core/src/checkpoint.rs`, `crates/orrery-core/src/engine.rs` | STEP 182 |
-| 6 | **STEP 187** | `/boost` | Key checkpoint report directories by `step_id`, persist all parallel `Ok` reports, and reconcile edited `Failed` steps (`BUG-0051`) | `crates/orrery-core/src/checkpoint.rs`, `crates/orrery-core/src/engine.rs` | STEP 182 |
+| 1 | **STEP 188** | `/goal` | Step-heading count for Phase AC | `crates/orrery-core/src/plan.rs` | — |
+| 2 | **STEP 189** | `/goal` | Add unload HTTP timeout, best-effort `end_stage`/`shutdown` cleanup, and `Created` container cleanup (`BUG-0037`) | `crates/orrery-core/src/docker.rs` | STEP 188 |
+| 3 | **STEP 190** | `/boost` | Fix `HttpChatDriver` reprompt alternation, SSE error payloads, non-2xx bodies/retries, and MCP `isError` handling (`BUG-0040`) | `crates/orrery-core/src/llm.rs` | STEP 188 |
+| 4 | **STEP 191** | `/goal` | Pass active `SecretRedactor` to `DockerComposeCli` and add explicit shutdown/handle tracking to `RmcpTransport` (`BUG-0041`) | `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/mcp.rs`, `crates/orrery-core/src/engine.rs` | STEP 188 |
 
 ### Completed
 
@@ -233,6 +231,12 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 178** | **COMPLETED** (2026-11-27, phased via Orrery: host `check` PASS, commit `68b767d`) | `/goal` | Non-loopback proxy/`no_proxy` and invalid `report.toml` non-leakage tests (`TASK-0100`, `TASK-0101`) | `crates/orrery-core/src/lib.rs`, `crates/orrery-core/src/llm.rs` |
 | **STEP 179** | **COMPLETED** (2026-11-27, phased via Orrery: host `check` PASS, commit `fd1746b`) | `/goal` | Enforce symlink containment in `ConfigStore` (`BUG-0038`) | `crates/orrery-core/src/config.rs` |
 | **STEP 180** | **COMPLETED** (2026-11-27, phased via Orrery: host `check` PASS, commit `13916e2`) | `/goal` | Tighten `AgentConfig` and `McpServerConfig` validation (`BUG-0039`) | `crates/orrery-core/src/config.rs` |
+| **STEP 182** | **COMPLETED** (2026-11-28, phased via Orrery: host `check` PASS, commit `0824822`; phase review PASS) | `/goal` | Step-heading count for Phase AB | `crates/orrery-core/src/plan.rs` |
+| **STEP 183** | **COMPLETED** (2026-11-28, phased via Orrery: host `check` PASS, commit `20e78b2`; phase review PASS) | `/goal` | Scope `build_engine` loading to active stages and validate `gate_tools`/`hooks` server IDs (`BUG-0050`, `TASK-0108`) | `crates/orrery-core/src/engine.rs`, `crates/orrery-cli/src/commands.rs` |
+| **STEP 184** | **COMPLETED** (2026-11-28, phased via Orrery: host `check` PASS, commit `b39a5fa`; phase review PASS) | `/goal` | Persist `EnginePhase::Done` on queue completion and fix sole/trailing `User` and `Loop` deferral outcomes (`BUG-0034`) | `crates/orrery-core/src/engine.rs` |
+| **STEP 185** | **COMPLETED** (2026-11-28, phased via Orrery: host `check` PASS, commit `b80a71e`; phase review PASS with follow-up `BUG-0056`) | `/goal` | Preserve `StepStatus::Passed` on cancel during `StepPass` or halt hooks (`BUG-0035`) | `crates/orrery-core/src/engine.rs` |
+| **STEP 186** | **COMPLETED** (2026-11-28, phased via Orrery: host `check` PASS, commit `46d7d72`; phase review PASS with follow-up `BUG-0055`) | `/boost` | Preserve `StepRunState::notes` for `retries_exhausted_reason` and persist `PassCheck` rejection state across restarts (`BUG-0036`) | `crates/orrery-core/src/checkpoint.rs`, `crates/orrery-core/src/engine.rs` |
+| **STEP 187** | **COMPLETED** (2026-11-28, phased via Orrery, restaged: host `check` PASS, commit `1882c81`; phase review PASS with follow-ups `BUG-0057`, `BUG-0058`) | `/boost` | Key checkpoint report directories by `step_id`, persist all parallel `Ok` reports, and reconcile edited `Failed` steps (`BUG-0051`) | `crates/orrery-core/src/checkpoint.rs`, `crates/orrery-core/src/engine.rs`, `crates/orrery-core/src/llm.rs` |
 
 ### Future phases
 
@@ -10923,6 +10927,223 @@ Tests:
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn checkpoint_reports_isolated_by_step_id_across_phases' crates/orrery-core/src/checkpoint.rs && grep -q 'fn reconcile_resets_edited_failed_step_to_pending' crates/orrery-core/src/checkpoint.rs && grep -q 'fn run_stage_turn_persists_all_parallel_ok_reports_when_one_fails' crates/orrery-core/src/engine.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+
+### STEP 188: Step-heading count for Phase AC
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 188: update `acceptance_fixture_counts_plan_steps` in `crates/orrery-core/src/plan.rs` for the 4 Phase AC step blocks (187 -> 191)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/plan.rs:525-540 (acceptance_fixture_counts_plan_steps)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change `plan.rs` production parser logic.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 187);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Keep `acceptance_fixture_counts_plan_steps` passing with the 191 `### STEP ` headings in `STEPPED_IMPLEMENTATION_PLAN.md` after staging Phase AC.
+
+Contract & Behavior:
+  1. `crates/orrery-core/src/plan.rs`: Update `acceptance_fixture_counts_plan_steps` so `plan.steps.len()` is asserted equal to `191` and `numbers` equals `(1..=191).collect::<Vec<_>>()`.
+
+Must still work:
+  - All existing `plan.rs` parsing and completed-ID tests.
+
+Drops: none
+
+Tests:
+  - `acceptance_fixture_counts_plan_steps` (`crates/orrery-core/src/plan.rs`): parses `STEPPED_IMPLEMENTATION_PLAN.md` -> finds 191 steps numbered `1..=191`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'assert_eq!(plan.steps.len(), 191);' crates/orrery-core/src/plan.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 189: Add Unload HTTP Timeout, Best-Effort `end_stage`/`shutdown` Cleanup, and `Created` Container Cleanup (`BUG-0037`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 189: add an HTTP timeout to `DockerInferenceControl::unload`, make `ResourceManager::end_stage` and `shutdown` run best-effort cleanup across all resources, and remove `Created` containers when `BollardContainerBackend::run_to_completion` fails during attach or start (`BUG-0037`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/docker.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/docker.rs:199-287 (DockerInferenceControl, wait_ready, unload)
+  - crates/orrery-core/src/docker.rs:921-991 (ResourceManager::end_stage, ResourceManager::shutdown)
+  - crates/orrery-core/src/docker.rs:1215-1328 (BollardContainerBackend::remove, run_to_completion)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change `ContainerBackend` or `InferenceControl` trait signatures.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 191);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Eliminate stalled inference unload requests, partial cleanup leaks in `ResourceManager::end_stage`/`shutdown`, and orphaned `Created` containers when `BollardContainerBackend::run_to_completion` fails during attach or start.
+
+Contract & Behavior:
+  1. `DockerInferenceControl::unload` timeout (`crates/orrery-core/src/docker.rs`):
+     - Define `pub const INFERENCE_UNLOAD_TIMEOUT: Duration = Duration::from_secs(30);`.
+     - Store `unload_timeout: Duration` on `DockerInferenceControl`, initialized to `INFERENCE_UNLOAD_TIMEOUT` in `DockerInferenceControl::new`, and expose `pub fn with_unload_timeout(mut self, timeout: Duration) -> Self`.
+     - Apply `.timeout(self.unload_timeout)` to the HTTP POST request in `DockerInferenceControl::unload`.
+  2. Best-effort `ResourceManager::end_stage` and `ResourceManager::shutdown` (`crates/orrery-core/src/docker.rs`):
+     - In `end_stage`: attempt `self.backend.remove(&name).await` for every `agent_id` in `lease.cli_agents` even if an earlier removal returns `Err`; then attempt `fs::remove_dir_all(&run_io_dir)` if `run_io_dir.exists()` even if a container removal failed; always clear `lease.open.store(false, Ordering::SeqCst)`; return the first `Error` encountered (if any) after all cleanup attempts complete.
+     - In `shutdown`: attempt `self.inference_control.unload(inf, model).await` for every eligible `(inf_id, model)` in `held` even if an earlier unload fails; then attempt `self.inference_control.stop(inf).await` for every started server in `self.inference` even if an unload or earlier stop failed; return the first `Error` encountered (if any) after all cleanup attempts complete.
+  3. `BollardContainerBackend::run_to_completion` `Created` container cleanup (`crates/orrery-core/src/docker.rs`):
+     - After `create_container` succeeds, if `attach_container` or `start_container` returns `Err(err)`, perform best-effort `let _ = self.remove(&spec.name).await;` before returning `Err(Error::Docker(err))`.
+     - Keep `BollardContainerBackend::connect` unchanged; a private or `#[cfg(test)]` helper constructor (e.g., via `bollard::Docker::connect_with_http`) may be added for local mock-HTTP unit tests.
+
+Must still work:
+  - All existing `DockerInferenceControl`, `ResourceManager`, `StageLease`, and `BollardContainerBackend` unit tests, plus `tests/live_docker.rs` compilation under `--features live-backends`.
+
+Drops: none
+
+Tests:
+  - `inference_unload_times_out_on_stalled_server` (`crates/orrery-core/src/docker.rs`): binds a local `TcpListener` that accepts the POST and never responds, configures `DockerInferenceControl::new(...).with_unload_timeout(Duration::from_millis(100))`, calls `unload(...)` -> returns `Err(Error::Http(err))` with `err.is_timeout() == true`.
+  - `end_stage_cleans_remaining_containers_and_io_dir_after_remove_error` (`crates/orrery-core/src/docker.rs`): stage with two CLI agents and an existing `run_io_dir` where removing the first container fails -> second container is still removed, `run_io_dir` is deleted, lease is released, and `end_stage` returns `Err`.
+  - `shutdown_attempts_all_unloads_and_stops_after_first_error` (`crates/orrery-core/src/docker.rs`): two router inference servers both held and started where the first `unload` fails and the first `stop` fails -> both `unload` calls and both `stop` calls are attempted, and `shutdown` returns `Err`.
+  - `run_to_completion_removes_created_container_on_start_failure` (`crates/orrery-core/src/docker.rs`): drives `BollardContainerBackend::run_to_completion` against a local mock Docker HTTP server where `POST /containers/create` returns `201 Created` and `POST /containers/<name>/start` (or `/attach`) fails with `500` -> asserts `DELETE /containers/<name>` with `force=true` is issued before returning `Err(Error::Docker(_))`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'pub const INFERENCE_UNLOAD_TIMEOUT' crates/orrery-core/src/docker.rs && grep -q 'fn inference_unload_times_out_on_stalled_server' crates/orrery-core/src/docker.rs && grep -q 'fn end_stage_cleans_remaining_containers_and_io_dir_after_remove_error' crates/orrery-core/src/docker.rs && grep -q 'fn shutdown_attempts_all_unloads_and_stops_after_first_error' crates/orrery-core/src/docker.rs && grep -q 'fn run_to_completion_removes_created_container_on_start_failure' crates/orrery-core/src/docker.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 190: Fix `HttpChatDriver` Reprompt Alternation, SSE Error Payloads, Non-2xx Bodies/Retries, and MCP `isError` Handling (`BUG-0040`)
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 190: preserve `assistant`/`user` role alternation on no-tool-call reprompts, surface SSE `{"error": ...}` payloads, include bounded non-2xx HTTP bodies with transient retry on `429`/`502`/`503`/`504`, and handle MCP `tool_result_is_error` in `HttpChatDriver` (`BUG-0040`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/llm.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/llm.rs:504-634 (SseItem, RawSsePayload, SseParser::push)
+  - crates/orrery-core/src/llm.rs:829-882 (ResponseStreamProcessor)
+  - crates/orrery-core/src/llm.rs:919-1175 (TurnState::finish_response, HttpChatDriver::run_turn)
+  - crates/orrery-core/src/mcp.rs:139-158 (tool_result_is_error, tool_result_text)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change `AgentDriver` trait signature or `mcp.rs`.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 191);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Make `HttpChatDriver` resilient to strict chat templates, mid-stream SSE errors, transient HTTP outages, informative non-2xx error bodies, and MCP tools returning `isError: true`.
+
+Contract & Behavior:
+  1. Reprompt role alternation (`TurnState::finish_response`, `crates/orrery-core/src/llm.rs`):
+     - When `calls.is_empty()` and `!self.no_tool_call_reprompted`: push `{"role": "assistant", "content": assistant_content}` onto `self.messages` before pushing `{"role": "user", "content": "You must call submit_report."}`, so consecutive `user` messages never occur and the model's assistant content is retained in history.
+  2. SSE `{"error": ...}` payload handling (`RawSsePayload`, `SseParser::push`, `ResponseStreamProcessor`, `crates/orrery-core/src/llm.rs`):
+     - Extend `RawSsePayload` with `#[serde(default)] error: Option<serde_json::Value>`.
+     - When `parsed.error` is `Some(err_val)` and `!err_val.is_null()`: extract a readable message (preferring `err_val.get("message").and_then(Value::as_str)` if object, else `err_val.as_str()`, else `err_val.to_string()`), and abort the stream/turn with `Err(Error::Agent { agent_id: inv.agent.agent_id.clone(), message })` containing that server error message rather than silently emitting an empty `ChatChunk`.
+  3. MCP `isError: true` handling (`TurnState::finish_response`, `crates/orrery-core/src/llm.rs`):
+     - Check `crate::mcp::tool_result_is_error(&val)` on `Ok(val)` returned by `mcp.execute_for_role(...)`.
+     - When `true`: let `text = tool_result_text(&val)` (falling back to `"tool returned an error"` if `text.trim().is_empty()`); emit `StreamEventKind::ToolCall` with `text: format!("{server_id}:{tool_name} error: {text}")`; push the `tool` message with `"content": format!("error: {text}")`.
+     - When `false`: preserve existing `"{server_id}:{tool_name} ok"` stream event and `tool_result_text(&val)` message content.
+  4. Non-2xx HTTP response bodies and transient retry (`HttpChatDriver`, `crates/orrery-core/src/llm.rs`):
+     - Add configurable retry backoff on `HttpChatDriver` (`pub fn with_retry_backoff(mut self, backoff: Duration) -> Self`, defaulting to `Duration::from_millis(500)`).
+     - On non-2xx responses: read at most 4096 bytes of the response body (bounded by `self.idle_timeout`, falling back to empty string on read failure) and trim whitespace.
+     - For transient HTTP statuses (`429`, `502`, `503`, `504`): retry up to 2 times (3 total attempts per request), sleeping `self.retry_backoff * attempt` between retries. If a retry returns 2xx, continue the turn normally; if all attempts fail, return `Err(Error::Agent { agent_id, message })` containing `HTTP <status>` and the bounded body (when non-empty).
+     - For non-transient non-2xx statuses (e.g., `400`, `401`, `403`, `404`, `500`): fail immediately without retrying, returning `Err(Error::Agent { agent_id, message })` with `format!("HTTP {status}: {body}")` when `body` is non-empty (or `format!("HTTP {status}")` when empty).
+
+Must still work:
+  - All existing `SseParser`, `ResponseStreamProcessor`, `TurnState`, and `HttpChatDriver` tests (including `no_tool_call_reprompted_once_then_error`, `invalid_report_reprompted_once_then_error`, `disallowed_tool_returns_error_to_model_and_emits_event`, and loopback proxy bypass tests).
+
+Drops: none
+
+Tests:
+  - `no_tool_call_reprompt_preserves_assistant_turn_for_role_alternation` (`crates/orrery-core/src/llm.rs`): sends content `"I am done.\n"` with no tool call -> `state.messages()` ends with `assistant` (`"I am done.\n"`) followed by `user` (`"You must call submit_report."`), with no consecutive `user` messages.
+  - `sse_error_payload_aborts_turn_with_server_message` (`crates/orrery-core/src/llm.rs`): local mock HTTP server returns `200 OK` with `data: {"error":{"message":"context length exceeded"}}\n\n` -> `HttpChatDriver::run_turn` returns `Err(Error::Agent { message, .. })` containing `"context length exceeded"`.
+  - `mcp_tool_result_is_error_emits_error_and_prefixes_tool_message` (`crates/orrery-core/src/llm.rs`): mock MCP tool returns `{"isError": true, "content": [{"type": "text", "text": "permission denied"}]}` -> live stream `ToolCall` event contains `"error: permission denied"` (not `" ok"`) and the pushed `tool` message content is `"error: permission denied"`.
+  - `http_non_2xx_surfaces_bounded_body_and_retries_transient_statuses` (`crates/orrery-core/src/llm.rs`): local mock HTTP server verifies both: (a) `400 Bad Request` with body `"invalid model"` fails in 1 attempt with `Error::Agent` containing `"HTTP 400"` and `"invalid model"`, and (b) `503 Service Unavailable` followed by `200 OK` SSE `submit_report` succeeds on retry with `with_retry_backoff(Duration::from_millis(1))`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn no_tool_call_reprompt_preserves_assistant_turn_for_role_alternation' crates/orrery-core/src/llm.rs && grep -q 'fn sse_error_payload_aborts_turn_with_server_message' crates/orrery-core/src/llm.rs && grep -q 'fn mcp_tool_result_is_error_emits_error_and_prefixes_tool_message' crates/orrery-core/src/llm.rs && grep -q 'fn http_non_2xx_surfaces_bounded_body_and_retries_transient_statuses' crates/orrery-core/src/llm.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 191: Pass Active `SecretRedactor` to `DockerComposeCli` and Add Explicit Shutdown/Handle Tracking to `RmcpTransport` (`BUG-0041`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 191: wire the engine's active `SecretRedactor` into `DockerComposeCli::run_compose` and add tracked stderr forwarder handles plus explicit idempotent `shutdown()` to `RmcpTransport`, `McpGatekeeper`, and `WorkflowEngine::run` (`BUG-0041`)
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/docker.rs
+  - crates/orrery-core/src/mcp.rs
+  - crates/orrery-core/src/engine.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/docker.rs:141-214 (DockerComposeCli, ComposeRunner, InferenceControl, DockerInferenceControl)
+  - crates/orrery-core/src/mcp.rs:27-37 (McpTransport, McpConnector)
+  - crates/orrery-core/src/mcp.rs:160-216 (McpGatekeeper)
+  - crates/orrery-core/src/mcp.rs:540-755 (RmcpTransport, spawn_stderr_forwarder)
+  - crates/orrery-core/src/engine.rs:408-421 (WorkflowEngine::run)
+  - crates/orrery-core/src/engine.rs:2318-2355 (Backends::real)
+  - crates/orrery-core/src/engine.rs:2431-2505 (build_engine redactor & connector wiring)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not break existing `McpTransport`, `InferenceControl`, or `ComposeRunner` mock implementations (new trait methods must provide default no-op implementations).
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 191);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Ensure `DockerComposeCli` redacts stderr using the engine's active `SecretRedactor` (scrubbing registered session secrets as well as built-in prefixes), and `RmcpTransport`/`McpGatekeeper` track stderr forwarder `JoinHandle`s and expose explicit idempotent `shutdown()` invoked on `WorkflowEngine::run` exit.
+
+Contract & Behavior:
+  1. Active `SecretRedactor` wiring (`crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/engine.rs`):
+     - Add default no-op `fn attach_redactor(&self, _redactor: Arc<SecretRedactor>) {}` to `ComposeRunner` and `InferenceControl`.
+     - Implement `InferenceControl::attach_redactor` on `DockerInferenceControl` by forwarding to `self.compose.attach_redactor(redactor)`.
+     - Change `DockerComposeCli` from a unit struct to a struct holding `redactor: std::sync::OnceLock<Arc<SecretRedactor>>` with `pub fn new() -> Self`, `pub fn with_redactor(redactor: Arc<SecretRedactor>) -> Self`, and `Default`, implementing `ComposeRunner::attach_redactor` via `let _ = self.redactor.set(redactor);`.
+     - In `DockerComposeCli::run_compose` (via a testable helper such as `pub fn redact_stderr(&self, raw_stderr: &[u8]) -> Result<String>`), redact stderr with the attached `SecretRedactor` when present (falling back to `SecretRedactor::new()` only when none was attached).
+     - In `crates/orrery-core/src/engine.rs`: update `Backends::real` to construct `DockerComposeCli::new()`, and in `build_engine` call `backends.inference_control.attach_redactor(Arc::clone(&redactor));` after registering all secrets on `redactor` and before moving `redactor` into `LiveStreamHub::new`.
+  2. `RmcpTransport` stderr task tracking & explicit shutdown (`crates/orrery-core/src/mcp.rs`, `crates/orrery-core/src/engine.rs`):
+     - Add default no-op `async fn shutdown(&self) -> Result<()> { Ok(()) }` to `McpTransport`.
+     - In `RmcpTransport`: store the `JoinHandle<()>` returned by `spawn_stderr_forwarder` instead of dropping it, and hold `service` in a `tokio::sync::Mutex<Option<rmcp::service::RunningService<rmcp::RoleClient, ()>>>` (keeping `peer: rmcp::Peer<rmcp::RoleClient>` so `list_tools`/`call_tool` do not hold the mutex across awaits).
+     - Add `pub async fn shutdown(&self) -> Result<()>` on `RmcpTransport` and delegate `McpTransport::shutdown` to it: take `service` and call `svc.cancel().await` (mapping errors to `Error::Mcp`), then take the tracked `stderr_task` `JoinHandle` and await it with a bounded timeout (e.g., 2s), calling `handle.abort()` if the timeout elapses. Calling `shutdown()` a second time is an idempotent no-op returning `Ok(())`.
+     - Implement `Drop` for `RmcpTransport` to abort any still-stored `stderr_task` handle (via `try_lock`).
+     - Add `pub async fn shutdown(&self) -> Result<()>` on `McpGatekeeper`: iterate all registered transports in sorted `server_id` order, calling `transport.shutdown().await` on every transport (best-effort: attempt all transports and return the first error if any).
+     - In `WorkflowEngine::run` (`crates/orrery-core/src/engine.rs`): after `self.ctx.resources.shutdown().await`, call `self.ctx.mcp.shutdown().await`; if it returns `Err(err)`, emit `StreamEvent::notice(format!("MCP shutdown failed: {err}"))` without masking `result`.
+
+Must still work:
+  - All existing `DockerComposeCli`, `DockerInferenceControl`, `McpGatekeeper`, `RmcpTransport`, `build_engine`, and `WorkflowEngine::run` unit tests, plus `tests/live_mcp.rs` and `tests/live_engine.rs` compilation under `--features live-backends`.
+
+Drops: none
+
+Tests:
+  - `compose_cli_redacts_registered_session_secrets` (`crates/orrery-core/src/docker.rs`): registers a non-prefix session secret `"custom-session-token-98765"` in a `SecretRedactor`, attaches it via `DockerInferenceControl::attach_redactor` -> `DockerComposeCli::redact_stderr` scrubs `"custom-session-token-98765"` from simulated compose stderr.
+  - `build_engine_attaches_redactor_to_inference_control` (`crates/orrery-core/src/engine.rs`): calls `build_engine` with an agent secret in `InMemorySecretStore` and a mock `InferenceControl` capturing `attach_redactor` -> captured redactor scrubs that registered agent secret.
+  - `gatekeeper_shutdown_calls_all_transports_best_effort` (`crates/orrery-core/src/mcp.rs`): registers two mock transports on `McpGatekeeper` where the first `shutdown()` returns `Err` and the second returns `Ok(())` -> both transports' `shutdown()` are invoked and `McpGatekeeper::shutdown()` returns `Err`.
+  - `workflow_engine_run_shuts_down_mcp_transports` (`crates/orrery-core/src/engine.rs`): runs a 1-step `WorkflowEngine::run` with a mock `McpTransport` recording `shutdown()` calls -> `shutdown()` is invoked when `run` exits.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn compose_cli_redacts_registered_session_secrets' crates/orrery-core/src/docker.rs && grep -q 'fn build_engine_attaches_redactor_to_inference_control' crates/orrery-core/src/engine.rs && grep -q 'fn gatekeeper_shutdown_calls_all_transports_best_effort' crates/orrery-core/src/mcp.rs && grep -q 'fn workflow_engine_run_shuts_down_mcp_transports' crates/orrery-core/src/engine.rs
 
 [HALT_INVARIANT]
 Halt immediately after POST_GATE exits 0 and report verification status.

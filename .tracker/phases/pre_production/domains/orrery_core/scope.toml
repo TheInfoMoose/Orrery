@@ -659,3 +659,31 @@ title = "Add step_id field to StampedReport literal in llm.rs test helper"
 status = "closed"
 severity = "high"
 created_at = "2026-11-28T02:58:22Z"
+
+[[items.tasks]]
+id = "TASK-0116"
+title = "Step-heading count for Phase AC"
+status = "open"
+severity = "medium"
+created_at = "2026-11-28T15:23:18Z"
+
+[[items.tasks]]
+id = "TASK-0117"
+title = "Add unload HTTP timeout, best-effort end_stage/shutdown cleanup, and Created container cleanup (BUG-0037)"
+status = "open"
+severity = "medium"
+created_at = "2026-11-28T15:23:19Z"
+
+[[items.tasks]]
+id = "TASK-0118"
+title = "Fix HttpChatDriver reprompt alternation, SSE error payloads, non-2xx bodies/retries, and MCP isError handling (BUG-0040)"
+status = "open"
+severity = "medium"
+created_at = "2026-11-28T15:23:19Z"
+
+[[items.tasks]]
+id = "TASK-0119"
+title = "Pass active SecretRedactor to DockerComposeCli and add explicit shutdown/handle tracking to RmcpTransport (BUG-0041)"
+status = "open"
+severity = "medium"
+created_at = "2026-11-28T15:23:19Z"
