@@ -4,11 +4,11 @@ schema_version = 2
 id = "TASK-0114"
 type = "task"
 title = "Key checkpoint report directories by step_id, persist all parallel Ok reports, and reconcile edited Failed steps (BUG-0051)"
-status = "open"
+status = "pending"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-11-28T02:23:07Z"
-updated_at = "2026-11-28T02:23:07Z"
+updated_at = "2026-11-28T03:00:52Z"
 source_ref = "STEP 187"
 
 [effort]
