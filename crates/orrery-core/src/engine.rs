@@ -355,6 +355,13 @@ macro_rules! race_cancel {
     };
 }
 
+#[derive(Default)]
+struct RunPassTracker {
+    user_step_passed: bool,
+    last_deferred: Option<(usize, String)>,
+    queue_exhausted: bool,
+}
+
 impl WorkflowEngine {
     pub fn new(ctx: EngineContext) -> Result<Self> {
         ctx.project.validate_for_run(&ctx.roles, &ctx.agents)?;
@@ -417,13 +424,23 @@ impl WorkflowEngine {
         let limit = self.ctx.project.limits.max_deferred_steps;
         let mut opts = opts;
         let mut first_pass = true;
+        let mut tracker = RunPassTracker::default();
         loop {
+            tracker.queue_exhausted = false;
             let outcome = self
-                .run_steps(opts.clone(), cancel.clone(), first_pass)
+                .run_steps(opts.clone(), cancel.clone(), first_pass, &mut tracker)
                 .await?;
-            if !matches!(outcome, RunOutcome::Deferred { .. }) || mode != ExecutionMode::Loop {
+            if tracker.queue_exhausted || mode != ExecutionMode::Loop {
                 return Ok(outcome);
             }
+            let RunOutcome::Deferred {
+                step_number,
+                reason,
+            } = outcome
+            else {
+                return Ok(outcome);
+            };
+            tracker.last_deferred = Some((step_number, reason));
             let deferred = self
                 .ctx
                 .checkpoints
@@ -442,6 +459,7 @@ impl WorkflowEngine {
         opts: RunOptions,
         cancel: CancellationToken,
         first_pass: bool,
+        tracker: &mut RunPassTracker,
     ) -> Result<RunOutcome> {
         let mode = opts.mode.unwrap_or(self.ctx.project.execution_mode);
         let cycles = opts.cycles.unwrap_or(self.ctx.project.cycle_count);
@@ -492,17 +510,29 @@ impl WorkflowEngine {
 
         loop {
             let Some(step_idx) = self.pick_next_step_index(&state, requested_start.take())? else {
-                let outcome =
-                    if state.steps_passed_this_run == 0 && state.steps_deferred_this_run == 0 {
-                        RunOutcome::NoPendingSteps
-                    } else {
-                        RunOutcome::Completed {
-                            steps_passed: state.steps_passed_this_run,
-                        }
-                    };
+                tracker.queue_exhausted = true;
                 state.phase = EnginePhase::Done;
                 state.active_stage_index = None;
+                self.ctx.checkpoints.save_state(&state)?;
                 self.emit_event(EngineEvent::PhaseChanged(EnginePhase::Done));
+                let outcome = if state.steps_passed_this_run > 0 || tracker.user_step_passed {
+                    RunOutcome::Completed {
+                        steps_passed: state.steps_passed_this_run,
+                    }
+                } else if state.steps_deferred_this_run > 0
+                    && let Some((step_number, reason)) = tracker.last_deferred.clone()
+                {
+                    return Ok(RunOutcome::Deferred {
+                        step_number,
+                        reason,
+                    });
+                } else if state.steps_deferred_this_run > 0 {
+                    RunOutcome::Completed {
+                        steps_passed: state.steps_passed_this_run,
+                    }
+                } else {
+                    RunOutcome::NoPendingSteps
+                };
                 self.emit_event(EngineEvent::RunFinished(outcome.clone()));
                 return Ok(outcome);
             };
@@ -521,6 +551,7 @@ impl WorkflowEngine {
                 )? {
                     return Ok(outcome);
                 }
+                tracker.user_step_passed = true;
                 continue;
             }
 
@@ -3701,8 +3732,15 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(outcome, RunOutcome::Completed { steps_passed: 0 });
+        assert_eq!(
+            outcome,
+            RunOutcome::Deferred {
+                step_number: 3,
+                reason: "hook step_start failed: PRE_GATE failed".to_string(),
+            }
+        );
         let state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(state.phase, EnginePhase::Done);
         assert_eq!(
             state.step_statuses,
             vec![
@@ -7861,5 +7899,134 @@ mod tests {
             }
             other => panic!("expected Error::Validation, got {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn trailing_user_step_approve_completes_and_persists_done() {
+        use crate::phase::{PhaseQueue, QueueEntry, apply_queue};
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_context(
+            dir.path(),
+            &[
+                (RoleKind::Orchestrator, &["orch"]),
+                (RoleKind::Implementer, &["imp"]),
+                (RoleKind::Validator, &["val"]),
+            ],
+        );
+        ctx.plan = apply_queue(
+            &ctx.plan,
+            &PhaseQueue {
+                phase: String::new(),
+                queue: vec![QueueEntry {
+                    user: Some("U1".into()),
+                    title: Some("Final sign-off".into()),
+                    ..Default::default()
+                }],
+            },
+        )
+        .unwrap();
+        let checkpoints = ctx.checkpoints.clone();
+        let mock = attach_mock_driver(&mut ctx);
+
+        let engine = WorkflowEngine::new(ctx).unwrap();
+        let outcome = engine
+            .run(RunOptions::default(), CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(
+            outcome,
+            RunOutcome::AwaitingOperator {
+                step_number: 1,
+                reason: "user step U1: Final sign-off".into(),
+            }
+        );
+        assert!(mock.invocations().is_empty());
+
+        let mut state = checkpoints.load_state().unwrap().unwrap();
+        state.operator_decision = Some(OperatorDecision::Approve);
+        checkpoints.save_state(&state).unwrap();
+
+        let outcome2 = engine
+            .run(RunOptions::default(), CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(outcome2, RunOutcome::Completed { steps_passed: 0 });
+
+        let state2 = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(state2.phase, EnginePhase::Done);
+        assert_eq!(state2.step_statuses, vec![StepStatus::Passed]);
+    }
+
+    #[tokio::test]
+    async fn loop_mode_all_deferred_returns_deferred_and_persists_done() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_context(
+            dir.path(),
+            &[
+                (RoleKind::Orchestrator, &["orch"]),
+                (RoleKind::Implementer, &["imp"]),
+                (RoleKind::Validator, &["val"]),
+            ],
+        );
+        ctx.project.hooks.on_step_start = Some(crate::config::HookConfig {
+            tool: "git:check".to_string(),
+            on_failure: HookFailure::Defer,
+            args: Default::default(),
+        });
+        let mut gk = McpGatekeeper::new();
+        gk.register(
+            "git",
+            Arc::new(MockMcpTransport::new("git").with_tool(
+                "check",
+                serde_json::json!({ "isError": true, "content": [{ "type": "text", "text": "PRE_GATE failed" }] }),
+            )),
+            Vec::new(),
+        );
+        ctx.gatekeeper = Arc::new(gk);
+        let checkpoints = ctx.checkpoints.clone();
+        let _mock = attach_mock_driver(&mut ctx);
+
+        let engine = WorkflowEngine::new(ctx).unwrap();
+        let mut events_rx = engine.subscribe();
+        let outcome = engine
+            .run(
+                RunOptions {
+                    mode: Some(ExecutionMode::Loop),
+                    ..Default::default()
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            outcome,
+            RunOutcome::Deferred {
+                step_number: 3,
+                reason: "hook step_start failed: PRE_GATE failed".to_string(),
+            }
+        );
+
+        let mut events = Vec::new();
+        while let Ok(ev) = events_rx.try_recv() {
+            events.push(ev);
+        }
+        let deferred_finished_count = events
+            .iter()
+            .filter(|ev| {
+                matches!(
+                    ev,
+                    EngineEvent::RunFinished(RunOutcome::Deferred { step_number: 3, .. })
+                )
+            })
+            .count();
+        assert_eq!(
+            deferred_finished_count, 1,
+            "expected exactly one RunFinished(Deferred), got events: {events:?}"
+        );
+
+        let state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(state.phase, EnginePhase::Done);
+        assert_eq!(state.steps_deferred_this_run, 3);
     }
 }
