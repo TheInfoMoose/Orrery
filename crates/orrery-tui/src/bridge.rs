@@ -25,7 +25,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::app::{App, AppAction, RunStatus};
+use crate::app::{App, AppAction, EDIT_BLOCKED_WHILE_RUNNING, RunStatus};
 use crate::layout::UiLayoutRegions;
 use crate::widgets::render;
 
@@ -394,9 +394,15 @@ impl EngineController {
     }
 
     fn save_merged(&self, action: &AppAction, app: &mut App) -> Result<()> {
-        let mut disk = self.store.load_project()?;
+        let original = self.store.load_project()?;
+        let mut disk = original.clone();
         merge_action_into(&mut disk, &app.config, action);
-        self.store.save_project(&disk)?;
+        if let Err(err) = self.store.save_project(&disk) {
+            app.config = original;
+            clamp_stage_selection(app);
+            app.refresh_warnings();
+            return Err(err);
+        }
         app.config = disk;
         app.refresh_warnings();
         Ok(())
@@ -419,11 +425,15 @@ impl EngineController {
                 }
             }
         } else {
+            let _ = reload_app_from_disk(&self.store, app);
             let checkpoints = CheckpointManager::new(self.store.orrery_dir().join("checkpoints"));
             let Some(mut cp) = checkpoints.load_state()? else {
                 app.status_message = Some("no step awaiting operator".into());
                 return Ok(());
             };
+            if let Some(ref plan) = app.plan {
+                cp.reconcile(plan)?;
+            }
             if cp.step_statuses.get(cp.current_step_index) != Some(&StepStatus::AwaitingOperator) {
                 app.status_message = Some("no step awaiting operator".into());
                 return Ok(());
@@ -443,13 +453,24 @@ impl EngineController {
             | AppAction::SetStageRole { .. }
             | AppAction::AssignAgent { .. }
             | AppAction::UnassignAgent { .. } => {
+                if self.has_running_task() {
+                    app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
+                    return Ok(());
+                }
                 self.save_merged(action, app)?;
             }
             AppAction::IngestPlan(path) => {
+                if self.has_running_task() {
+                    app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
+                    return Ok(());
+                }
                 let resolved = match self.store.resolve_safe_path(path) {
                     Ok(p) => p,
                     Err(err) => {
-                        app.config.step_marker = self.store.load_project()?.step_marker;
+                        if let Ok(original) = self.store.load_project() {
+                            app.config = original;
+                        }
+                        app.refresh_warnings();
                         return Err(err);
                     }
                 };
@@ -460,7 +481,10 @@ impl EngineController {
                 ) {
                     Ok(plan) => plan,
                     Err(err) => {
-                        app.config.step_marker = self.store.load_project()?.step_marker;
+                        if let Ok(original) = self.store.load_project() {
+                            app.config = original;
+                        }
+                        app.refresh_warnings();
                         return Err(err);
                     }
                 };
@@ -469,7 +493,13 @@ impl EngineController {
                 if app.config.step_marker.trim().is_empty() {
                     app.config.step_marker = "## Step ".to_string();
                 }
-                self.save_merged(action, app)?;
+                if let Err(err) = self.save_merged(action, app) {
+                    if let Ok(original) = self.store.load_project() {
+                        app.config = original;
+                    }
+                    app.refresh_warnings();
+                    return Err(err);
+                }
                 app.step_selected = 0;
                 app.step_scroll = 0;
                 app.status_message = Some(format!("Ingested {step_count} steps"));
@@ -740,6 +770,19 @@ fn disk_stamp(store: &ConfigStore, plan_path: &Path) -> Vec<Option<SystemTime>> 
     .collect()
 }
 
+fn clamp_stage_selection(app: &mut App) {
+    let last_stage = app.config.stages.len().saturating_sub(1);
+    app.stage_selected = app.stage_selected.min(last_stage);
+    app.stage_scroll = app.stage_scroll.min(last_stage);
+    let max_slot = app.unlocked_slots(app.stage_selected);
+    app.slot_selected = app.slot_selected.min(max_slot);
+    app.slot_scroll = if app.slot_selected == 0 {
+        0
+    } else {
+        app.slot_scroll.min(app.slot_selected - 1)
+    };
+}
+
 /// Re-reads what `load_initial_app` reads and copies it into `app`, keeping
 /// focus, modal, the Live Stream and mouse capture. Returns the message to
 /// show (a load note, the awaiting reason, or the load error), if any.
@@ -764,16 +807,7 @@ fn reload_app_from_disk(store: &ConfigStore, app: &mut App) -> Option<String> {
     let last = app.step_statuses.len().saturating_sub(1);
     app.step_selected = app.step_selected.min(last);
     app.step_scroll = app.step_scroll.min(last);
-    let last_stage = app.config.stages.len().saturating_sub(1);
-    app.stage_selected = app.stage_selected.min(last_stage);
-    app.stage_scroll = app.stage_scroll.min(last_stage);
-    let max_slot = app.unlocked_slots(app.stage_selected);
-    app.slot_selected = app.slot_selected.min(max_slot);
-    app.slot_scroll = if app.slot_selected == 0 {
-        0
-    } else {
-        app.slot_scroll.min(app.slot_selected - 1)
-    };
+    clamp_stage_selection(app);
     app.refresh_warnings();
     fresh.status_message
 }
@@ -3129,5 +3163,141 @@ mod tests {
 
         assert!(!controller.has_running_task());
         assert_eq!(app.status, RunStatus::Idle);
+    }
+
+    #[tokio::test]
+    async fn controller_blocks_edits_while_running() {
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        store
+            .save_mcp_server(&orrery_core::config::McpServerConfig {
+                server_id: "slow".into(),
+                transport: orrery_core::config::McpTransportConfig::Stdio {
+                    command: "echo".into(),
+                    args: Vec::new(),
+                },
+                write_tools: Vec::new(),
+            })
+            .expect("save mcp server");
+
+        let mut orch_role = app
+            .roles
+            .iter()
+            .find(|r| r.role_id == "orchestrator")
+            .expect("orchestrator role")
+            .clone();
+        orch_role.allowed_mcp_tools.push("slow:*".into());
+        store
+            .save_role(&orch_role, "# rules\n")
+            .expect("save orchestrator role");
+
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let entered_for_factory = Arc::clone(&entered);
+
+        let mut controller = EngineController::new(
+            store.clone(),
+            Box::new(move || {
+                let mut backends = make_mock_backends(Arc::new(MockAgentDriver::new()));
+                backends.connector = Arc::new(BlockingMcpConnector {
+                    entered: Arc::clone(&entered_for_factory),
+                });
+                Ok(backends)
+            }),
+        );
+
+        controller
+            .handle(&AppAction::Run, &mut app)
+            .await
+            .expect("handle Run");
+        tokio::time::timeout(Duration::from_secs(2), entered.notified())
+            .await
+            .expect("engine did not start");
+
+        controller
+            .handle(&AppAction::SetMode(ExecutionMode::Loop), &mut app)
+            .await
+            .expect("blocked edit returns Ok(())");
+
+        assert_eq!(
+            store.load_project().expect("load project").execution_mode,
+            ExecutionMode::Run
+        );
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("cannot edit configuration while a run is in progress")
+        );
+
+        controller.shutdown(&mut app).await;
+    }
+
+    #[tokio::test]
+    async fn offline_operator_decision_reconciles_edited_plan() {
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        let plan_path = store
+            .resolve_safe_path(&app.config.plan_path)
+            .expect("plan path");
+        let plan =
+            ImplementationPlan::from_file(&plan_path, &app.config.step_marker).expect("parse plan");
+        let mut cp = WorkflowCheckpoint::new(&plan);
+        cp.step_statuses[0] = StepStatus::AwaitingOperator;
+        cp.phase = EnginePhase::AwaitingOperator;
+        cp.awaiting_reason = Some("escalated".into());
+        let checkpoints = CheckpointManager::new(store.orrery_dir().join("checkpoints"));
+        checkpoints.save_state(&cp).expect("save checkpoint");
+
+        std::fs::write(
+            &plan_path,
+            "## Step 1: Edited while awaiting\nChanged body\n",
+        )
+        .expect("edit plan on disk");
+
+        let driver = Arc::new(MockAgentDriver::new());
+        let mut controller = EngineController::new(
+            store,
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver) as _))),
+        );
+
+        let err = controller
+            .handle(&AppAction::Approve, &mut app)
+            .await
+            .expect_err("reconcile should reject edited in-progress step");
+        assert!(
+            matches!(err, Error::Engine { .. }),
+            "expected Error::Engine, got: {err:?}"
+        );
+        assert!(!controller.has_running_task());
+        let saved = checkpoints
+            .load_state()
+            .expect("load checkpoint")
+            .expect("checkpoint exists");
+        assert_eq!(saved.operator_decision, None);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn failed_disk_save_rolls_back_app_config() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        assert_eq!(app.config.execution_mode, ExecutionMode::Run);
+
+        let driver = Arc::new(MockAgentDriver::new());
+        let mut controller = EngineController::new(
+            store.clone(),
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver) as _))),
+        );
+
+        app.config.execution_mode = ExecutionMode::Loop;
+
+        let orrery_dir = store.orrery_dir();
+        std::fs::set_permissions(&orrery_dir, std::fs::Permissions::from_mode(0o555))
+            .expect("make .orrery read-only");
+        let res = controller
+            .handle(&AppAction::SetMode(ExecutionMode::Loop), &mut app)
+            .await;
+        std::fs::set_permissions(&orrery_dir, std::fs::Permissions::from_mode(0o755))
+            .expect("restore .orrery permissions");
+
+        assert!(res.is_err(), "expected disk save to fail on read-only dir");
+        assert_eq!(app.config.execution_mode, ExecutionMode::Run);
     }
 }

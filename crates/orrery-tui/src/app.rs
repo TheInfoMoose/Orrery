@@ -18,6 +18,8 @@ use crate::layout::{UiLayoutRegions, UiRegion};
 const STREAM_CAPACITY: usize = 2_000;
 const STREAM_PAGE_STEP: usize = 10;
 const REMOVE_OPTION: &str = "(remove)";
+pub(crate) const EDIT_BLOCKED_WHILE_RUNNING: &str =
+    "cannot edit configuration while a run is in progress";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Focus {
@@ -204,6 +206,15 @@ impl App {
             self.status,
             RunStatus::Running | RunStatus::AwaitingOperator
         )
+    }
+
+    fn block_edit_while_running(&mut self) -> bool {
+        if self.is_running() {
+            self.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.to_string());
+            true
+        } else {
+            false
+        }
     }
 
     pub fn unlocked_slots(&self, stage: usize) -> usize {
@@ -770,6 +781,9 @@ impl App {
     }
 
     fn change_stage_count(&mut self, delta: isize) -> Vec<AppAction> {
+        if self.block_edit_while_running() {
+            return Vec::new();
+        }
         let cur = self.config.stages.len();
         let next = if delta > 0 {
             cur.saturating_add(delta.cast_unsigned())
@@ -803,6 +817,9 @@ impl App {
 
     /// What Enter / Space on top-menu item `index` does. Direct keys call it too.
     fn activate_top_item(&mut self, index: usize) -> Vec<AppAction> {
+        if matches!(index, 0 | 1 | 2 | 4 | 5) && self.block_edit_while_running() {
+            return Vec::new();
+        }
         match index {
             0 => {
                 self.modal = Modal::Ingest {
@@ -851,6 +868,9 @@ impl App {
             KeyCode::Enter | KeyCode::Char(' ') => self.activate_top_item(self.top_index),
             KeyCode::Char('+' | '-') => match self.top_index {
                 2 => {
+                    if self.block_edit_while_running() {
+                        return Vec::new();
+                    }
                     if self.config.execution_mode == ExecutionMode::Run {
                         return Vec::new();
                     }
@@ -864,6 +884,9 @@ impl App {
                     vec![AppAction::SetCycles(next)]
                 }
                 4 | 5 => {
+                    if self.block_edit_while_running() {
+                        return Vec::new();
+                    }
                     let delta = if code == KeyCode::Char('+') { 1 } else { -1 };
                     self.change_stage_count(delta)
                 }
@@ -935,6 +958,9 @@ impl App {
             }
             KeyCode::Enter | KeyCode::Char(' ') => self.open_stage_canvas_selector(),
             KeyCode::Delete => {
+                if self.block_edit_while_running() {
+                    return Vec::new();
+                }
                 if self.slot_selected == 0 {
                     return Vec::new();
                 }
@@ -969,6 +995,9 @@ impl App {
     }
 
     fn open_stage_canvas_selector(&mut self) -> Vec<AppAction> {
+        if self.block_edit_while_running() {
+            return Vec::new();
+        }
         let stage = self.stage_selected;
         if self.slot_selected == 0 {
             let options = self.roles.iter().map(|r| r.role_id.clone()).collect();
@@ -2870,5 +2899,43 @@ mod tests {
         }));
         assert_eq!(app.status, RunStatus::Passed);
         assert_eq!(app.run_passed, 3);
+    }
+
+    #[test]
+    fn edits_blocked_while_running() {
+        let mut app = make_app();
+        let initial_config = app.config.clone();
+        app.status = RunStatus::Running;
+        let expected_msg = Some("cannot edit configuration while a run is in progress".to_string());
+
+        for ch in ['i', 'l', 'c', '[', ']'] {
+            app.status_message = None;
+            let actions = app.handle_key_event(key(KeyCode::Char(ch)));
+            assert!(actions.is_empty(), "key '{ch}' should return no actions");
+            assert_eq!(app.config, initial_config, "key '{ch}' mutated config");
+            assert_eq!(app.modal, Modal::None, "key '{ch}' opened a modal");
+            assert_eq!(
+                app.status_message, expected_msg,
+                "key '{ch}' should set blocked status message"
+            );
+        }
+
+        app.focus = Focus::StageCanvas;
+        app.stage_selected = 0;
+        app.slot_selected = 1;
+
+        app.status_message = None;
+        let enter_actions = app.handle_key_event(key(KeyCode::Enter));
+        assert!(enter_actions.is_empty());
+        assert_eq!(app.config, initial_config);
+        assert_eq!(app.modal, Modal::None);
+        assert_eq!(app.status_message, expected_msg);
+
+        app.status_message = None;
+        let delete_actions = app.handle_key_event(key(KeyCode::Delete));
+        assert!(delete_actions.is_empty());
+        assert_eq!(app.config, initial_config);
+        assert_eq!(app.modal, Modal::None);
+        assert_eq!(app.status_message, expected_msg);
     }
 }
