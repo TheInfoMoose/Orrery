@@ -297,7 +297,7 @@ created_at = "2026-11-29T02:33:29Z"
 [[items.tasks]]
 id = "TASK-0124"
 title = "Sanitize ANSI escape and C0/C1 control sequences in rendered TUI strings (BUG-0045)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-29T02:33:29Z"
 

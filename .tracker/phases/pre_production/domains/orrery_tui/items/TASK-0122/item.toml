@@ -8,12 +8,13 @@ status = "pending"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-11-29T02:33:29Z"
-updated_at = "2026-11-29T02:57:47Z"
+updated_at = "2026-11-29T02:57:48Z"
 source_ref = "STEP 194"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 9
 iteration_count = 1
+last_timer_session = "TASK-0122@2026-11-29T02:47:52Z"
 
 [history]
 recurrence_count = 0

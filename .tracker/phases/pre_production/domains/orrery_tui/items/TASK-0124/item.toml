@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0124"
 type = "task"
 title = "Sanitize ANSI escape and C0/C1 control sequences in rendered TUI strings (BUG-0045)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-11-29T02:33:29Z"
-updated_at = "2026-11-29T02:33:29Z"
+updated_at = "2026-11-29T03:04:30Z"
 source_ref = "STEP 196"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 6
 iteration_count = 1
+last_timer_session = "TASK-0124@2026-11-29T02:57:48Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-29"
+commit = "463da49"
+summary = "STEP 196: Sanitize ANSI escape and C0/C1 control sequences in rendered TUI strings (`BUG-0045`) (phased check PASS)"
