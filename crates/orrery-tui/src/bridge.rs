@@ -158,13 +158,17 @@ impl EngineController {
         }
     }
 
-    pub fn drain_channels(&mut self, app: &mut App, regions: &UiLayoutRegions) {
+    pub fn drain_channels(&mut self, app: &mut App, regions: &UiLayoutRegions) -> bool {
+        let mut drained = false;
         while let Ok(ev) = self.engine_rx.try_recv() {
             let _ = step(app, regions, BridgeInput::Engine(ev));
+            drained = true;
         }
         while let Ok(ev) = self.stream_rx.try_recv() {
             let _ = step(app, regions, BridgeInput::Stream(ev));
+            drained = true;
         }
+        drained
     }
 
     fn apply_task_result(
@@ -196,13 +200,18 @@ impl EngineController {
         let Some(handle) = self.task.take() else {
             return false;
         };
+        let mut drained = false;
         while let Ok(ev) = self.engine_rx.try_recv() {
             app.apply_engine_event(&ev);
+            drained = true;
         }
         while let Ok(ev) = self.stream_rx.try_recv() {
             app.push_stream_event(ev);
+            drained = true;
         }
-        Self::apply_task_result(app, handle.await.map_err(|join_err| join_err.to_string()))
+        let task_changed =
+            Self::apply_task_result(app, handle.await.map_err(|join_err| join_err.to_string()));
+        drained || task_changed
     }
 
     pub async fn shutdown(&mut self, app: &mut App) {
@@ -729,6 +738,16 @@ fn reload_app_from_disk(store: &ConfigStore, app: &mut App) -> Option<String> {
     let last = app.step_statuses.len().saturating_sub(1);
     app.step_selected = app.step_selected.min(last);
     app.step_scroll = app.step_scroll.min(last);
+    let last_stage = app.config.stages.len().saturating_sub(1);
+    app.stage_selected = app.stage_selected.min(last_stage);
+    app.stage_scroll = app.stage_scroll.min(last_stage);
+    let max_slot = app.unlocked_slots(app.stage_selected);
+    app.slot_selected = app.slot_selected.min(max_slot);
+    app.slot_scroll = if app.slot_selected == 0 {
+        0
+    } else {
+        app.slot_scroll.min(app.slot_selected - 1)
+    };
     app.refresh_warnings();
     fresh.status_message
 }
@@ -848,9 +867,8 @@ pub async fn run_tui(project_root: PathBuf) -> Result<()> {
             };
 
             let effects = step(&mut app, &regions, input);
-            controller.drain_channels(&mut app, &regions);
-            needs_redraw = true;
-            if effects.redraw {
+            let drained = controller.drain_channels(&mut app, &regions);
+            if effects.redraw || drained {
                 needs_redraw = true;
             }
 
@@ -2638,5 +2656,144 @@ mod tests {
             .await
             .expect("stop");
         controller.shutdown(&mut app).await;
+    }
+
+    #[test]
+    fn tick_without_events_does_not_request_redraw() {
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        let driver = Arc::new(MockAgentDriver::new());
+        let mut controller = EngineController::new(
+            store,
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver) as _))),
+        );
+        let regions = compute_regions_with_selection(Rect::new(0, 0, 120, 40), &mut app);
+
+        let effects = step(&mut app, &regions, BridgeInput::Tick);
+        assert!(!effects.redraw);
+        assert!(!controller.drain_channels(&mut app, &regions));
+    }
+
+    #[tokio::test]
+    async fn poll_finished_returns_true_when_draining_final_events() {
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        app.step_statuses = vec![StepStatus::Pending];
+        let driver = Arc::new(MockAgentDriver::new());
+        driver.push(
+            "orch",
+            Ok(AgentReport {
+                status: ReportStatus::Dispatch,
+                summary: "dispatch to coder".into(),
+                target_stage: Some(1),
+                allocations: vec![SubtaskAllocation {
+                    target_agent_id: "coder_1".into(),
+                    instructions: "do step 1".into(),
+                    write_scope: Vec::new(),
+                }],
+                feedback: None,
+                artifacts: Vec::new(),
+            }),
+        );
+        driver.push(
+            "coder_1",
+            Ok(AgentReport {
+                status: ReportStatus::Complete,
+                summary: "implemented step 1".into(),
+                target_stage: None,
+                allocations: Vec::new(),
+                feedback: None,
+                artifacts: Vec::new(),
+            }),
+        );
+        driver.push(
+            "orch",
+            Ok(AgentReport {
+                status: ReportStatus::Dispatch,
+                summary: "dispatch to validator".into(),
+                target_stage: Some(2),
+                allocations: vec![SubtaskAllocation {
+                    target_agent_id: "val_1".into(),
+                    instructions: "verify step 1".into(),
+                    write_scope: Vec::new(),
+                }],
+                feedback: None,
+                artifacts: Vec::new(),
+            }),
+        );
+        driver.push(
+            "val_1",
+            Ok(AgentReport {
+                status: ReportStatus::Confirmed,
+                summary: "verified step 1".into(),
+                target_stage: None,
+                allocations: Vec::new(),
+                feedback: None,
+                artifacts: Vec::new(),
+            }),
+        );
+        driver.push(
+            "orch",
+            Ok(AgentReport {
+                status: ReportStatus::StepPassed,
+                summary: "step 1 done".into(),
+                target_stage: None,
+                allocations: Vec::new(),
+                feedback: None,
+                artifacts: Vec::new(),
+            }),
+        );
+        let driver_for_factory = Arc::clone(&driver);
+        let mut controller = EngineController::new(
+            store,
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver_for_factory) as _))),
+        );
+
+        controller
+            .handle(&AppAction::Run, &mut app)
+            .await
+            .expect("handle Run");
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !controller
+                .task
+                .as_ref()
+                .is_some_and(JoinHandle::is_finished)
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("engine task timed out");
+
+        assert!(controller.poll_finished(&mut app).await);
+        assert_eq!(app.status, RunStatus::Passed);
+        assert_eq!(app.step_statuses[0], StepStatus::Passed);
+    }
+
+    #[test]
+    fn reload_app_from_disk_clamps_stage_and_slot_indices_on_shrink() {
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        app.config.stages.push(StageConfig {
+            role_id: "validator".into(),
+            agent_ids: vec!["val_1".into()],
+        });
+        assert_eq!(app.config.stages.len(), 4);
+        app.stage_selected = 3;
+        app.stage_scroll = 2;
+        app.slot_selected = 2;
+        app.slot_scroll = 1;
+
+        let mut shrunk = app.config.clone();
+        shrunk.stages.truncate(orrery_core::config::MIN_STAGES);
+        shrunk.stages[1].agent_ids.clear();
+        store.save_project(&shrunk).expect("save shrunk project");
+
+        let _ = reload_app_from_disk(&store, &mut app);
+
+        assert_eq!(app.stage_selected, 1);
+        assert_eq!(app.stage_scroll, 1);
+        assert!(app.slot_selected <= app.unlocked_slots(1));
+        assert_eq!(app.slot_scroll, 0);
+        let regions = compute_regions_with_selection(Rect::new(0, 0, 100, 30), &mut app);
+        assert!(!regions.stage_columns.is_empty());
     }
 }
