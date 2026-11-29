@@ -276,7 +276,7 @@ created_at = "2026-11-22T00:28:34Z"
 [[items.tasks]]
 id = "TASK-0121"
 title = "Settings lists step_defer hook (BUG-0028) and Ingest modal wraps/follows focused field (BUG-0029)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-29T02:33:29Z"
 
