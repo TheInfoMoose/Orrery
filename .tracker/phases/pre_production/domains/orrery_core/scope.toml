@@ -708,3 +708,10 @@ title = "Pass active SecretRedactor to DockerComposeCli and add explicit shutdow
 status = "closed"
 severity = "medium"
 created_at = "2026-11-28T15:23:19Z"
+
+[[items.tasks]]
+id = "TASK-0120"
+title = "Step-heading count for Phase AD"
+status = "open"
+severity = "medium"
+created_at = "2026-11-29T02:33:28Z"

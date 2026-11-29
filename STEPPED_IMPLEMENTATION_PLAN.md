@@ -18,7 +18,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`, `Orrery_Initial.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (191). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (198). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Hydrogen (`project-plan` / `phase-plan` / `phase-review`, fresh session per role):** plans the roadmap (`project-plan`), writes one phase at a time as behavior/interface/test contract steps with real-dependency `PRE_GATE`s (`phase-plan`, never pre-writing function bodies), and runs an independent code-first review at phase end (`phase-review`).
@@ -27,7 +27,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose `PRE_GATE` then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase AC):** Add `DockerInferenceControl::unload` HTTP timeout, best-effort `ResourceManager::end_stage`/`shutdown` cleanup, and `Created` container removal on `attach`/`start` failure (`BUG-0037`), fix `HttpChatDriver` reprompt role alternation, SSE error payloads, non-2xx bodies/transient retries, and MCP `isError` handling (`BUG-0040`), and wire the active `SecretRedactor` into `DockerComposeCli` plus explicit shutdown and stderr task tracking into `RmcpTransport`/`McpGatekeeper` (`BUG-0041`).
+**Phase goal (Phase AD):** Fix TUI Settings `step_defer` hook display (`BUG-0028`) and Ingest modal wrapping/focused-field scroll (`BUG-0029`), eliminate the unconditional 4 Hz idle redraw loop (`BUG-0042`) and stage-shrink index out-of-bounds (`BUG-0043`), handle `SIGTERM` gracefully in `run_tui` (`BUG-0044`), sanitize ANSI/C0/C1 control sequences in rendered TUI strings (`BUG-0045`), surface `recent_stream` notices / handle `Ok(Ok(outcome))` / fix `run_passed` / make `build_engine` cancellable (`BUG-0046`), and block config/stage/ingest edits while running, reconcile offline operator decisions, and roll back failed disk saves (`BUG-0047`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -37,10 +37,13 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 188** | `/goal` | Step-heading count for Phase AC | `crates/orrery-core/src/plan.rs` | — |
-| 2 | **STEP 189** | `/goal` | Add unload HTTP timeout, best-effort `end_stage`/`shutdown` cleanup, and `Created` container cleanup (`BUG-0037`) | `crates/orrery-core/src/docker.rs` | STEP 188 |
-| 3 | **STEP 190** | `/boost` | Fix `HttpChatDriver` reprompt alternation, SSE error payloads, non-2xx bodies/retries, and MCP `isError` handling (`BUG-0040`) | `crates/orrery-core/src/llm.rs` | STEP 188 |
-| 4 | **STEP 191** | `/goal` | Pass active `SecretRedactor` to `DockerComposeCli` and add explicit shutdown/handle tracking to `RmcpTransport` (`BUG-0041`) | `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/mcp.rs`, `crates/orrery-core/src/engine.rs` | STEP 188 |
+| 1 | **STEP 192** | `/goal` | Step-heading count for Phase AD | `crates/orrery-core/src/plan.rs` | — |
+| 2 | **STEP 193** | `/goal` | Settings lists `step_defer` hook (`BUG-0028`) and Ingest modal wraps/follows focused field (`BUG-0029`) | `crates/orrery-tui/src/widgets.rs` | STEP 192 |
+| 3 | **STEP 194** | `/goal` | Fix 4 Hz idle redraw loop (`BUG-0042`) and clamp stage/slot indices on reload shrink (`BUG-0043`) | `crates/orrery-tui/src/bridge.rs` | STEP 192 |
+| 4 | **STEP 195** | `/goal` | Handle `SIGTERM` gracefully in `run_tui` to restore terminal and shut down containers (`BUG-0044`) | `crates/orrery-tui/src/bridge.rs` | STEP 194 |
+| 5 | **STEP 196** | `/goal` | Sanitize ANSI escape and C0/C1 control sequences in rendered TUI strings (`BUG-0045`) | `crates/orrery-tui/src/widgets.rs` | STEP 193 |
+| 6 | **STEP 197** | `/boost` | Surface `recent_stream`, handle `Ok(Ok(outcome))`, fix `run_passed`, and make `build_engine` cancellable (`BUG-0046`) | `crates/orrery-tui/src/bridge.rs`, `crates/orrery-tui/src/app.rs` | STEP 195 |
+| 7 | **STEP 198** | `/boost` | Block edits while running, reconcile offline operator decisions, and roll back failed disk saves (`BUG-0047`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` | STEP 197 |
 
 ### Completed
 
@@ -237,6 +240,10 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 185** | **COMPLETED** (2026-11-28, phased via Orrery: host `check` PASS, commit `b80a71e`; phase review PASS with follow-up `BUG-0056`) | `/goal` | Preserve `StepStatus::Passed` on cancel during `StepPass` or halt hooks (`BUG-0035`) | `crates/orrery-core/src/engine.rs` |
 | **STEP 186** | **COMPLETED** (2026-11-28, phased via Orrery: host `check` PASS, commit `46d7d72`; phase review PASS with follow-up `BUG-0055`) | `/boost` | Preserve `StepRunState::notes` for `retries_exhausted_reason` and persist `PassCheck` rejection state across restarts (`BUG-0036`) | `crates/orrery-core/src/checkpoint.rs`, `crates/orrery-core/src/engine.rs` |
 | **STEP 187** | **COMPLETED** (2026-11-28, phased via Orrery, restaged: host `check` PASS, commit `1882c81`; phase review PASS with follow-ups `BUG-0057`, `BUG-0058`) | `/boost` | Key checkpoint report directories by `step_id`, persist all parallel `Ok` reports, and reconcile edited `Failed` steps (`BUG-0051`) | `crates/orrery-core/src/checkpoint.rs`, `crates/orrery-core/src/engine.rs`, `crates/orrery-core/src/llm.rs` |
+| **STEP 188** | **COMPLETED** (2026-11-28, phased via Orrery: host `check` PASS, commit `42fe023`; phase review PASS) | `/goal` | Step-heading count for Phase AC | `crates/orrery-core/src/plan.rs` |
+| **STEP 189** | **COMPLETED** (2026-11-28, phased via Orrery: host `check` PASS, commit `848164a`; phase review PASS) | `/goal` | Add unload HTTP timeout, best-effort `end_stage`/`shutdown` cleanup, and `Created` container cleanup (`BUG-0037`) | `crates/orrery-core/src/docker.rs` |
+| **STEP 190** | **COMPLETED** (2026-11-28, phased via Orrery: host `check` PASS, commit `39d964b`; phase review PASS with follow-up `BUG-0059`) | `/boost` | Fix `HttpChatDriver` reprompt alternation, SSE error payloads, non-2xx bodies/retries, and MCP `isError` handling (`BUG-0040`) | `crates/orrery-core/src/llm.rs` |
+| **STEP 191** | **COMPLETED** (2026-11-28, phased via Orrery: host `check` PASS, commit `921ed0a`; phase review PASS with follow-ups `BUG-0060`, `BUG-0061`) | `/goal` | Pass active `SecretRedactor` to `DockerComposeCli` and add explicit shutdown/handle tracking to `RmcpTransport` (`BUG-0041`) | `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/mcp.rs`, `crates/orrery-core/src/engine.rs` |
 
 ### Future phases
 
@@ -11144,6 +11151,384 @@ Tests:
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn compose_cli_redacts_registered_session_secrets' crates/orrery-core/src/docker.rs && grep -q 'fn build_engine_attaches_redactor_to_inference_control' crates/orrery-core/src/engine.rs && grep -q 'fn gatekeeper_shutdown_calls_all_transports_best_effort' crates/orrery-core/src/mcp.rs && grep -q 'fn workflow_engine_run_shuts_down_mcp_transports' crates/orrery-core/src/engine.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+
+---
+
+## Phase AD — TUI Stability, Sanitization & Deferred UI Fixes
+
+### STEP 192: Step-heading count for Phase AD
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 192: Update the plan-step acceptance test count in `crates/orrery-core/src/plan.rs` from 191 to 198 for Phase AD.
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+READ_ONLY_REFS:
+  - STEPPED_IMPLEMENTATION_PLAN.md:1-60 (Up Next table, Phase AD step count 198)
+  - crates/orrery-core/src/plan.rs:525-545 (acceptance_fixture_counts_plan_steps)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not modify parser logic or other tests.
+
+[PRE_GATE]
+true
+
+[MUTATION_SPEC]
+Goal: Keep `acceptance_fixture_counts_plan_steps` green with the 7 new Phase AD step headings (191 -> 198).
+
+Contract & Behavior:
+  1. `crates/orrery-core/src/plan.rs` (`acceptance_fixture_counts_plan_steps`):
+     - Update the expected step count from `191` to `198` (`assert_eq!(plan.steps.len(), 198);`) and the expected sequence range from `1..=191` to `1..=198`.
+
+Must still work:
+  - All existing `plan.rs` parser tests and workspace tests.
+
+Drops: none
+
+Tests:
+  - `acceptance_fixture_counts_plan_steps`: parses `STEPPED_IMPLEMENTATION_PLAN.md` with `"### STEP "` -> returns 198 steps numbered `1..=198`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'assert_eq!(plan.steps.len(), 198);' crates/orrery-core/src/plan.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 193: Settings `step_defer` hook (`BUG-0028`) and wrapped Ingest modal (`BUG-0029`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 193: Display configured `step_defer` hook in the Settings modal (`BUG-0028`) and wrap/scroll the Ingest modal to keep the focused field's tail visible (`BUG-0029`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/widgets.rs
+READ_ONLY_REFS:
+  - crates/orrery-tui/src/widgets.rs:640-707 (tail_scroll, centered_modal_rect, Modal::Ingest)
+  - crates/orrery-tui/src/widgets.rs:753-860 (Modal::RejectFeedback, Modal::DeferReason, settings_paragraph)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change key handling or modal rect dimensions.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 198);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Show `step_defer=<tool>` on the Settings modal `Hooks:` line when configured, and wrap `Modal::Ingest` lines while scrolling so the end of the focused field (`Path:` or `Marker:`) remains visible even at 80x24.
+
+Contract & Behavior:
+  1. Settings modal `Hooks:` line (`crates/orrery-tui/src/widgets.rs`, `settings_paragraph`):
+     - Include `("step_defer", HookEvent::StepDefer)` in the hook event list rendered into `Hooks:` (preserving existing `step_start`, `step_pass`, `step_retry`, and `halt` entries and `"(none)"` when no hooks are configured).
+  2. Ingest modal wrapping and focused-field scroll (`crates/orrery-tui/src/widgets.rs`, `render_modal`, `Modal::Ingest` arm):
+     - Apply `.wrap(Wrap { trim: false })` to the `Modal::Ingest` `Paragraph`.
+     - Compute the vertical scroll offset for `modal_rect` (inner width `modal_rect.width.saturating_sub(2)`, inner height `modal_rect.height.saturating_sub(2)`) so that:
+       - When `!marker_focused`, the last wrapped row of the `Path: {input}` line is visible inside `modal_rect` (scroll = `0` when it fits; otherwise scroll just enough that its last wrapped row sits on the bottom inner row).
+       - When `*marker_focused`, the last wrapped row of the `Marker: {marker}` line is visible inside `modal_rect` (scroll = `0` when it fits; otherwise scroll just enough that its last wrapped row sits on the bottom inner row).
+     - Short inputs (both fields fitting inside `modal_rect`) render with scroll `0` so `Path:`, `Marker:`, and the Tab/Enter/Esc hint line all remain visible.
+
+Must still work:
+  - All existing `widgets.rs` modal rendering tests (`RejectFeedback`, `DeferReason`, `Settings`, `Help`, `Ingest`), `modal_scroll_max`, and `tail_scroll_is_zero_until_text_overflows`.
+
+Drops: none
+
+Tests:
+  - `settings_modal_lists_step_defer_hook`: configures `hooks.on_step_defer` with tool `"phased:step_defer"` and renders `Modal::Settings` at `80x24` -> rendered buffer inside `centered_modal_rect` contains `"step_defer=phased:step_defer"`.
+  - `ingest_modal_wraps_and_follows_focused_field`: renders `Modal::Ingest` at `80x24` with a 60-char path (`marker_focused: false`), then a 500-char path ending in `"END_PATH"` (`marker_focused: false`), then a 500-char marker ending in `"END_MARK"` (`marker_focused: true`) -> rendered buffer inside `centered_modal_rect` contains the complete 60-char path, `"END_PATH"`, and `"END_MARK"` respectively.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'HookEvent::StepDefer' crates/orrery-tui/src/widgets.rs && grep -q 'fn settings_modal_lists_step_defer_hook' crates/orrery-tui/src/widgets.rs && grep -q 'fn ingest_modal_wraps_and_follows_focused_field' crates/orrery-tui/src/widgets.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 194: Fix 4 Hz idle redraw loop (`BUG-0042`) and stage-shrink clamping (`BUG-0043`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 194: Remove the unconditional `needs_redraw = true` in `run_tui` (`BUG-0042`), report drained events from `drain_channels`/`poll_finished`, and clamp stage/slot indices in `reload_app_from_disk` when stages shrink (`BUG-0043`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/bridge.rs
+READ_ONLY_REFS:
+  - crates/orrery-tui/src/bridge.rs:53-98 (step, BridgeInput::Tick)
+  - crates/orrery-tui/src/bridge.rs:161-206 (drain_channels, apply_task_result, poll_finished)
+  - crates/orrery-tui/src/bridge.rs:711-735 (reload_app_from_disk)
+  - crates/orrery-tui/src/bridge.rs:845-895 (run_tui loop)
+  - crates/orrery-tui/src/app.rs:1119-1159 (keep_selection_visible)
+  - crates/orrery-tui/src/layout.rs:135-175 (compute_stage_columns)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change `App` key/mouse behavior or `poll_finished` return semantics when a task finishes cleanly with zero remaining events to drain.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 198);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Stop `run_tui` from redrawing at 4 Hz on idle ticks while guaranteeing redraws whenever channels or `poll_finished` drain events, and keep Stage Canvas populated after `reload_app_from_disk` shrinks `stages.len()`.
+
+Contract & Behavior:
+  1. Channel/task redraw signaling (`crates/orrery-tui/src/bridge.rs`):
+     - Change `EngineController::drain_channels(&mut self, app: &mut App, regions: &UiLayoutRegions) -> bool` to return `true` if at least one engine or stream event was drained and `false` otherwise.
+     - In `EngineController::poll_finished(&mut self, app: &mut App) -> bool`: track whether any engine or stream event was drained from `self.engine_rx` / `self.stream_rx` before awaiting the task handle; return `true` if either any event was drained OR `Self::apply_task_result(...)` returned `true`. When the task finished cleanly (`Ok(Ok(_))`) and no events were drained inside `poll_finished`, return `false`.
+     - In `run_tui`: remove the unconditional `needs_redraw = true;` line after `drain_channels`. Set `needs_redraw = true` only when `effects.redraw`, `drain_channels(...)` returned `true`, an action execution errored or required redraw, `poll_finished(...)` returned `true`, or disk-stamp reload ran.
+  2. Stage/slot clamping on reload (`crates/orrery-tui/src/bridge.rs`, `reload_app_from_disk`):
+     - After copying `fresh.config` into `app.config`, clamp:
+       - `let last_stage = app.config.stages.len().saturating_sub(1);`
+       - `app.stage_selected = app.stage_selected.min(last_stage);`
+       - `app.stage_scroll = app.stage_scroll.min(last_stage);`
+       - `let max_slot = app.unlocked_slots(app.stage_selected);`
+       - `app.slot_selected = app.slot_selected.min(max_slot);`
+       - `app.slot_scroll = if app.slot_selected == 0 { 0 } else { app.slot_scroll.min(app.slot_selected - 1) };`
+
+Must still work:
+  - All existing `bridge.rs` tests, including `approve_reaches_operator_channel` (which calls `drain_channels` after `RunFinished` and asserts `!poll_finished(&mut app).await`), `refresh_reloads_phase_queue_from_disk`, and `run_reloads_plan_before_starting`.
+
+Drops: none
+
+Tests:
+  - `tick_without_events_does_not_request_redraw`: calls `step(&mut app, &regions, BridgeInput::Tick)` and `controller.drain_channels(&mut app, &regions)` on an idle controller -> `effects.redraw == false` and `drain_channels` returns `false`.
+  - `poll_finished_returns_true_when_draining_final_events`: runs a mock engine task to completion without calling `drain_channels` beforehand -> `controller.poll_finished(&mut app).await` returns `true` and updates `app` with the drained events.
+  - `reload_app_from_disk_clamps_stage_and_slot_indices_on_shrink`: starts with a 4-stage `App` (`stage_selected = 3`, `stage_scroll = 2`, `slot_selected = 2`, `slot_scroll = 1`), saves a 1-stage `ProjectConfig` to disk, calls `reload_app_from_disk` -> `stage_selected == 0`, `stage_scroll == 0`, `slot_selected <= app.unlocked_slots(0)`, `slot_scroll == 0`, and `compute_regions_with_selection(Rect::new(0, 0, 100, 30), &mut app).stage_columns` is non-empty.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn tick_without_events_does_not_request_redraw' crates/orrery-tui/src/bridge.rs && grep -q 'fn poll_finished_returns_true_when_draining_final_events' crates/orrery-tui/src/bridge.rs && grep -q 'fn reload_app_from_disk_clamps_stage_and_slot_indices_on_shrink' crates/orrery-tui/src/bridge.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 195: Handle `SIGTERM` gracefully in `run_tui` (`BUG-0044`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 195: Await `SIGTERM` in `run_tui` so termination breaks the event loop cleanly, shuts down running containers/engine, and runs `TerminalGuard::drop` (`BUG-0044`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/bridge.rs
+READ_ONLY_REFS:
+  - crates/orrery-tui/src/bridge.rs:583-639 (TerminalGuard)
+  - crates/orrery-tui/src/bridge.rs:765-899 (run_tui)
+  - Cargo.toml:40-43 (tokio signal feature)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not add external crates or call `std::process::exit` inside `run_tui`.
+
+[PRE_GATE]
+grep -q 'fn tick_without_events_does_not_request_redraw' crates/orrery-tui/src/bridge.rs
+
+[MUTATION_SPEC]
+Goal: Ensure receiving `SIGTERM` while `run_tui` is active exits the event loop cleanly, executes `controller.shutdown(&mut app).await`, and drops `TerminalGuard` to restore raw mode, alternate screen, and mouse capture.
+
+Contract & Behavior:
+  1. Platform termination signal (`crates/orrery-tui/src/bridge.rs`):
+     - Register a `SIGTERM` handler before the `run_tui` event loop:
+       - On `#[cfg(unix)]`: use `tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())` (mapping registration failure to `Error::Io` with path `"<signal>"`).
+       - On `#[cfg(not(unix))]`: use `std::future::pending::<()>()` so non-Unix targets compile cleanly.
+     - Add a branch in `run_tui`'s `tokio::select!` that awaits the termination signal; when it fires, break cleanly out of `loop_result` with `Ok(())` so `controller.shutdown(&mut app).await` runs and `guard` drops on return.
+  2. Testable shutdown-signal wait helper (`crates/orrery-tui/src/bridge.rs`):
+     - Factor the select/wait decision (or a small async helper accepting a `shutdown_signal: impl Future<Output = ()>`) so unit tests can drive the exact termination-signal exit path against a running `EngineController` without requiring a TTY.
+
+Must still work:
+  - All existing `bridge.rs` tests, `TerminalGuard::drop`, `controller.shutdown`, and normal `q` / `QuitConfirm` exit.
+
+Drops: none
+
+Tests:
+  - `shutdown_signal_breaks_event_wait_and_shuts_down_controller`: starts a mock engine run on `EngineController`, invokes the termination-signal wait helper with a `tokio::sync::oneshot` / `Notify` signal that fires while the run is active -> the wait helper signals termination cleanly and `controller.shutdown(&mut app).await` cancels and joins the running task cleanly without hanging.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'SignalKind::terminate' crates/orrery-tui/src/bridge.rs && grep -q 'fn shutdown_signal_breaks_event_wait_and_shuts_down_controller' crates/orrery-tui/src/bridge.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 196: Sanitize ANSI escape and C0/C1 control sequences in rendered TUI strings (`BUG-0045`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 196: Strip ANSI/VT escape sequences and C0/C1 control characters from rendered TUI strings in `crates/orrery-tui/src/widgets.rs` (`BUG-0045`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/widgets.rs
+READ_ONLY_REFS:
+  - crates/orrery-tui/src/widgets.rs:103-151 (render_header)
+  - crates/orrery-tui/src/widgets.rs:290-434 (render_steps_panel, render_stage_column)
+  - crates/orrery-tui/src/widgets.rs:511-578 (format_stream_event, live_stream_rows, render_live_stream)
+  - crates/orrery-tui/src/widgets.rs:668-953 (render_modal, settings_paragraph)
+  - crates/orrery-tui/src/widgets.rs:1011-1056 (render_selector_modal)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not alter layout geometry, wrap indentation, or multi-line `\n` splitting in `LiveStream`.
+
+[PRE_GATE]
+grep -q 'fn ingest_modal_wraps_and_follows_focused_field' crates/orrery-tui/src/widgets.rs
+
+[MUTATION_SPEC]
+Goal: Prevent terminal escape injection or layout corruption by sanitizing all untrusted/external strings before rendering them in ratatui widgets.
+
+Contract & Behavior:
+  1. Sanitization helpers (`crates/orrery-tui/src/widgets.rs`):
+     - Implement `sanitize_single_line(s: &str) -> String` and `sanitize_multiline(s: &str) -> String`:
+       - Strip ANSI/VT escape sequences starting with ESC (`\x1b`):
+         - CSI sequences: `\x1b[` followed by parameter/intermediate bytes (`0x20..=0x3F`) through the final byte (`0x40..=0x7E`).
+         - OSC sequences: `\x1b]` through BEL (`\x07`) or ST (`\x1b\\`) (or end of string if unterminated).
+         - Other 2-char ESC sequences: `\x1b` plus the immediately following char (if any).
+       - Replace `\t` with `' '` (single ASCII space).
+       - Strip `\r`, all other C0 control characters (`\u{0000}..=\u{001F}`), DEL (`\u{007F}`), and C1 control characters (`\u{0080}..=\u{009F}`).
+       - Preserve `\n` in `sanitize_multiline` so `wrap_stream_text` continues to split multi-line stream events on `\n`; in `sanitize_single_line`, replace `\n` with `' '` (or strip it).
+  2. Call sites (`crates/orrery-tui/src/widgets.rs`):
+     - `render_header`: sanitize `app.project_root.display().to_string()` and `app.status_message` with `sanitize_single_line`.
+     - `render_steps_panel`: sanitize `step.title` with `sanitize_single_line`.
+     - `render_stage_column`: sanitize `role_label` and `agent_id` with `sanitize_single_line`.
+     - `format_stream_event`: sanitize `agent_id` with `sanitize_single_line` and `event.text` with `sanitize_multiline` (automatically covering both `render_live_stream` and `live_stream_rows` so scroll clamping matches rendered rows).
+     - `settings_paragraph`: sanitize all interpolated config/catalog values (`role_id`, warnings, `agent_id`, `display_name`, `inference_id`, `model`, `endpoint_url`, `image`, `mcp_list`, `gates`, `hooks_str`) with `sanitize_single_line`.
+     - `render_modal` and `render_selector_modal`: sanitize modal text fields (`input`, `marker`, selector options) with `sanitize_single_line`.
+
+Must still work:
+  - All existing `widgets.rs` rendering, wrapping, and scrolling tests, including multi-line `StreamEvent` wrapping and `live_stream_rows` scroll clamping.
+
+Drops: none
+
+Tests:
+  - `sanitize_strips_ansi_c0_c1_and_preserves_multiline_newlines`: feeds CSI (`"\x1b[31mred\x1b[0m"`), OSC (`"\x1b]0;evil\x07ok"`), `\r`, `\t`, `\x07`, `\x7f`, C1 `"\u{009b}2J"`, and `'\n'` into both helpers -> all escape/C0/DEL/C1 sequences are removed, `\t` becomes `' '`, `sanitize_single_line` contains no `'\n'`, and `sanitize_multiline` preserves `'\n'`.
+  - `rendered_widgets_strip_escape_and_control_sequences`: renders the TUI at `80x24` with ANSI/C0/C1 payloads in `project_root`, `status_message`, `step.title`, `LiveStream` event, and `Modal::Settings` -> rendered `Buffer` cells contain no `\x1b`, `\r`, `\t`, C0 (`< 0x20`), DEL (`0x7F`), or C1 (`0x80..=0x9F`) characters while retaining visible text.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn sanitize_strips_ansi_c0_c1_and_preserves_multiline_newlines' crates/orrery-tui/src/widgets.rs && grep -q 'fn rendered_widgets_strip_escape_and_control_sequences' crates/orrery-tui/src/widgets.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 197: Surface `recent_stream`, handle `Ok(Ok(outcome))`, fix `run_passed`, and make `build_engine` cancellable (`BUG-0046`)
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 197: Forward `engine.recent_stream` startup notices, handle `Ok(Ok(outcome))` in `apply_task_result`, fix `run_passed` accounting, and make `build_engine` cancellable with `render_error` (`BUG-0046`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/bridge.rs
+  - crates/orrery-tui/src/app.rs
+READ_ONLY_REFS:
+  - crates/orrery-tui/src/bridge.rs:170-290 (apply_task_result, start_run)
+  - crates/orrery-tui/src/app.rs:242-355 (set_step_status, apply_engine_event)
+  - crates/orrery-core/src/engine.rs:390-410 (WorkflowEngine::recent_stream)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not modify `orrery-core` or break `approve_reaches_operator_channel` or `run_passed_counts_passed_events`.
+
+[PRE_GATE]
+grep -q 'fn shutdown_signal_breaks_event_wait_and_shuts_down_controller' crates/orrery-tui/src/bridge.rs
+
+[MUTATION_SPEC]
+Goal: Ensure TUI startup notices are never silently dropped, a lagged `eng_sub` cannot strand the TUI in `RunStatus::Running`, `run_passed` neither double-counts nor ignores `RunOutcome::Completed`, and cancelling during `build_engine` exits promptly with full error-chain formatting on failure.
+
+Contract & Behavior:
+  1. Cancellable `build_engine` and `render_error` (`crates/orrery-tui/src/bridge.rs`, `start_run`):
+     - Format `make_backends` and `build_engine` errors with `orrery_core::render_error(&e)` instead of `e.to_string()`.
+     - Race `build_engine(&store, backends)` against `child_token.cancelled()` in `tokio::select!`; if `child_token` cancels before `build_engine` finishes, return `Ok(RunOutcome::Interrupted)`.
+  2. Startup `recent_stream` forwarding (`crates/orrery-tui/src/bridge.rs`, `start_run`):
+     - After `build_engine` succeeds and `engine.subscribe_stream()` is created, call `engine.recent_stream(CHANNEL_CAPACITY)` and forward every returned `StreamEvent` to `stream_tx` via `forward_stream_event(&stream_tx, &mut dropped, sev)` before entering the main event loop.
+  3. `apply_task_result` fallback on `Ok(Ok(outcome))` (`crates/orrery-tui/src/bridge.rs`):
+     - When `res` is `Ok(Ok(outcome))`: if `app.status == RunStatus::Running`, apply `app.apply_engine_event(&EngineEvent::RunFinished(outcome))` and return `true`; if `app.status` is already non-`Running` (i.e., `RunFinished` was already received and applied), leave `app` unchanged and return `false`.
+  4. `run_passed` accounting (`crates/orrery-tui/src/app.rs`, `apply_engine_event`):
+     - On `EngineEvent::StepStatusChanged { step_number, status: StepStatus::Passed }`: check the step's previous status in `self.step_statuses` before updating it; increment `self.run_passed` only when the previous status was not `Some(StepStatus::Passed)`.
+     - On `EngineEvent::RunFinished(RunOutcome::Completed { steps_passed })`: set `self.run_passed = *steps_passed;` (in addition to setting `self.status = RunStatus::Passed` and `self.awaiting_operator = false`).
+
+Must still work:
+  - All existing `app.rs` and `bridge.rs` tests, including `run_passed_counts_passed_events`, `approve_reaches_operator_channel`, `run_build_failure_reported_via_poll`, and `run_error_is_redacted_in_tui`.
+
+Drops: none
+
+Tests:
+  - `apply_task_result_applies_outcome_when_still_running` (`crates/orrery-tui/src/bridge.rs`): calls `EngineController::apply_task_result` with `app.status == RunStatus::Running` and `Ok(Ok(RunOutcome::Completed { steps_passed: 2 }))` -> returns `true`, `app.status == RunStatus::Passed`, and `app.run_passed == 2`; calling again while already `RunStatus::Passed` returns `false`.
+  - `start_run_forwards_recent_stream_startup_notices` (`crates/orrery-tui/src/bridge.rs`): starts a run whose `build_engine` emits a startup notice (e.g., via a mock MCP server reporting a hidden tool or a secret store notice) -> after draining stream events, `app.stream` contains that startup notice.
+  - `cancel_during_build_engine_returns_interrupted` (`crates/orrery-tui/src/bridge.rs`): starts a run whose `Backends` has an MCP transport that blocks during connect/list_tools, dispatches `AppAction::Interrupt`, and polls `poll_finished` -> task exits promptly and `app.status == RunStatus::Idle`.
+  - `run_passed_does_not_double_count_and_uses_completed_outcome` (`crates/orrery-tui/src/app.rs`): with `step_statuses = vec![StepStatus::Pending, StepStatus::Pending]`, applies `StepStatusChanged { step_number: 1, status: StepStatus::Passed }` twice -> `app.run_passed == 1`; then applies `EngineEvent::RunFinished(RunOutcome::Completed { steps_passed: 3 })` -> `app.run_passed == 3`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'recent_stream' crates/orrery-tui/src/bridge.rs && grep -q 'fn apply_task_result_applies_outcome_when_still_running' crates/orrery-tui/src/bridge.rs && grep -q 'fn start_run_forwards_recent_stream_startup_notices' crates/orrery-tui/src/bridge.rs && grep -q 'fn cancel_during_build_engine_returns_interrupted' crates/orrery-tui/src/bridge.rs && grep -q 'fn run_passed_does_not_double_count_and_uses_completed_outcome' crates/orrery-tui/src/app.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 198: Block edits while running, reconcile offline operator decisions, and roll back failed disk saves (`BUG-0047`)
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 198: Block config/stage/ingest edits while running, reconcile offline operator decisions against disk, and roll back `app.config` on failed disk saves (`BUG-0047`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/app.rs
+  - crates/orrery-tui/src/bridge.rs
+READ_ONLY_REFS:
+  - crates/orrery-tui/src/app.rs:620-665 (direct keys)
+  - crates/orrery-tui/src/app.rs:765-999 (change_stage_count, activate_top_item, handle_top_menu_key, handle_stage_canvas_key, open_stage_canvas_selector)
+  - crates/orrery-tui/src/bridge.rs:361-445 (save_merged, apply_operator_decision, handle)
+  - crates/orrery-tui/src/bridge.rs:711-735 (reload_app_from_disk)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not block read-only navigation, scrolling, Help, Settings, Mouse toggle, Quit confirm, Refresh, Stop, Approve, Reject, or Defer while running.
+
+[PRE_GATE]
+grep -q 'fn apply_task_result_applies_outcome_when_still_running' crates/orrery-tui/src/bridge.rs
+
+[MUTATION_SPEC]
+Goal: Prevent mid-run config/plan mutations from racing an active engine, prevent stale offline operator decisions from bypassing plan reconciliation, and ensure failed disk saves never leave `app.config` diverged from disk.
+
+Contract & Behavior:
+  1. Block config/stage/ingest edits while running (`crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs`):
+     - In `app.rs`: whenever `self.is_running()` (`RunStatus::Running | RunStatus::AwaitingOperator`), block every config/stage/ingest edit entry point:
+       - Direct keys (`i`, `l`, `c`, `[`, `]`)
+       - `activate_top_item` (Ingest, ModeToggle, CyclesEntry, StagesMinus, StagesPlus) and `handle_top_menu_key` (`+`/`-` on Cycles or Stages)
+       - `handle_stage_canvas_key` (`Enter`/`Space` opening role/agent selector, `Delete` removing an agent)
+       - Mouse clicks that delegate to these handlers
+       When blocked: do not mutate `self.config`, do not open `Modal::Ingest`/`Modal::CyclesEntry`/`Modal::Selector`, return `Vec::new()`, and set `self.status_message = Some("cannot edit configuration while a run is in progress".to_string())`.
+     - In `bridge.rs` (`EngineController::handle`): as defense in depth, when `self.has_running_task()` is true for `SetMode | SetCycles | SetStageCount | SetStageRole | AssignAgent | UnassignAgent | IngestPlan`, do not read/write disk or mutate `app.config`, set `app.status_message = Some("cannot edit configuration while a run is in progress".into())`, and return `Ok(())`.
+  2. Reconcile offline operator decisions (`crates/orrery-tui/src/bridge.rs`, `apply_operator_decision`):
+     - In the `!self.has_running_task()` branch, call `reload_app_from_disk(&self.store, app)` first so `app.config`, `app.plan`, and `app.step_statuses` reflect current disk state.
+     - After loading the checkpoint `cp`, if `let Some(ref plan) = app.plan`, call `cp.reconcile(plan)?` BEFORE checking `cp.step_statuses.get(cp.current_step_index) == Some(&StepStatus::AwaitingOperator)`.
+     - If reconciliation changed the step out of `AwaitingOperator`, set `app.status_message = Some("no step awaiting operator".into())` and return `Ok(())` without persisting `cp.operator_decision` or calling `self.start_run(app)`.
+  3. Roll back failed disk saves (`crates/orrery-tui/src/bridge.rs`, `save_merged`, `handle(AppAction::IngestPlan)`):
+     - In `save_merged`: load `original = self.store.load_project()?`, clone `let mut disk = original.clone()`, apply `merge_action_into(&mut disk, &app.config, action)`, and call `self.store.save_project(&disk)`. If `save_project` fails, restore `app.config = original`, clamp `stage_selected`/`stage_scroll`/`slot_selected`/`slot_scroll` to the restored stages, call `app.refresh_warnings()`, and return `Err(err)`.
+     - In `handle(AppAction::IngestPlan)`: on failure in `resolve_safe_path`, `load_run_plan`, or `save_merged`, restore `app.config` from `self.store.load_project()` (when readable) and call `app.refresh_warnings()` before returning `Err(err)`.
+
+Must still work:
+  - All existing `app.rs`, `bridge.rs`, and `tui_action_parity` tests, including `approve_without_running_engine_resumes`, `failed_ingest_restores_marker`, `tui_save_keeps_disk_changes`, and non-edit controls while running (`?`, `s`, `m`, `q`, `F5`, Stop/Approve/Reject/Defer).
+
+Drops: none
+
+Tests:
+  - `edits_blocked_while_running` (`crates/orrery-tui/src/app.rs`): sets `app.status = RunStatus::Running`, sends `i`, `l`, `c`, `[`, `]`, and StageCanvas `Enter`/`Delete` -> `app.config` is unchanged, `app.modal == Modal::None`, all return empty actions, and `app.status_message` is `Some("cannot edit configuration while a run is in progress".to_string())`.
+  - `controller_blocks_edits_while_running` (`crates/orrery-tui/src/bridge.rs`): while a mock engine task is running, calls `controller.handle(&AppAction::SetMode(ExecutionMode::Loop), &mut app).await` -> returns `Ok(())`, on-disk `project.toml` keeps `ExecutionMode::Run`, and `app.status_message` reports the edit block.
+  - `offline_operator_decision_reconciles_edited_plan` (`crates/orrery-tui/src/bridge.rs`): saves a checkpoint with step 1 `AwaitingOperator`, edits step 1 in the plan file on disk so reconciliation resets it to `Pending`, calls `controller.handle(&AppAction::Approve, &mut app).await` -> no run starts, `checkpoints.load_state()` still has `operator_decision == None`, and `app.status_message` is `Some("no step awaiting operator".into())`.
+  - `failed_disk_save_rolls_back_app_config` (`crates/orrery-tui/src/bridge.rs`): mutates `app.config.execution_mode` to `ExecutionMode::Loop`, makes `.orrery/` read-only (`0o555` on Unix, restored to `0o755` before TempDir drop), calls `controller.handle(&AppAction::SetMode(ExecutionMode::Loop), &mut app).await` -> returns `Err` and `app.config.execution_mode` is rolled back to `ExecutionMode::Run`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn edits_blocked_while_running' crates/orrery-tui/src/app.rs && grep -q 'fn controller_blocks_edits_while_running' crates/orrery-tui/src/bridge.rs && grep -q 'fn offline_operator_decision_reconciles_edited_plan' crates/orrery-tui/src/bridge.rs && grep -q 'fn failed_disk_save_rolls_back_app_config' crates/orrery-tui/src/bridge.rs
 
 [HALT_INVARIANT]
 Halt immediately after POST_GATE exits 0 and report verification status.

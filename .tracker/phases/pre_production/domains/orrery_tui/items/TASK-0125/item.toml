@@ -1,0 +1,20 @@
+schema_version = 2
+
+[item]
+id = "TASK-0125"
+type = "task"
+title = "Surface recent_stream, handle Ok(Ok(outcome)), fix run_passed, and make build_engine cancellable (BUG-0046)"
+status = "open"
+severity = "medium"
+scope_ref = "orrery_tui"
+created_at = "2026-11-29T02:33:29Z"
+updated_at = "2026-11-29T02:33:29Z"
+source_ref = "STEP 197"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []
