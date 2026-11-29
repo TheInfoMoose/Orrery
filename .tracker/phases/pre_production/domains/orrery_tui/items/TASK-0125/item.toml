@@ -4,11 +4,11 @@ schema_version = 2
 id = "TASK-0125"
 type = "task"
 title = "Surface recent_stream, handle Ok(Ok(outcome)), fix run_passed, and make build_engine cancellable (BUG-0046)"
-status = "open"
+status = "pending"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-11-29T02:33:29Z"
-updated_at = "2026-11-29T02:33:29Z"
+updated_at = "2026-11-29T03:04:31Z"
 source_ref = "STEP 197"
 
 [effort]
