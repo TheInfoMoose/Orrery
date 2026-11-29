@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0123"
 type = "task"
 title = "Handle SIGTERM gracefully in run_tui to restore terminal and shut down containers (BUG-0044)"
-status = "pending"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-11-29T02:33:29Z"
-updated_at = "2026-11-29T02:57:47Z"
+updated_at = "2026-11-29T16:43:57Z"
 source_ref = "STEP 195"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 4
 iteration_count = 1
+last_timer_session = "TASK-0123@2026-11-29T16:39:09Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-29"
+commit = "7006ddc"
+summary = "STEP 195: Handle `SIGTERM` gracefully in `run_tui` (`BUG-0044`) (phased check PASS)"
