@@ -691,17 +691,29 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
             } else {
                 (focused_style, normal_style)
             };
-            let lines = vec![
-                Line::from(Span::styled(format!("Path: {input}"), path_style)),
-                Line::from(Span::styled(format!("Marker: {marker}"), marker_style)),
-                Line::from(Span::styled(
-                    "Tab switches field (Enter to ingest, Esc to cancel)",
-                    Style::default().fg(AMBER_DIM).bg(PANEL_BG),
-                )),
-            ];
-            let widget = Paragraph::new(lines)
+            let path_line = Line::from(Span::styled(format!("Path: {input}"), path_style));
+            let marker_line = Line::from(Span::styled(format!("Marker: {marker}"), marker_style));
+            let hint_line = Line::from(Span::styled(
+                "Tab switches field (Enter to ingest, Esc to cancel)",
+                Style::default().fg(AMBER_DIM).bg(PANEL_BG),
+            ));
+            let inner_width = modal_rect.width.saturating_sub(2);
+            let inner_height = usize::from(modal_rect.height.saturating_sub(2));
+            let focused_lines = if *marker_focused {
+                vec![path_line.clone(), marker_line.clone()]
+            } else {
+                vec![path_line.clone()]
+            };
+            let focused_rows = Paragraph::new(focused_lines)
+                .wrap(Wrap { trim: false })
+                .line_count(inner_width);
+            let scroll =
+                u16::try_from(focused_rows.saturating_sub(inner_height)).unwrap_or(u16::MAX);
+            let widget = Paragraph::new(vec![path_line, marker_line, hint_line])
                 .block(block)
-                .style(Style::default().fg(AMBER_PRIMARY).bg(PANEL_BG));
+                .style(Style::default().fg(AMBER_PRIMARY).bg(PANEL_BG))
+                .wrap(Wrap { trim: false })
+                .scroll((scroll, 0));
             frame.render_widget(widget, modal_rect);
         }
         Modal::CyclesEntry { input } => {
@@ -845,6 +857,7 @@ fn settings_paragraph(app: &App) -> Paragraph<'static> {
         ("step_start", HookEvent::StepStart),
         ("step_pass", HookEvent::StepPass),
         ("step_retry", HookEvent::StepRetry),
+        ("step_defer", HookEvent::StepDefer),
         ("halt", HookEvent::Halt),
     ] {
         if let Some(h) = app.config.hooks.get(ev) {
@@ -1769,6 +1782,83 @@ mod tests {
         assert!(
             text.contains("Esc             : Close modal"),
             "last Help row not shown at max scroll:\n{text}"
+        );
+    }
+
+    #[test]
+    fn settings_modal_lists_step_defer_hook() {
+        let mut app = test_app();
+        app.config.hooks.on_step_defer = Some(HookConfig {
+            tool: "phased:step_defer".into(),
+            on_failure: HookFailure::Warn,
+            args: Default::default(),
+        });
+        app.modal = Modal::Settings;
+        let area = Rect::new(0, 0, 80, 24);
+        app.settings_scroll = modal_scroll_max(&app, area);
+        let (buf, _) = draw_app(&app, area.width, area.height);
+        let text = rect_text(&buf, centered_modal_rect(area));
+        assert!(
+            text.contains("step_defer=phased:step_defer"),
+            "expected 'step_defer=phased:step_defer' in Settings modal, got:\n{text}"
+        );
+    }
+
+    #[test]
+    fn ingest_modal_wraps_and_follows_focused_field() {
+        let mut app = test_app();
+        let area = Rect::new(0, 0, 80, 24);
+        let modal_rect = centered_modal_rect(area);
+
+        let path_60 = format!("{}END60", "a/".repeat(27) + "a");
+        assert_eq!(path_60.len(), 60);
+        app.modal = Modal::Ingest {
+            input: path_60.clone(),
+            marker: "## Step ".into(),
+            marker_focused: false,
+        };
+        let (buf, _) = draw_app(&app, area.width, area.height);
+        let inner = rect_text(&buf, inner_rect(modal_rect));
+        let unwrapped: String = inner.lines().map(str::trim_end).collect();
+        assert!(
+            unwrapped.contains(&path_60),
+            "expected complete 60-char path in Ingest modal, got:\n{inner}"
+        );
+        assert!(
+            inner.contains("Marker: ## Step "),
+            "expected Marker line visible for short input, got:\n{inner}"
+        );
+        assert!(
+            inner.contains("Tab switches field"),
+            "expected hint line visible for short input, got:\n{inner}"
+        );
+
+        let path_500 = format!("{}END_PATH", "p ".repeat(246));
+        assert_eq!(path_500.len(), 500);
+        app.modal = Modal::Ingest {
+            input: path_500,
+            marker: "## Step ".into(),
+            marker_focused: false,
+        };
+        let (buf, _) = draw_app(&app, area.width, area.height);
+        let text = rect_text(&buf, modal_rect);
+        assert!(
+            text.contains("END_PATH"),
+            "expected END_PATH visible when path focused, got:\n{text}"
+        );
+
+        let marker_500 = format!("{}END_MARK", "m ".repeat(246));
+        assert_eq!(marker_500.len(), 500);
+        app.modal = Modal::Ingest {
+            input: "STEPPED_IMPLEMENTATION_PLAN.md".into(),
+            marker: marker_500,
+            marker_focused: true,
+        };
+        let (buf, _) = draw_app(&app, area.width, area.height);
+        let text = rect_text(&buf, modal_rect);
+        assert!(
+            text.contains("END_MARK"),
+            "expected END_MARK visible when marker focused, got:\n{text}"
         );
     }
 }
