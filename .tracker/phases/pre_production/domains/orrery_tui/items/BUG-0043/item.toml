@@ -2,11 +2,11 @@
 id = "BUG-0043"
 type = "bug"
 title = "Clamp stage_selected, stage_scroll, and slot_selected in reload_app_from_disk when stages shrink"
-status = "pending"
+status = "closed"
 severity = "high"
 scope_ref = "orrery_tui"
 created_at = "2026-11-25T01:33:32Z"
-updated_at = "2026-11-25T01:33:32Z"
+updated_at = "2026-11-29T17:18:25Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-29"
+commit = "51c697c"
+summary = "Clamped stage/slot indices on reload shrink (STEP 194)"

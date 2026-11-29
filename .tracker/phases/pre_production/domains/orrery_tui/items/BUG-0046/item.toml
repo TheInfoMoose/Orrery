@@ -2,11 +2,11 @@
 id = "BUG-0046"
 type = "bug"
 title = "Surface recent_stream notices, handle Ok(Ok(outcome)) in apply_task_result, fix run_passed accounting, and make build_engine cancellable"
-status = "pending"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-11-25T01:33:33Z"
-updated_at = "2026-11-25T01:33:33Z"
+updated_at = "2026-11-29T17:18:25Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-29"
+commit = "dda5ae4"
+summary = "Surfaced recent_stream, handled Ok(Ok(outcome)), fixed run_passed, made build_engine cancellable (STEP 197)"

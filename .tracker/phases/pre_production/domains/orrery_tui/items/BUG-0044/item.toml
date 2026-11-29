@@ -2,11 +2,11 @@
 id = "BUG-0044"
 type = "bug"
 title = "Handle SIGTERM gracefully in run_tui to restore terminal state and shut down containers"
-status = "pending"
+status = "closed"
 severity = "high"
 scope_ref = "orrery_tui"
 created_at = "2026-11-25T01:33:32Z"
-updated_at = "2026-11-25T01:33:32Z"
+updated_at = "2026-11-29T17:18:25Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-29"
+commit = "7006ddc"
+summary = "Handled SIGTERM gracefully in run_tui (STEP 195)"
