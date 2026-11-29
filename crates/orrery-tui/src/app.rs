@@ -239,19 +239,19 @@ impl App {
         self.stream.push_back(event);
     }
 
-    fn set_step_status(&mut self, step_number: usize, status: StepStatus) {
+    fn set_step_status(&mut self, step_number: usize, status: StepStatus) -> Option<StepStatus> {
         if let Some(plan) = &self.plan
             && let Some(pos) = plan.steps.iter().position(|s| s.number == step_number)
             && let Some(slot) = self.step_statuses.get_mut(pos)
         {
-            *slot = status;
-            return;
+            return Some(std::mem::replace(slot, status));
         }
         if step_number > 0
             && let Some(slot) = self.step_statuses.get_mut(step_number - 1)
         {
-            *slot = status;
+            return Some(std::mem::replace(slot, status));
         }
+        None
     }
 
     pub fn apply_engine_event(&mut self, event: &EngineEvent) {
@@ -281,7 +281,7 @@ impl App {
                 step_number,
                 status,
             } => {
-                self.set_step_status(*step_number, *status);
+                let prev = self.set_step_status(*step_number, *status);
                 match status {
                     StepStatus::AwaitingOperator => {
                         self.status = RunStatus::AwaitingOperator;
@@ -296,7 +296,9 @@ impl App {
                         self.awaiting_operator = false;
                     }
                     StepStatus::Passed => {
-                        self.run_passed = self.run_passed.saturating_add(1);
+                        if prev != Some(StepStatus::Passed) {
+                            self.run_passed = self.run_passed.saturating_add(1);
+                        }
                     }
                     StepStatus::Deferred => {
                         self.awaiting_operator = false;
@@ -318,7 +320,12 @@ impl App {
                 self.set_step_status(*step_number, StepStatus::AwaitingOperator);
             }
             EngineEvent::RunFinished(outcome) => match outcome {
-                RunOutcome::Completed { .. } | RunOutcome::NoPendingSteps => {
+                RunOutcome::Completed { steps_passed } => {
+                    self.run_passed = *steps_passed;
+                    self.status = RunStatus::Passed;
+                    self.awaiting_operator = false;
+                }
+                RunOutcome::NoPendingSteps => {
                     self.status = RunStatus::Passed;
                     self.awaiting_operator = false;
                 }
@@ -2842,5 +2849,26 @@ mod tests {
             app.settings_scroll,
             crate::widgets::modal_scroll_max(&app, area)
         );
+    }
+
+    #[test]
+    fn run_passed_does_not_double_count_and_uses_completed_outcome() {
+        let mut app = make_app();
+        app.step_statuses = vec![StepStatus::Pending, StepStatus::Pending];
+        app.apply_engine_event(&EngineEvent::StepStatusChanged {
+            step_number: 1,
+            status: StepStatus::Passed,
+        });
+        app.apply_engine_event(&EngineEvent::StepStatusChanged {
+            step_number: 1,
+            status: StepStatus::Passed,
+        });
+        assert_eq!(app.run_passed, 1);
+
+        app.apply_engine_event(&EngineEvent::RunFinished(RunOutcome::Completed {
+            steps_passed: 3,
+        }));
+        assert_eq!(app.status, RunStatus::Passed);
+        assert_eq!(app.run_passed, 3);
     }
 }

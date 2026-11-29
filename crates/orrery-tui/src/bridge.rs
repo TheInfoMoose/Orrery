@@ -176,7 +176,14 @@ impl EngineController {
         res: std::result::Result<std::result::Result<RunOutcome, String>, String>,
     ) -> bool {
         match res {
-            Ok(Ok(_)) => false,
+            Ok(Ok(outcome)) => {
+                if app.status == RunStatus::Running {
+                    app.apply_engine_event(&EngineEvent::RunFinished(outcome));
+                    true
+                } else {
+                    false
+                }
+            }
             Ok(Err(text)) => {
                 app.status = RunStatus::Error;
                 app.awaiting_operator = false;
@@ -271,15 +278,35 @@ impl EngineController {
         let stream_tx = self.stream_tx.clone();
 
         self.task = Some(tokio::spawn(async move {
-            let backends = (make_backends)().map_err(|e| e.to_string())?;
-            let engine = build_engine(&store, backends)
-                .await
-                .map_err(|e| e.to_string())?;
+            let backends = (make_backends)().map_err(|e| orrery_core::render_error(&e))?;
+            let engine = tokio::select! {
+                biased;
+                () = child_token.cancelled() => return Ok(RunOutcome::Interrupted),
+                res = build_engine(&store, backends) => {
+                    res.map_err(|e| orrery_core::render_error(&e))?
+                }
+            };
 
             let mut eng_sub = engine.subscribe();
             let mut stream_sub = engine.subscribe_stream();
             let eng_op_tx = engine.operator_sender();
             let stream_tx_reserve = stream_tx.clone();
+
+            let mut dropped: u64 = 0;
+            match engine.recent_stream(CHANNEL_CAPACITY) {
+                Ok(recent) => {
+                    for sev in recent {
+                        forward_stream_event(&stream_tx, &mut dropped, sev);
+                    }
+                }
+                Err(err) => {
+                    forward_stream_event(
+                        &stream_tx,
+                        &mut dropped,
+                        StreamEvent::notice(engine.redact(&orrery_core::render_error(&err))),
+                    );
+                }
+            }
 
             let opts = RunOptions {
                 wait_for_operator: true,
@@ -291,7 +318,6 @@ impl EngineController {
             let mut op_open = true;
             let mut stream_open = true;
             let mut events_open = true;
-            let mut dropped: u64 = 0;
 
             let res = loop {
                 tokio::select! {
@@ -2922,6 +2948,186 @@ mod tests {
 
         assert!(!controller.has_running_task());
         assert!(controller.task.is_none());
+        assert_eq!(app.status, RunStatus::Idle);
+    }
+
+    #[test]
+    fn apply_task_result_applies_outcome_when_still_running() {
+        let tmp = TempDir::new().expect("tempdir");
+        let mut app = sample_app(tmp.path());
+        app.status = RunStatus::Running;
+
+        let changed = EngineController::apply_task_result(
+            &mut app,
+            Ok(Ok(RunOutcome::Completed { steps_passed: 2 })),
+        );
+        assert!(changed);
+        assert_eq!(app.status, RunStatus::Passed);
+        assert_eq!(app.run_passed, 2);
+
+        let changed_again = EngineController::apply_task_result(
+            &mut app,
+            Ok(Ok(RunOutcome::Completed { steps_passed: 5 })),
+        );
+        assert!(!changed_again);
+        assert_eq!(app.status, RunStatus::Passed);
+        assert_eq!(app.run_passed, 2);
+    }
+
+    #[tokio::test]
+    async fn start_run_forwards_recent_stream_startup_notices() {
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        store
+            .save_mcp_server(&orrery_core::config::McpServerConfig {
+                server_id: "unused_srv".into(),
+                transport: orrery_core::config::McpTransportConfig::Stdio {
+                    command: "echo".into(),
+                    args: Vec::new(),
+                },
+                write_tools: Vec::new(),
+            })
+            .expect("save mcp server");
+
+        let driver = Arc::new(MockAgentDriver::new());
+        driver.push(
+            "orch",
+            Ok(AgentReport {
+                status: ReportStatus::StepPassed,
+                summary: "passed".into(),
+                target_stage: None,
+                allocations: Vec::new(),
+                feedback: None,
+                artifacts: Vec::new(),
+            }),
+        );
+        let driver_for_factory = Arc::clone(&driver);
+
+        let mut controller = EngineController::new(
+            store,
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver_for_factory) as _))),
+        );
+
+        controller
+            .handle(&AppAction::Run, &mut app)
+            .await
+            .expect("handle Run");
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if controller.poll_finished(&mut app).await {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("run did not finish in time");
+
+        assert!(
+            app.stream.iter().any(|ev| {
+                ev.kind == StreamEventKind::SystemNotice
+                    && ev.text.contains("unused_srv")
+                    && ev.text.contains("not connected")
+            }),
+            "expected startup notice for unused_srv in app.stream, got: {:?}",
+            app.stream
+        );
+    }
+
+    struct BlockingMcpConnector {
+        entered: Arc<tokio::sync::Notify>,
+    }
+
+    impl orrery_core::mcp::McpConnector for BlockingMcpConnector {
+        fn connect<'life0, 'life1, 'async_trait>(
+            &'life0 self,
+            _server: &'life1 orrery_core::config::McpServerConfig,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<Output = Result<Arc<dyn orrery_core::mcp::McpTransport>>>
+                    + Send
+                    + 'async_trait,
+            >,
+        >
+        where
+            'life0: 'async_trait,
+            'life1: 'async_trait,
+            Self: 'async_trait,
+        {
+            let entered = Arc::clone(&self.entered);
+            Box::pin(async move {
+                entered.notify_one();
+                std::future::pending().await
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn cancel_during_build_engine_returns_interrupted() {
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        store
+            .save_mcp_server(&orrery_core::config::McpServerConfig {
+                server_id: "slow".into(),
+                transport: orrery_core::config::McpTransportConfig::Stdio {
+                    command: "echo".into(),
+                    args: Vec::new(),
+                },
+                write_tools: Vec::new(),
+            })
+            .expect("save mcp server");
+
+        let mut orch_role = app
+            .roles
+            .iter()
+            .find(|r| r.role_id == "orchestrator")
+            .expect("orchestrator role")
+            .clone();
+        orch_role.allowed_mcp_tools.push("slow:*".into());
+        store
+            .save_role(&orch_role, "# rules\n")
+            .expect("save orchestrator role");
+
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let entered_for_factory = Arc::clone(&entered);
+
+        let mut controller = EngineController::new(
+            store,
+            Box::new(move || {
+                let mut backends = make_mock_backends(Arc::new(MockAgentDriver::new()));
+                backends.connector = Arc::new(BlockingMcpConnector {
+                    entered: Arc::clone(&entered_for_factory),
+                });
+                Ok(backends)
+            }),
+        );
+
+        controller
+            .handle(&AppAction::Run, &mut app)
+            .await
+            .expect("handle Run");
+        assert_eq!(app.status, RunStatus::Running);
+
+        tokio::time::timeout(Duration::from_secs(2), entered.notified())
+            .await
+            .expect("build_engine did not enter MCP connect");
+
+        controller
+            .handle(&AppAction::Interrupt, &mut app)
+            .await
+            .expect("handle Interrupt");
+
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if controller.poll_finished(&mut app).await {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("build_engine did not exit promptly after Interrupt");
+
+        assert!(!controller.has_running_task());
         assert_eq!(app.status, RunStatus::Idle);
     }
 }
