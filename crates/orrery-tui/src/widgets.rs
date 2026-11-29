@@ -19,6 +19,72 @@ use crate::theme::{
 
 const TOO_SMALL_NOTICE: &str = "Terminal too small (need 80×24)";
 
+fn skip_csi(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    while let Some(&c) = chars.peek() {
+        if ('\x20'..='\x3f').contains(&c) {
+            chars.next();
+        } else {
+            break;
+        }
+    }
+    if let Some(&c) = chars.peek()
+        && ('\x40'..='\x7e').contains(&c)
+    {
+        chars.next();
+    }
+}
+
+fn sanitize(s: &str, preserve_newlines: bool) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\x1b' => match chars.peek().copied() {
+                Some('[') => {
+                    chars.next();
+                    skip_csi(&mut chars);
+                }
+                Some(']') => {
+                    chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            chars.next();
+                            break;
+                        }
+                    }
+                }
+                Some(_) => {
+                    chars.next();
+                }
+                None => {}
+            },
+            '\u{009b}' => skip_csi(&mut chars),
+            '\t' => out.push(' '),
+            '\n' => {
+                if preserve_newlines {
+                    out.push('\n');
+                } else {
+                    out.push(' ');
+                }
+            }
+            '\r' | '\u{0000}'..='\u{001f}' | '\u{007f}'..='\u{009f}' => {}
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn sanitize_single_line(s: &str) -> String {
+    sanitize(s, false)
+}
+
+fn sanitize_multiline(s: &str) -> String {
+    sanitize(s, true)
+}
+
 pub fn render(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
     let area = frame.area();
     frame.render_widget(
@@ -103,7 +169,10 @@ fn status_badge_style(status: RunStatus) -> Style {
 fn render_header(frame: &mut Frame, app: &App, rect: Rect, full_banner: bool) {
     let badge = status_badge_label(app.status);
     let badge_style = status_badge_style(app.status);
-    let path_display = format!(" {} ", app.project_root.display());
+    let path_display = format!(
+        " {} ",
+        sanitize_single_line(&app.project_root.display().to_string())
+    );
 
     let mut block = base_block()
         .title(Line::from(Span::styled(path_display, muted())))
@@ -111,7 +180,7 @@ fn render_header(frame: &mut Frame, app: &App, rect: Rect, full_banner: bool) {
 
     if let Some(msg) = &app.status_message {
         block = block.title_bottom(Line::from(Span::styled(
-            format!(" {msg} "),
+            format!(" {} ", sanitize_single_line(msg)),
             Style::default().fg(AMBER_ALERT).bg(BG_BLACK),
         )));
     }
@@ -320,7 +389,7 @@ fn render_steps_panel(frame: &mut Frame, app: &App, rect: Rect) {
             .unwrap_or(StepStatus::Pending);
         let badge = step_status_badge(status);
         let label = if let Some(step) = app.plan.as_ref().and_then(|p| p.steps.get(idx)) {
-            format!("{badge} {}", step.title)
+            format!("{badge} {}", sanitize_single_line(&step.title))
         } else {
             format!("{badge} Step {}", idx + 1)
         };
@@ -366,13 +435,14 @@ fn render_stage_column(
     let stage_selected = canvas_focused && app.stage_selected == col.index;
     let header_selected = stage_selected && app.slot_selected == 0;
 
-    let role_label = app
-        .config
-        .stages
-        .get(col.index)
-        .map(|s| s.role_id.as_str())
-        .filter(|id| !id.trim().is_empty())
-        .unwrap_or("(select role)");
+    let role_label = sanitize_single_line(
+        app.config
+            .stages
+            .get(col.index)
+            .map(|s| s.role_id.as_str())
+            .filter(|id| !id.trim().is_empty())
+            .unwrap_or("(select role)"),
+    );
 
     let header_title = format!(" S{} ", col.index + 1);
     let header_block = if header_selected {
@@ -416,7 +486,7 @@ fn render_stage_column(
                 .find(|a| a.agent_id == *agent_id)
                 .map_or("?", |a| agent_backend_tag(&a.backend));
             (
-                format!(" [{tag}] {agent_id}"),
+                format!(" [{tag}] {}", sanitize_single_line(agent_id)),
                 Style::default().fg(AMBER_PRIMARY).bg(bg),
             )
         } else {
@@ -509,10 +579,13 @@ fn wrap_stream_text(text: &str, width: usize) -> Vec<String> {
 }
 
 fn format_stream_event(event: &StreamEvent) -> String {
+    let text = sanitize_multiline(&event.text);
     match (&event.agent_id, event.stage_index) {
-        (Some(agent), Some(stage)) => format!("[S{}:{agent}] {}", stage + 1, event.text),
-        (Some(agent), None) => format!("[{agent}] {}", event.text),
-        (None, _) => event.text.clone(),
+        (Some(agent), Some(stage)) => {
+            format!("[S{}:{}] {text}", stage + 1, sanitize_single_line(agent))
+        }
+        (Some(agent), None) => format!("[{}] {text}", sanitize_single_line(agent)),
+        (None, _) => text,
     }
 }
 
@@ -691,8 +764,14 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
             } else {
                 (focused_style, normal_style)
             };
-            let path_line = Line::from(Span::styled(format!("Path: {input}"), path_style));
-            let marker_line = Line::from(Span::styled(format!("Marker: {marker}"), marker_style));
+            let path_line = Line::from(Span::styled(
+                format!("Path: {}", sanitize_single_line(input)),
+                path_style,
+            ));
+            let marker_line = Line::from(Span::styled(
+                format!("Marker: {}", sanitize_single_line(marker)),
+                marker_style,
+            ));
             let hint_line = Line::from(Span::styled(
                 "Tab switches field (Enter to ingest, Esc to cancel)",
                 Style::default().fg(AMBER_DIM).bg(PANEL_BG),
@@ -720,7 +799,10 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
             let block = focused_block().title(" Set Cycles ");
             let lines = vec![
                 Line::from(Span::styled(
-                    format!("Cycles (0 = until out of steps): {input}"),
+                    format!(
+                        "Cycles (0 = until out of steps): {}",
+                        sanitize_single_line(input)
+                    ),
                     Style::default()
                         .fg(AMBER_BRIGHT)
                         .bg(PANEL_BG)
@@ -770,7 +852,7 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
                     Style::default().fg(AMBER_ALERT).bg(PANEL_BG),
                 )),
                 Line::from(Span::styled(
-                    format!("> {input}_"),
+                    format!("> {}_", sanitize_single_line(input)),
                     Style::default()
                         .fg(AMBER_BRIGHT)
                         .bg(PANEL_BG)
@@ -793,7 +875,7 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
                     Style::default().fg(AMBER_ALERT).bg(PANEL_BG),
                 )),
                 Line::from(Span::styled(
-                    format!("> {input}_"),
+                    format!("> {}_", sanitize_single_line(input)),
                     Style::default()
                         .fg(AMBER_BRIGHT)
                         .bg(PANEL_BG)
@@ -831,7 +913,7 @@ fn settings_paragraph(app: &App) -> Paragraph<'static> {
     } else {
         app.roles
             .iter()
-            .map(|r| format!("{} ({:?})", r.role_id, r.kind))
+            .map(|r| format!("{} ({:?})", sanitize_single_line(&r.role_id), r.kind))
             .collect::<Vec<_>>()
             .join(", ")
     };
@@ -841,7 +923,7 @@ fn settings_paragraph(app: &App) -> Paragraph<'static> {
     } else {
         app.mcp_servers
             .iter()
-            .map(|s| s.server_id.as_str())
+            .map(|s| sanitize_single_line(&s.server_id))
             .collect::<Vec<_>>()
             .join(", ")
     };
@@ -849,7 +931,12 @@ fn settings_paragraph(app: &App) -> Paragraph<'static> {
     let gates = if app.config.gate_tools.is_empty() {
         "(none)".to_string()
     } else {
-        app.config.gate_tools.join(", ")
+        app.config
+            .gate_tools
+            .iter()
+            .map(|g| sanitize_single_line(g))
+            .collect::<Vec<_>>()
+            .join(", ")
     };
 
     let mut hook_parts = Vec::new();
@@ -861,7 +948,7 @@ fn settings_paragraph(app: &App) -> Paragraph<'static> {
         ("halt", HookEvent::Halt),
     ] {
         if let Some(h) = app.config.hooks.get(ev) {
-            hook_parts.push(format!("{name}={}", h.tool));
+            hook_parts.push(format!("{name}={}", sanitize_single_line(&h.tool)));
         }
     }
     let hooks_str = if hook_parts.is_empty() {
@@ -878,7 +965,10 @@ fn settings_paragraph(app: &App) -> Paragraph<'static> {
         lines.push(Line::from(Span::styled("  (none)", primary)));
     } else {
         for w in &app.warnings {
-            lines.push(Line::from(Span::styled(format!("  {w}"), primary)));
+            lines.push(Line::from(Span::styled(
+                format!("  {}", sanitize_single_line(w)),
+                primary,
+            )));
         }
     }
 
@@ -886,7 +976,11 @@ fn settings_paragraph(app: &App) -> Paragraph<'static> {
     for agent in &app.agents {
         let tag = agent_backend_tag(&agent.backend);
         lines.push(Line::from(Span::styled(
-            format!("  {} [{tag}] {}", agent.agent_id, agent.display_name),
+            format!(
+                "  {} [{tag}] {}",
+                sanitize_single_line(&agent.agent_id),
+                sanitize_single_line(&agent.display_name),
+            ),
             primary,
         )));
         match &agent.backend {
@@ -898,7 +992,9 @@ fn settings_paragraph(app: &App) -> Paragraph<'static> {
             } => {
                 lines.push(Line::from(Span::styled(
                     format!(
-                        "    inference {inference_id}, model {model}, context {max_context_tokens}"
+                        "    inference {}, model {}, context {max_context_tokens}",
+                        sanitize_single_line(inference_id),
+                        sanitize_single_line(model),
                     ),
                     primary,
                 )));
@@ -911,7 +1007,9 @@ fn settings_paragraph(app: &App) -> Paragraph<'static> {
             } => {
                 lines.push(Line::from(Span::styled(
                     format!(
-                        "    endpoint {endpoint_url}, model {model}, context {max_context_tokens}"
+                        "    endpoint {}, model {}, context {max_context_tokens}",
+                        sanitize_single_line(endpoint_url),
+                        sanitize_single_line(model),
                     ),
                     primary,
                 )));
@@ -925,7 +1023,8 @@ fn settings_paragraph(app: &App) -> Paragraph<'static> {
             } => {
                 lines.push(Line::from(Span::styled(
                     format!(
-                        "    image {image}, mount {workspace_mount:?}, memory {memory_limit_mb} MB, timeout {timeout_secs}s"
+                        "    image {}, mount {workspace_mount:?}, memory {memory_limit_mb} MB, timeout {timeout_secs}s",
+                        sanitize_single_line(image),
                     ),
                     primary,
                 )));
@@ -1046,9 +1145,10 @@ fn render_selector_modal(frame: &mut Frame, selector: &Selector, modal_rect: Rec
         .skip(scroll_start)
         .take(inner_h)
     {
+        let clean_opt = sanitize_single_line(opt);
         if idx == selector.index {
             lines.push(Line::from(Span::styled(
-                format!("> {opt}"),
+                format!("> {clean_opt}"),
                 Style::default()
                     .fg(AMBER_BRIGHT)
                     .bg(PANEL_BG)
@@ -1056,7 +1156,7 @@ fn render_selector_modal(frame: &mut Frame, selector: &Selector, modal_rect: Rec
             )));
         } else {
             lines.push(Line::from(Span::styled(
-                format!("  {opt}"),
+                format!("  {clean_opt}"),
                 Style::default().fg(AMBER_PRIMARY).bg(PANEL_BG),
             )));
         }
@@ -1859,6 +1959,82 @@ mod tests {
         assert!(
             text.contains("END_MARK"),
             "expected END_MARK visible when marker focused, got:\n{text}"
+        );
+    }
+
+    #[test]
+    fn sanitize_strips_ansi_c0_c1_and_preserves_multiline_newlines() {
+        let payload = "\x1b[31mred\x1b[0m\t\x1b]0;evil\x07ok\r\x07\x7f\u{009b}2J\u{0085}\nnext\x1b]2;st\x1b\\!\x1bM";
+
+        let single = sanitize_single_line(payload);
+        assert_eq!(single, "red ok next!");
+        assert!(!single.contains('\n'));
+
+        let multi = sanitize_multiline(payload);
+        assert_eq!(multi, "red ok\nnext!");
+        assert!(multi.contains('\n'));
+    }
+
+    #[test]
+    fn rendered_widgets_strip_escape_and_control_sequences() {
+        let assert_buffer_clean = |buf: &Buffer| {
+            for y in 0..buf.area().height {
+                for x in 0..buf.area().width {
+                    for ch in buf[(x, y)].symbol().chars() {
+                        assert!(
+                            ch != '\x1b'
+                                && ch != '\r'
+                                && ch != '\t'
+                                && ch >= '\x20'
+                                && ch != '\x7f'
+                                && !('\u{0080}'..='\u{009f}').contains(&ch),
+                            "unsafe control char {:?} at ({x}, {y})",
+                            ch
+                        );
+                    }
+                }
+            }
+        };
+
+        let mut app = test_app();
+        app.project_root = PathBuf::from("/workspace/\x1b[31mproj\x1b[0m\x07");
+        app.status_message = Some("\x1b]0;title\x07alert\r\tmsg\x7f".into());
+        let md = "## Step 1: \x1b[1mBuild\x1b[0m\u{009b}2J\nbody\n";
+        app.plan = Some(ImplementationPlan::parse(md, "## Step ").expect("parse plan"));
+        app.step_statuses = vec![StepStatus::InProgress];
+        app.push_stream_event(StreamEvent {
+            step_number: Some(1),
+            stage_index: Some(0),
+            agent_id: Some("\x1b[32mag\x1b[0m".into()),
+            kind: StreamEventKind::Output,
+            text: "\x1b[31mline1\x1b[0m\r\n\t\x07line2\u{009b}2J".into(),
+            ..StreamEvent::notice("")
+        });
+
+        let (buf_main, regions_main) = draw_app(&app, 80, 24);
+        assert_buffer_clean(&buf_main);
+        let header_text = rect_text(&buf_main, regions_main.header);
+        assert!(header_text.contains("proj"), "header:\n{header_text}");
+        assert!(header_text.contains("alert msg"), "header:\n{header_text}");
+        let steps_text = rect_text(&buf_main, regions_main.steps_panel);
+        assert!(steps_text.contains("Build"), "steps:\n{steps_text}");
+        let stream_text = rect_text(&buf_main, regions_main.live_stream);
+        assert!(stream_text.contains("line1"), "stream:\n{stream_text}");
+        assert!(stream_text.contains("line2"), "stream:\n{stream_text}");
+
+        app.warnings = vec!["\x1b[31mwarn\x1b[0m\t\x07one\u{009b}2J".into()];
+        app.roles[0].role_id = "\x1b[33morch\x1b[0m".into();
+        app.agents[0].agent_id = "\x1b[34mqwen\x1b[0m".into();
+        app.agents[0].display_name = "\x1b]0;x\x07Local\rQwen\x7f".into();
+        app.modal = Modal::Settings;
+
+        let (buf_settings, _) = draw_app(&app, 80, 24);
+        assert_buffer_clean(&buf_settings);
+        let settings_text = buffer_text(&buf_settings);
+        assert!(settings_text.contains("orch"), "settings:\n{settings_text}");
+        assert!(
+            settings_text.contains("warn one"),
+            "settings:\n{settings_text}"
         );
     }
 }
