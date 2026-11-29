@@ -4,18 +4,22 @@ schema_version = 2
 id = "TASK-0122"
 type = "task"
 title = "Fix 4 Hz idle redraw loop (BUG-0042) and clamp stage/slot indices on reload shrink (BUG-0043)"
-status = "pending"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-11-29T02:33:29Z"
-updated_at = "2026-11-29T02:57:48Z"
+updated_at = "2026-11-29T16:39:08Z"
 source_ref = "STEP 194"
 
 [effort]
-logged_time_minutes = 9
+logged_time_minutes = 16
 iteration_count = 1
-last_timer_session = "TASK-0122@2026-11-29T02:47:52Z"
+last_timer_session = "TASK-0122@2026-11-29T16:31:58Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-11-29"
+commit = "51c697c"
+summary = "STEP 194: Fix 4 Hz idle redraw loop (`BUG-0042`) and stage-shrink clamping (`BUG-0043`) (phased check PASS)"
