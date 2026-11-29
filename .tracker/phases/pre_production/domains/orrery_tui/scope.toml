@@ -283,7 +283,7 @@ created_at = "2026-11-29T02:33:29Z"
 [[items.tasks]]
 id = "TASK-0122"
 title = "Fix 4 Hz idle redraw loop (BUG-0042) and clamp stage/slot indices on reload shrink (BUG-0043)"
-status = "open"
+status = "pending"
 severity = "medium"
 created_at = "2026-11-29T02:33:29Z"
 
