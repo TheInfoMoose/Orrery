@@ -11255,6 +11255,7 @@ Halt immediately after POST_GATE exits 0 and report verification status.
 ### STEP 194: Fix 4 Hz idle redraw loop (`BUG-0042`) and stage-shrink clamping (`BUG-0043`)
 
 * **Recommended Command:** `/goal`
+* **Restaged:** 1
 
 ```text
 [STEP_ID]
@@ -11301,7 +11302,7 @@ Drops: none
 Tests:
   - `tick_without_events_does_not_request_redraw`: calls `step(&mut app, &regions, BridgeInput::Tick)` and `controller.drain_channels(&mut app, &regions)` on an idle controller -> `effects.redraw == false` and `drain_channels` returns `false`.
   - `poll_finished_returns_true_when_draining_final_events`: runs a mock engine task to completion without calling `drain_channels` beforehand -> `controller.poll_finished(&mut app).await` returns `true` and updates `app` with the drained events.
-  - `reload_app_from_disk_clamps_stage_and_slot_indices_on_shrink`: starts with a 4-stage `App` (`stage_selected = 3`, `stage_scroll = 2`, `slot_selected = 2`, `slot_scroll = 1`), saves a 1-stage `ProjectConfig` to disk, calls `reload_app_from_disk` -> `stage_selected == 0`, `stage_scroll == 0`, `slot_selected <= app.unlocked_slots(0)`, `slot_scroll == 0`, and `compute_regions_with_selection(Rect::new(0, 0, 100, 30), &mut app).stage_columns` is non-empty.
+  - `reload_app_from_disk_clamps_stage_and_slot_indices_on_shrink`: starts with a 4-stage `App` (`stage_selected = 3`, `stage_scroll = 2`, `slot_selected = 2`, `slot_scroll = 1`), saves a 2-stage (`MIN_STAGES`) `ProjectConfig` with stage 1's agents cleared to disk, calls `reload_app_from_disk` -> `stage_selected == 1`, `stage_scroll == 1`, `slot_selected <= app.unlocked_slots(1)`, `slot_scroll == 0`, and `compute_regions_with_selection(Rect::new(0, 0, 100, 30), &mut app).stage_columns` is non-empty.
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn tick_without_events_does_not_request_redraw' crates/orrery-tui/src/bridge.rs && grep -q 'fn poll_finished_returns_true_when_draining_final_events' crates/orrery-tui/src/bridge.rs && grep -q 'fn reload_app_from_disk_clamps_stage_and_slot_indices_on_shrink' crates/orrery-tui/src/bridge.rs
