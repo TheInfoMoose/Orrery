@@ -781,12 +781,67 @@ fn load_initial_app(store: &ConfigStore, project_root: &Path) -> Result<App> {
     Ok(app)
 }
 
+enum LoopWait {
+    Input(BridgeInput),
+    Ignore,
+    Exit,
+}
+
+async fn wait_for_next_event<S, F>(
+    event_stream: &mut S,
+    controller: &mut EngineController,
+    tick_interval: &mut tokio::time::Interval,
+    shutdown_signal: &mut F,
+) -> Result<LoopWait>
+where
+    S: futures_util::Stream<Item = std::io::Result<Event>> + Unpin,
+    F: std::future::Future<Output = ()> + Unpin,
+{
+    tokio::select! {
+        biased;
+        () = shutdown_signal => Ok(LoopWait::Exit),
+        maybe_evt = event_stream.next() => {
+            match maybe_evt {
+                Some(Ok(Event::Key(key))) => Ok(LoopWait::Input(BridgeInput::Key(key))),
+                Some(Ok(Event::Mouse(mouse))) => Ok(LoopWait::Input(BridgeInput::Mouse(mouse))),
+                Some(Ok(Event::Resize(w, h))) => Ok(LoopWait::Input(BridgeInput::Resize(w, h))),
+                Some(Ok(_)) => Ok(LoopWait::Ignore),
+                Some(Err(source)) => Err(Error::Io {
+                    path: PathBuf::from("<terminal>"),
+                    source,
+                }),
+                None => Ok(LoopWait::Exit),
+            }
+        }
+        ctrl_input = controller.next_event() => Ok(LoopWait::Input(ctrl_input)),
+        _ = tick_interval.tick() => Ok(LoopWait::Input(BridgeInput::Tick)),
+    }
+}
+
 pub async fn run_tui(project_root: PathBuf) -> Result<()> {
     let store = ConfigStore::new(&project_root, None)?;
     let mut app = load_initial_app(&store, store.project_root())?;
     let root_for_backends = store.project_root().to_path_buf();
     let mut controller =
         EngineController::new(store, Box::new(move || Backends::real(&root_for_backends)));
+
+    #[cfg(unix)]
+    let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .map_err(|source| Error::Io {
+            path: PathBuf::from("<signal>"),
+            source,
+        })?;
+    let shutdown_signal = async move {
+        #[cfg(unix)]
+        {
+            let _ = sigterm.recv().await;
+        }
+        #[cfg(not(unix))]
+        {
+            std::future::pending::<()>().await;
+        }
+    };
+    tokio::pin!(shutdown_signal);
 
     let prev_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -835,35 +890,21 @@ pub async fn run_tui(project_root: PathBuf) -> Result<()> {
                 break;
             }
 
-            let maybe_input = tokio::select! {
-                maybe_evt = event_stream.next() => {
-                    match maybe_evt {
-                        Some(Ok(Event::Key(key))) => Some(BridgeInput::Key(key)),
-                        Some(Ok(Event::Mouse(mouse))) => Some(BridgeInput::Mouse(mouse)),
-                        Some(Ok(Event::Resize(w, h))) => {
-                            area = Rect::new(0, 0, w, h);
-                            Some(BridgeInput::Resize(w, h))
-                        }
-                        Some(Ok(_)) => None,
-                        Some(Err(source)) => {
-                            return Err(Error::Io {
-                                path: PathBuf::from("<terminal>"),
-                                source,
-                            });
-                        }
-                        None => break,
-                    }
+            let input = match wait_for_next_event(
+                &mut event_stream,
+                &mut controller,
+                &mut tick_interval,
+                &mut shutdown_signal,
+            )
+            .await?
+            {
+                LoopWait::Input(BridgeInput::Resize(w, h)) => {
+                    area = Rect::new(0, 0, w, h);
+                    BridgeInput::Resize(w, h)
                 }
-                ctrl_input = controller.next_event() => {
-                    Some(ctrl_input)
-                }
-                _ = tick_interval.tick() => {
-                    Some(BridgeInput::Tick)
-                }
-            };
-
-            let Some(input) = maybe_input else {
-                continue;
+                LoopWait::Input(input) => input,
+                LoopWait::Ignore => continue,
+                LoopWait::Exit => break,
             };
 
             let effects = step(&mut app, &regions, input);
@@ -2795,5 +2836,92 @@ mod tests {
         assert_eq!(app.slot_scroll, 0);
         let regions = compute_regions_with_selection(Rect::new(0, 0, 100, 30), &mut app);
         assert!(!regions.stage_columns.is_empty());
+    }
+
+    #[tokio::test]
+    async fn shutdown_signal_breaks_event_wait_and_shuts_down_controller() {
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::GateAndOperator);
+        let regions = UiLayoutRegions::compute(Rect::new(0, 0, 100, 30), 2, 0, 0);
+        let driver = Arc::new(MockAgentDriver::new());
+        driver.set_delay(Duration::from_secs(60));
+        driver.push(
+            "orch",
+            Ok(AgentReport {
+                status: ReportStatus::StepPassed,
+                summary: "passed".into(),
+                target_stage: None,
+                allocations: Vec::new(),
+                feedback: None,
+                artifacts: Vec::new(),
+            }),
+        );
+        let driver_for_factory = Arc::clone(&driver);
+
+        let mut controller = EngineController::new(
+            store,
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver_for_factory) as _))),
+        );
+
+        controller
+            .handle(&AppAction::Run, &mut app)
+            .await
+            .expect("handle Run");
+
+        loop {
+            let input = tokio::time::timeout(Duration::from_secs(5), controller.next_event())
+                .await
+                .expect("timed out waiting for engine to start");
+            let is_round = matches!(input, BridgeInput::Engine(EngineEvent::RoundStarted { .. }));
+            let _ = step(&mut app, &regions, input);
+            if is_round {
+                break;
+            }
+        }
+        assert!(controller.has_running_task());
+
+        let mut term_events = futures_util::stream::pending::<std::io::Result<Event>>();
+        let mut tick_interval = tokio::time::interval(Duration::from_millis(TICK_INTERVAL_MS));
+        let (term_tx, term_rx) = tokio::sync::oneshot::channel::<()>();
+        let shutdown_signal = async move {
+            let _ = term_rx.await;
+        };
+        tokio::pin!(shutdown_signal);
+
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let _ = term_tx.send(());
+        });
+
+        let exited = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match wait_for_next_event(
+                    &mut term_events,
+                    &mut controller,
+                    &mut tick_interval,
+                    &mut shutdown_signal,
+                )
+                .await
+                .expect("wait_for_next_event failed")
+                {
+                    LoopWait::Exit => break true,
+                    LoopWait::Input(input) => {
+                        let _ = step(&mut app, &regions, input);
+                    }
+                    LoopWait::Ignore => {}
+                }
+            }
+        })
+        .await
+        .expect("shutdown signal did not break event wait");
+
+        assert!(exited);
+
+        tokio::time::timeout(Duration::from_secs(5), controller.shutdown(&mut app))
+            .await
+            .expect("controller.shutdown hung after termination signal");
+
+        assert!(!controller.has_running_task());
+        assert!(controller.task.is_none());
+        assert_eq!(app.status, RunStatus::Idle);
     }
 }
