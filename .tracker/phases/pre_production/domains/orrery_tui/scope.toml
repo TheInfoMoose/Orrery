@@ -314,3 +314,10 @@ title = "Block edits while running, reconcile offline operator decisions, and ro
 status = "pending"
 severity = "medium"
 created_at = "2026-11-29T02:33:30Z"
+
+[[items.tasks]]
+id = "TASK-0127"
+title = "Clarify STEP 198 offline_operator_decision_reconciles_edited_plan expected result"
+status = "pending"
+severity = "high"
+created_at = "2026-11-29T16:57:35Z"
