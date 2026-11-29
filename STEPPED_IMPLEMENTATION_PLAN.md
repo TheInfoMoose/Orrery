@@ -11477,6 +11477,7 @@ Halt immediately after POST_GATE exits 0 and report verification status.
 ### STEP 198: Block edits while running, reconcile offline operator decisions, and roll back failed disk saves (`BUG-0047`)
 
 * **Recommended Command:** `/boost`
+* **Restaged:** 1
 
 ```text
 [STEP_ID]
@@ -11512,7 +11513,7 @@ Contract & Behavior:
   2. Reconcile offline operator decisions (`crates/orrery-tui/src/bridge.rs`, `apply_operator_decision`):
      - In the `!self.has_running_task()` branch, call `reload_app_from_disk(&self.store, app)` first so `app.config`, `app.plan`, and `app.step_statuses` reflect current disk state.
      - After loading the checkpoint `cp`, if `let Some(ref plan) = app.plan`, call `cp.reconcile(plan)?` BEFORE checking `cp.step_statuses.get(cp.current_step_index) == Some(&StepStatus::AwaitingOperator)`.
-     - If reconciliation changed the step out of `AwaitingOperator`, set `app.status_message = Some("no step awaiting operator".into())` and return `Ok(())` without persisting `cp.operator_decision` or calling `self.start_run(app)`.
+     - If `cp.reconcile(plan)?` returns `Err` (e.g., the active `AwaitingOperator` step was edited on disk), propagate the error without persisting `cp.operator_decision` or calling `self.start_run(app)`. If reconciliation succeeds and `cp.step_statuses.get(cp.current_step_index) != Some(&StepStatus::AwaitingOperator)`, set `app.status_message = Some("no step awaiting operator".into())` and return `Ok(())` without persisting `cp.operator_decision` or calling `self.start_run(app)`.
   3. Roll back failed disk saves (`crates/orrery-tui/src/bridge.rs`, `save_merged`, `handle(AppAction::IngestPlan)`):
      - In `save_merged`: load `original = self.store.load_project()?`, clone `let mut disk = original.clone()`, apply `merge_action_into(&mut disk, &app.config, action)`, and call `self.store.save_project(&disk)`. If `save_project` fails, restore `app.config = original`, clamp `stage_selected`/`stage_scroll`/`slot_selected`/`slot_scroll` to the restored stages, call `app.refresh_warnings()`, and return `Err(err)`.
      - In `handle(AppAction::IngestPlan)`: on failure in `resolve_safe_path`, `load_run_plan`, or `save_merged`, restore `app.config` from `self.store.load_project()` (when readable) and call `app.refresh_warnings()` before returning `Err(err)`.
@@ -11525,7 +11526,7 @@ Drops: none
 Tests:
   - `edits_blocked_while_running` (`crates/orrery-tui/src/app.rs`): sets `app.status = RunStatus::Running`, sends `i`, `l`, `c`, `[`, `]`, and StageCanvas `Enter`/`Delete` -> `app.config` is unchanged, `app.modal == Modal::None`, all return empty actions, and `app.status_message` is `Some("cannot edit configuration while a run is in progress".to_string())`.
   - `controller_blocks_edits_while_running` (`crates/orrery-tui/src/bridge.rs`): while a mock engine task is running, calls `controller.handle(&AppAction::SetMode(ExecutionMode::Loop), &mut app).await` -> returns `Ok(())`, on-disk `project.toml` keeps `ExecutionMode::Run`, and `app.status_message` reports the edit block.
-  - `offline_operator_decision_reconciles_edited_plan` (`crates/orrery-tui/src/bridge.rs`): saves a checkpoint with step 1 `AwaitingOperator`, edits step 1 in the plan file on disk so reconciliation resets it to `Pending`, calls `controller.handle(&AppAction::Approve, &mut app).await` -> no run starts, `checkpoints.load_state()` still has `operator_decision == None`, and `app.status_message` is `Some("no step awaiting operator".into())`.
+  - `offline_operator_decision_reconciles_edited_plan` (`crates/orrery-tui/src/bridge.rs`): saves a checkpoint with step 1 `AwaitingOperator`, edits step 1 in the plan file on disk so `cp.reconcile(plan)` rejects the edited in-progress step, calls `controller.handle(&AppAction::Approve, &mut app).await` -> returns `Err(Error::Engine { .. })`, no run starts, and `checkpoints.load_state()` still has `operator_decision == None`.
   - `failed_disk_save_rolls_back_app_config` (`crates/orrery-tui/src/bridge.rs`): mutates `app.config.execution_mode` to `ExecutionMode::Loop`, makes `.orrery/` read-only (`0o555` on Unix, restored to `0o755` before TempDir drop), calls `controller.handle(&AppAction::SetMode(ExecutionMode::Loop), &mut app).await` -> returns `Err` and `app.config.execution_mode` is rolled back to `ExecutionMode::Run`.
 
 [POST_GATE]
