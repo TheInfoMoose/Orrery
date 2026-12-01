@@ -94,7 +94,7 @@ pub trait ContainerBackend: Send + Sync {
         &self,
         spec: &ContainerSpec,
         stdin: Vec<u8>,
-        on_output: &(dyn Fn(String) + Send + Sync),
+        on_output: &(dyn Fn(String) -> Result<()> + Send + Sync),
     ) -> Result<ExitStatus>;
 }
 
@@ -610,7 +610,7 @@ impl ContainerBackend for MockContainerBackend {
         &self,
         spec: &ContainerSpec,
         stdin: Vec<u8>,
-        on_output: &(dyn Fn(String) + Send + Sync),
+        on_output: &(dyn Fn(String) -> Result<()> + Send + Sync),
     ) -> Result<ExitStatus> {
         let delay = *self.delay.lock().map_err(|_| Error::Security {
             message: "MockContainerBackend lock poisoned".into(),
@@ -632,7 +632,7 @@ impl ContainerBackend for MockContainerBackend {
         };
 
         for line in lines {
-            on_output(line);
+            on_output(line)?;
         }
 
         let mut secret_env = Vec::new();
@@ -1332,7 +1332,7 @@ impl ContainerBackend for BollardContainerBackend {
         &self,
         spec: &ContainerSpec,
         stdin: Vec<u8>,
-        on_output: &(dyn Fn(String) + Send + Sync),
+        on_output: &(dyn Fn(String) -> Result<()> + Send + Sync),
     ) -> Result<ExitStatus> {
         let create_opts = CreateContainerOptionsBuilder::default()
             .name(&spec.name)
@@ -1389,19 +1389,22 @@ impl ContainerBackend for BollardContainerBackend {
                     &mut out_lines
                 };
                 for line in splitter.push(chunk.as_ref()) {
-                    on_output(line);
+                    on_output(line)?;
                 }
             }
             if let Some(line) = out_lines.finish() {
-                on_output(line);
+                on_output(line)?;
             }
             if let Some(line) = err_lines.finish() {
-                on_output(line);
+                on_output(line)?;
             }
             Ok::<(), Error>(())
         };
         let (write_res, read_res) = tokio::join!(writer, reader);
-        read_res?;
+        if let Err(err) = read_res {
+            let _ = self.remove(&spec.name).await;
+            return Err(err);
+        }
         match write_res {
             Ok(()) => {}
             // The container closed stdin early (e.g. it reads /orrery/in/prompt.md
@@ -1900,6 +1903,7 @@ mod tests {
         let status = backend
             .run_to_completion(&spec, b"prompt-input".to_vec(), &move |line| {
                 collected_cb.lock().unwrap().push(line);
+                Ok(())
             })
             .await
             .unwrap();
@@ -2923,7 +2927,7 @@ mod tests {
             &self,
             _spec: &ContainerSpec,
             _stdin: Vec<u8>,
-            _on_output: &(dyn Fn(String) + Send + Sync),
+            _on_output: &(dyn Fn(String) -> Result<()> + Send + Sync),
         ) -> Result<ExitStatus> {
             Ok(ExitStatus { code: 0 })
         }
@@ -3194,7 +3198,7 @@ mod tests {
         };
 
         let err = backend
-            .run_to_completion(&spec, Vec::new(), &|_| {})
+            .run_to_completion(&spec, Vec::new(), &|_| Ok(()))
             .await
             .unwrap_err();
         server_task.abort();

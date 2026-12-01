@@ -475,10 +475,17 @@ fn is_executable_regular_file(meta: &std::fs::Metadata) -> bool {
     }
 }
 
-pub fn resolve_stdio_command(
+fn ends_with_ignore_ascii_case(haystack: &str, suffix: &str) -> bool {
+    haystack.len() >= suffix.len()
+        && haystack.is_char_boundary(haystack.len() - suffix.len())
+        && haystack[haystack.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
+}
+
+pub fn resolve_stdio_command_with_pathext(
     command: &str,
     project_root: &Path,
     search_path: Option<&OsStr>,
+    pathext: Option<&OsStr>,
 ) -> Result<PathBuf> {
     if command.trim().is_empty() {
         return Err(Error::Validation {
@@ -488,23 +495,50 @@ pub fn resolve_stdio_command(
     }
 
     let canonical_cmd = if !command.contains('/') && !command.contains('\\') {
+        let extensions: Vec<String> = pathext
+            .map(|exts| {
+                exts.to_string_lossy()
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|ext| !ext.is_empty() && ext.starts_with('.'))
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+
         let mut found = None;
         if let Some(paths) = search_path {
-            for entry in std::env::split_paths(paths) {
+            'search: for entry in std::env::split_paths(paths) {
                 if entry.as_os_str().is_empty() || !entry.is_absolute() {
                     continue;
                 }
-                let candidate = entry.join(command);
-                if let Ok(meta) = std::fs::metadata(&candidate)
+                let exact = entry.join(command);
+                if let Ok(meta) = std::fs::metadata(&exact)
                     && is_executable_regular_file(&meta)
                 {
-                    let canonical =
-                        std::fs::canonicalize(&candidate).map_err(|source| Error::Io {
-                            path: candidate,
-                            source,
-                        })?;
+                    let canonical = std::fs::canonicalize(&exact).map_err(|source| Error::Io {
+                        path: exact,
+                        source,
+                    })?;
                     found = Some(canonical);
-                    break;
+                    break 'search;
+                }
+                for ext in &extensions {
+                    if ends_with_ignore_ascii_case(command, ext) {
+                        continue;
+                    }
+                    let candidate = entry.join(format!("{command}{ext}"));
+                    if let Ok(meta) = std::fs::metadata(&candidate)
+                        && is_executable_regular_file(&meta)
+                    {
+                        let canonical =
+                            std::fs::canonicalize(&candidate).map_err(|source| Error::Io {
+                                path: candidate,
+                                source,
+                            })?;
+                        found = Some(canonical);
+                        break 'search;
+                    }
                 }
             }
         }
@@ -557,6 +591,20 @@ pub fn resolve_stdio_command(
     }
 
     Ok(canonical_cmd)
+}
+
+pub fn resolve_stdio_command(
+    command: &str,
+    project_root: &Path,
+    search_path: Option<&OsStr>,
+) -> Result<PathBuf> {
+    #[cfg(windows)]
+    let pathext = std::env::var_os("PATHEXT")
+        .or_else(|| Some(std::ffi::OsString::from(".COM;.EXE;.BAT;.CMD")));
+    #[cfg(not(windows))]
+    let pathext: Option<std::ffi::OsString> = None;
+
+    resolve_stdio_command_with_pathext(command, project_root, search_path, pathext.as_deref())
 }
 
 pub struct RmcpTransport {
@@ -1918,5 +1966,53 @@ mod tests {
         assert!(matches!(err, Error::Mcp { ref server_id, .. } if server_id == "alpha"));
         assert_eq!(calls_a.load(Ordering::SeqCst), 1);
         assert_eq!(calls_b.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn resolve_stdio_command_with_pathext_resolves_in_order_and_enforces_workspace_boundary() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project_root = tmp.path().join("project");
+        std::fs::create_dir_all(&project_root).unwrap();
+
+        let bin_dir = tmp.path().join("bin");
+        let tool_exe = bin_dir.join("tool.EXE");
+        let tool_cmd = bin_dir.join("tool.CMD");
+        write_executable(&tool_exe);
+        write_executable(&tool_cmd);
+
+        let search_path = std::env::join_paths([&bin_dir]).unwrap();
+        let resolved_exe = super::resolve_stdio_command_with_pathext(
+            "tool",
+            &project_root,
+            Some(&search_path),
+            Some(std::ffi::OsStr::new(".COM;.EXE;.CMD")),
+        )
+        .unwrap();
+        assert_eq!(resolved_exe, std::fs::canonicalize(&tool_exe).unwrap());
+
+        let resolved_cmd = super::resolve_stdio_command_with_pathext(
+            "tool",
+            &project_root,
+            Some(&search_path),
+            Some(std::ffi::OsStr::new(".CMD;.EXE")),
+        )
+        .unwrap();
+        assert_eq!(resolved_cmd, std::fs::canonicalize(&tool_cmd).unwrap());
+
+        let ws_bin = project_root.join("bin");
+        let ws_tool = ws_bin.join("ws-tool.EXE");
+        write_executable(&ws_tool);
+        let ws_search = std::env::join_paths([&ws_bin]).unwrap();
+        let err = super::resolve_stdio_command_with_pathext(
+            "ws-tool",
+            &project_root,
+            Some(&ws_search),
+            Some(std::ffi::OsStr::new(".COM;.EXE;.CMD")),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, Error::Security { .. }),
+            "expected Error::Security, got {err:?}"
+        );
     }
 }

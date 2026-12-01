@@ -87,6 +87,7 @@ async fn live_run_to_completion_echoes_stdin() {
             if let Ok(mut guard) = output_lines.lock() {
                 guard.push(line);
             }
+            Ok(())
         })
         .await;
 

@@ -1399,20 +1399,21 @@ impl AgentDriver for CliContainerDriver {
             };
 
             let decoder = Mutex::new(CliStreamDecoder::new());
-            let emit_decoded = |lines: Vec<DecodedLine>| {
+            let emit_decoded = |lines: Vec<DecodedLine>| -> Result<()> {
                 for line in lines {
-                    let _ = stream.emit(StreamEvent {
+                    stream.emit(StreamEvent {
                         timestamp: Timestamp::now(),
                         step_number: Some(inv.step_number),
                         stage_index: Some(inv.stage_index),
                         agent_id: Some(inv.agent.agent_id.clone()),
                         kind: line.kind,
                         text: line.text,
-                    });
+                    })?;
                 }
+                Ok(())
             };
-            let on_output = |line: String| {
-                let _ = stream.emit_raw(&inv.run_id, &inv.agent.agent_id, &line);
+            let on_output = |line: String| -> Result<()> {
+                stream.emit_raw(&inv.run_id, &inv.agent.agent_id, &line)?;
                 let decoded = match decoder.lock() {
                     Ok(mut d) => d.decode(&line),
                     Err(_) => vec![DecodedLine {
@@ -1420,7 +1421,7 @@ impl AgentDriver for CliContainerDriver {
                         text: line,
                     }],
                 };
-                emit_decoded(decoded);
+                emit_decoded(decoded)
             };
 
             let run_res = tokio::time::timeout(
@@ -1432,10 +1433,6 @@ impl AgentDriver for CliContainerDriver {
                 ),
             )
             .await;
-
-            if let Ok(mut d) = decoder.lock() {
-                emit_decoded(d.finish());
-            }
 
             let exit_res = match run_res {
                 Ok(res) => res,
@@ -1450,6 +1447,9 @@ impl AgentDriver for CliContainerDriver {
 
             self.backend.remove(&name).await?;
             let exit_status = exit_res?;
+            if let Ok(mut d) = decoder.lock() {
+                emit_decoded(d.finish())?;
+            }
             if exit_status.code != 0 {
                 let _ = remove_report_path(&report_path);
                 return Err(Error::Agent {
@@ -4641,5 +4641,38 @@ mod tests {
         assert_eq!(attempts_503.load(Ordering::SeqCst), 2);
         assert_eq!(report.status, ReportStatus::Complete);
         assert_eq!(report.summary, "Recovered after 503");
+    }
+
+    #[tokio::test]
+    async fn cli_driver_surfaces_stream_emit_error() {
+        let tmp = TempDir::new().unwrap();
+        let hub = LiveStreamHub::new(
+            tmp.path().join("logs"),
+            LiveStreamConfig::default(),
+            Arc::new(SecretRedactor::new()),
+        )
+        .unwrap();
+        let mcp = McpGatekeeper::new();
+        let secrets = Arc::new(crate::security::InMemorySecretStore::new());
+        let backend = Arc::new(crate::docker::MockContainerBackend::new());
+
+        backend.set_run_script(Box::new(|_spec, _stdin| {
+            (vec!["line from cli".to_string()], 0)
+        }));
+        hub.close_writer_for_test();
+
+        let driver = CliContainerDriver::new(backend.clone(), secrets, tmp.path().to_path_buf());
+        let inv = sample_cli_invocation("cli-emit-err", WorkspaceMount::ReadOnly, 30, None);
+        let container_name = cli_container_name(&inv.run_id, &inv.agent.agent_id);
+
+        let err = driver.run_turn(&inv, &mcp, &hub).await.unwrap_err();
+        assert!(
+            matches!(err, Error::Security { .. }),
+            "expected Error::Security, got {err:?}"
+        );
+        assert_eq!(
+            backend.inspect(&container_name).await.unwrap(),
+            crate::docker::ContainerState::Missing
+        );
     }
 }
