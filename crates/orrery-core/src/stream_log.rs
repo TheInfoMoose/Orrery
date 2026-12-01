@@ -83,7 +83,11 @@ struct LogWriter {
     file: Option<File>,
     raw_sizes: HashMap<PathBuf, u64>,
     kept_error: Option<String>,
-    shared_error: Arc<Mutex<Option<String>>>,
+    error_broadcasted: bool,
+    ring: Arc<Mutex<VecDeque<StreamEvent>>>,
+    ring_capacity: usize,
+    redactor: Arc<SecretRedactor>,
+    sender: broadcast::Sender<StreamEvent>,
 }
 
 impl LogWriter {
@@ -91,8 +95,29 @@ impl LogWriter {
         if self.kept_error.is_none() {
             let msg = format!("{}: {err}", path.display());
             self.kept_error = Some(msg.clone());
-            if let Ok(mut slot) = self.shared_error.lock() {
-                *slot = Some(msg.clone());
+            if !self.error_broadcasted {
+                self.error_broadcasted = true;
+                let text = self
+                    .redactor
+                    .redact(&format!("live stream log write failed: {msg}"))
+                    .unwrap_or_else(|_| "live stream log write failed".to_string());
+                let err_event = StreamEvent {
+                    timestamp: Timestamp::now(),
+                    step_number: None,
+                    stage_index: None,
+                    agent_id: None,
+                    kind: StreamEventKind::Error,
+                    text,
+                };
+                if self.ring_capacity > 0
+                    && let Ok(mut ring) = self.ring.lock()
+                {
+                    if ring.len() >= self.ring_capacity {
+                        ring.pop_front();
+                    }
+                    ring.push_back(err_event.clone());
+                }
+                let _ = self.sender.send(err_event);
             }
         }
     }
@@ -238,10 +263,9 @@ pub struct LiveStreamHub {
     log_dir: PathBuf,
     config: LiveStreamConfig,
     redactor: Arc<SecretRedactor>,
-    ring: Mutex<VecDeque<StreamEvent>>,
+    ring: Arc<Mutex<VecDeque<StreamEvent>>>,
     writer_tx: Mutex<Option<mpsc::Sender<WriterMsg>>>,
     writer_handle: Option<JoinHandle<()>>,
-    write_error: Arc<Mutex<Option<String>>>,
     sender: broadcast::Sender<StreamEvent>,
 }
 
@@ -268,12 +292,18 @@ impl LiveStreamHub {
             }
         };
 
+        let ring = Arc::new(Mutex::new(VecDeque::with_capacity(config.ring_capacity)));
+        let channel_capacity = config.ring_capacity.max(1);
+        let (sender, _) = broadcast::channel(channel_capacity);
+
         let (tx, rx) = mpsc::channel::<WriterMsg>();
         let writer_log_dir = log_dir.clone();
         let max_file_bytes = config.max_file_bytes;
         let max_files = config.max_files;
-        let write_error = Arc::new(Mutex::new(None));
-        let shared_error = Arc::clone(&write_error);
+        let ring_capacity = config.ring_capacity;
+        let writer_ring = Arc::clone(&ring);
+        let writer_redactor = Arc::clone(&redactor);
+        let writer_sender = sender.clone();
         let writer_handle = thread::Builder::new()
             .name("orrery-log-writer".into())
             .spawn(move || {
@@ -285,7 +315,11 @@ impl LiveStreamHub {
                     file: None,
                     raw_sizes: HashMap::new(),
                     kept_error: None,
-                    shared_error,
+                    error_broadcasted: false,
+                    ring: writer_ring,
+                    ring_capacity,
+                    redactor: writer_redactor,
+                    sender: writer_sender,
                 };
                 while let Ok(msg) = rx.recv() {
                     match msg {
@@ -302,17 +336,13 @@ impl LiveStreamHub {
                 source,
             })?;
 
-        let channel_capacity = config.ring_capacity.max(1);
-        let (sender, _) = broadcast::channel(channel_capacity);
-
         Ok(Self {
             log_dir,
             config,
             redactor,
-            ring: Mutex::new(VecDeque::with_capacity(config.ring_capacity)),
+            ring,
             writer_tx: Mutex::new(Some(tx)),
             writer_handle: Some(writer_handle),
-            write_error,
             sender,
         })
     }
@@ -349,38 +379,6 @@ impl LiveStreamHub {
         }
 
         let _ = self.sender.send(event);
-
-        let write_err = {
-            let mut slot = self.write_error.lock().map_err(|_| Error::Security {
-                message: "LiveStreamHub lock poisoned".into(),
-            })?;
-            slot.take()
-        };
-
-        if let Some(msg) = write_err {
-            let err_event = StreamEvent {
-                timestamp: Timestamp::now(),
-                step_number: None,
-                stage_index: None,
-                agent_id: None,
-                kind: StreamEventKind::Error,
-                text: self
-                    .redactor
-                    .redact(&format!("live stream log write failed: {msg}"))?,
-            };
-            {
-                let mut ring = self.ring.lock().map_err(|_| Error::Security {
-                    message: "LiveStreamHub lock poisoned".into(),
-                })?;
-                if self.config.ring_capacity > 0 {
-                    if ring.len() >= self.config.ring_capacity {
-                        ring.pop_front();
-                    }
-                    ring.push_back(err_event.clone());
-                }
-            }
-            let _ = self.sender.send(err_event);
-        }
 
         Ok(())
     }
@@ -455,6 +453,13 @@ impl LiveStreamHub {
 
     pub fn redactor(&self) -> &Arc<SecretRedactor> {
         &self.redactor
+    }
+
+    #[cfg(test)]
+    pub(crate) fn close_writer_for_test(&self) {
+        if let Ok(mut guard) = self.writer_tx.lock() {
+            let _ = guard.take();
+        }
     }
 }
 
@@ -553,7 +558,7 @@ impl LogFollower {
         }
     }
 
-    pub fn poll(&mut self) -> Result<Vec<String>> {
+    fn drain_current_file(&mut self) -> Result<()> {
         if let Some(file) = self.file.as_mut() {
             file.seek(SeekFrom::Start(self.offset))
                 .map_err(|source| Error::Io {
@@ -568,10 +573,60 @@ impl LogFollower {
                 })?;
             self.offset += read_bytes as u64;
         }
+        Ok(())
+    }
+
+    pub fn poll(&mut self) -> Result<Vec<String>> {
+        self.drain_current_file()?;
 
         match fs::metadata(&self.path) {
             Ok(meta) => {
-                if self.file.is_none() || meta.ino() != self.ino || meta.len() < self.offset {
+                let rotated = self.file.is_some() && meta.ino() != self.ino;
+                let truncated =
+                    self.file.is_some() && meta.ino() == self.ino && meta.len() < self.offset;
+                if self.file.is_none() || rotated || truncated {
+                    if rotated {
+                        self.drain_current_file()?;
+                        if let Some(log_dir) = self.path.parent() {
+                            let mut found_idx = None;
+                            for idx in 1..=9 {
+                                let rot_path = rotated_log_path(log_dir, idx);
+                                match fs::metadata(&rot_path) {
+                                    Ok(rot_meta) if rot_meta.ino() == self.ino => {
+                                        found_idx = Some(idx);
+                                        break;
+                                    }
+                                    Ok(_) => {}
+                                    Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                                    Err(source) => {
+                                        return Err(Error::Io {
+                                            path: rot_path,
+                                            source,
+                                        });
+                                    }
+                                }
+                            }
+
+                            let intermediate = match found_idx {
+                                Some(k) => 1..k,
+                                None => 1..10,
+                            };
+                            for idx in intermediate.rev() {
+                                let rot_path = rotated_log_path(log_dir, idx);
+                                match fs::read(&rot_path) {
+                                    Ok(bytes) => self.partial.extend_from_slice(&bytes),
+                                    Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                                    Err(source) => {
+                                        return Err(Error::Io {
+                                            path: rot_path,
+                                            source,
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     match File::open(&self.path) {
                         Ok(mut file) => {
                             let open_meta = file.metadata().map_err(|source| Error::Io {
@@ -1358,5 +1413,105 @@ mod tests {
         hub.flush().unwrap();
 
         assert!(!dir.path().join(RAW_DIR).exists());
+    }
+
+    #[test]
+    fn writer_error_emits_on_final_event_without_second_emit() {
+        let dir = TempDir::new().expect("tempdir");
+        let hub = LiveStreamHub::new(
+            dir.path().to_path_buf(),
+            LiveStreamConfig::default(),
+            Arc::new(SecretRedactor::new()),
+        )
+        .expect("create hub");
+        let mut rx = hub.subscribe();
+        fs::create_dir(dir.path().join(LOG_FILE)).expect("create blocking directory");
+
+        hub.emit(StreamEvent::notice("final")).expect("emit final");
+        let err = hub.flush().expect_err("flush should return Err");
+        assert!(matches!(err, crate::Error::Io { .. }));
+
+        let recent = hub.recent(10).expect("recent");
+        let recent_errors: Vec<&StreamEvent> = recent
+            .iter()
+            .filter(|e| e.kind == StreamEventKind::Error)
+            .collect();
+        assert_eq!(recent_errors.len(), 1);
+        assert!(
+            recent_errors[0]
+                .text
+                .starts_with("live stream log write failed: "),
+            "unexpected recent error text: {}",
+            recent_errors[0].text
+        );
+
+        let mut received = Vec::new();
+        while let Ok(ev) = rx.try_recv() {
+            received.push(ev);
+        }
+        let sub_errors: Vec<&StreamEvent> = received
+            .iter()
+            .filter(|e| e.kind == StreamEventKind::Error)
+            .collect();
+        assert_eq!(sub_errors.len(), 1);
+        assert!(
+            sub_errors[0]
+                .text
+                .starts_with("live stream log write failed: "),
+            "unexpected subscriber error text: {}",
+            sub_errors[0].text
+        );
+    }
+
+    #[test]
+    fn log_follower_captures_old_inode_tail_and_multi_rotation() {
+        let dir = TempDir::new().expect("tempdir");
+        let log_path = dir.path().join(LOG_FILE);
+        fs::write(&log_path, "initial\n").expect("write initial");
+
+        let mut follower = LogFollower::new(dir.path()).expect("new follower");
+
+        let mut f = OpenOptions::new()
+            .append(true)
+            .open(&log_path)
+            .expect("open original log");
+        f.write_all(b"old-tail\n").expect("append old-tail");
+        f.flush().expect("flush");
+        drop(f);
+
+        let rot1 = rotated_log_path(dir.path(), 1);
+        let rot2 = rotated_log_path(dir.path(), 2);
+        fs::rename(&log_path, &rot1).expect("rotate original to .1");
+        fs::write(&log_path, "mid-1\n").expect("write mid-1");
+        fs::rename(&rot1, &rot2).expect("rotate .1 to .2");
+        fs::rename(&log_path, &rot1).expect("rotate mid-1 to .1");
+        fs::write(&log_path, "current-2\n").expect("write current-2");
+
+        assert_eq!(
+            follower.poll().expect("poll across multi-rotation"),
+            vec![
+                "old-tail".to_string(),
+                "mid-1".to_string(),
+                "current-2".to_string(),
+            ]
+        );
+        assert!(follower.poll().expect("second poll").is_empty());
+    }
+
+    #[test]
+    fn close_writer_for_test_stops_emit_and_emit_raw() {
+        let dir = TempDir::new().expect("tempdir");
+        let hub = make_hub(&dir);
+        hub.close_writer_for_test();
+
+        let emit_err = hub
+            .emit(StreamEvent::notice("after close"))
+            .expect_err("emit should fail after writer closed");
+        assert!(matches!(emit_err, crate::Error::Security { .. }));
+
+        let raw_err = hub
+            .emit_raw(&Uuid::from_u128(1), "agy-a", "raw line")
+            .expect_err("emit_raw should fail after writer closed");
+        assert!(matches!(raw_err, crate::Error::Security { .. }));
     }
 }
