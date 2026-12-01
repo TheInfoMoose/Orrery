@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0129"
 type = "task"
 title = "Add LazySecretStore, Backends::real_with_config_home, and run_tui_with_config_home (BUG-0048)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-01T03:18:49Z"
-updated_at = "2026-12-01T03:18:49Z"
+updated_at = "2026-12-01T03:28:43Z"
 source_ref = "STEP 200"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 4
 iteration_count = 1
+last_timer_session = "TASK-0129@2026-12-01T03:24:40Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-01"
+commit = "db60333"
+summary = "STEP 200: Add `LazySecretStore`, `Backends::real_with_config_home`, and `run_tui_with_config_home` (`BUG-0048`) (phased check PASS)"
