@@ -887,7 +887,7 @@ created_at = "2026-12-01T21:36:05Z"
 [[items.tasks]]
 id = "TASK-0153"
 title = "Track per-round Dispatch allocations for non-Validator stages in reconstruct_step_history while preserving full Validator fanout checks (BUG-0074)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-01T21:36:05Z"
 
