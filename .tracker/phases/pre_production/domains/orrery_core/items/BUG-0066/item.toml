@@ -1,0 +1,17 @@
+[item]
+id = "BUG-0066"
+type = "bug"
+title = "Shut down already-connected MCP transports when build_engine fails mid-setup"
+status = "pending"
+severity = "low"
+scope_ref = "orrery_core"
+created_at = "2026-12-01T04:12:48Z"
+updated_at = "2026-12-01T04:13:32Z"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []
