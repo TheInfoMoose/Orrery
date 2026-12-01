@@ -232,7 +232,7 @@ created_at = "2026-12-01T12:08:34Z"
 [[items.tasks]]
 id = "TASK-0144"
 title = "Replace plain-text {:?} formatting in CLI output (BUG-0054) and add logs --follow, run --step, exit-130, and reset unit tests (TASK-0006)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-01T12:08:34Z"
 
