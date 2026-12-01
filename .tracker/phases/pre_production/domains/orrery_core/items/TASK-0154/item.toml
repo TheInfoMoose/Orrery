@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0154"
 type = "task"
 title = "Run on_halt when on_step_pass halts after PassCheck/StepPassHook Approve (BUG-0075) and clear pending_notes/reset_last_stage_run before pre-hook save (BUG-0076)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-01T21:36:05Z"
-updated_at = "2026-12-01T21:36:05Z"
+updated_at = "2026-12-01T21:47:37Z"
 source_ref = "STEP 222"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 4
 iteration_count = 1
+last_timer_session = "TASK-0154@2026-12-01T21:43:24Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-01"
+commit = "a1ef30a"
+summary = "STEP 222: Run `on_halt` on Post-Approval `on_step_pass` Halt & Clear Stale Notes Before Halt Hook (`BUG-0075`, `BUG-0076`) (phased check PASS)"

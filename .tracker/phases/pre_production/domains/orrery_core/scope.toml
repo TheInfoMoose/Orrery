@@ -894,7 +894,7 @@ created_at = "2026-12-01T21:36:05Z"
 [[items.tasks]]
 id = "TASK-0154"
 title = "Run on_halt when on_step_pass halts after PassCheck/StepPassHook Approve (BUG-0075) and clear pending_notes/reset_last_stage_run before pre-hook save (BUG-0076)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-01T21:36:05Z"
 
