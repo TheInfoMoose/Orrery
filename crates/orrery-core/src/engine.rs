@@ -65,8 +65,8 @@ fn retries_exhausted_reason(max_step_retries: usize, notes: &[String]) -> String
 }
 
 fn push_step_note(state: &mut WorkflowCheckpoint, step_state: &mut StepRunState, note: String) {
-    state.pending_notes.push(note.clone());
     step_state.notes.push(note);
+    state.pending_notes = step_state.notes.clone();
 }
 
 pub struct DriverSet {
@@ -811,14 +811,7 @@ impl WorkflowEngine {
                     step,
                     self.run_orchestrator_turn(&state, step, &stage_summaries, &turn_notes)
                 ) {
-                    Ok(report) => {
-                        if !state.pending_notes.is_empty() || state.reset_last_stage_run {
-                            state.pending_notes.clear();
-                            state.reset_last_stage_run = false;
-                            self.ctx.checkpoints.save_state(&state)?;
-                        }
-                        report
-                    }
+                    Ok(report) => report,
                     Err(Error::Report { message }) => {
                         if let Some(outcome) = race_cancel!(
                             self,
@@ -1008,6 +1001,8 @@ impl WorkflowEngine {
                                 step_state.last_stage_run = Some(target_stage);
                                 step_state.history.push(record);
                                 state.active_stage_index = None;
+                                state.pending_notes.clear();
+                                state.reset_last_stage_run = false;
                                 self.ctx.checkpoints.save_state(&state)?;
                             }
                             StageTurnOutcome::ProtocolViolation(msg) => {
@@ -1430,6 +1425,8 @@ impl WorkflowEngine {
         state.step_statuses[step_state.step_idx] = StepStatus::AwaitingOperator;
         state.active_stage_index = None;
         state.awaiting_reason = Some(reason.clone());
+        state.pending_notes.clear();
+        state.reset_last_stage_run = false;
         self.emit_event(EngineEvent::PhaseChanged(EnginePhase::AwaitingOperator));
         self.emit_event(EngineEvent::StepStatusChanged {
             step_number: step_state.step_number,
@@ -1484,6 +1481,8 @@ impl WorkflowEngine {
                 state.step_statuses[step_state.step_idx] = StepStatus::AwaitingOperator;
                 state.active_stage_index = None;
                 state.awaiting_reason = Some(hook_reason.clone());
+                state.pending_notes.clear();
+                state.reset_last_stage_run = false;
                 self.ctx.checkpoints.save_state(state)?;
                 self.emit_event(EngineEvent::StepStatusChanged {
                     step_number: step_state.step_number,
@@ -1920,6 +1919,15 @@ impl WorkflowEngine {
         let mut history: Vec<StageTurnRecord> = Vec::new();
         let mut current_group: Option<(usize, StageTurnRecord)> = None;
 
+        let is_complete_stage_turn = |record: &StageTurnRecord| {
+            record.expected_agents.iter().all(|expected| {
+                record
+                    .statuses
+                    .iter()
+                    .any(|(agent_id, _)| agent_id == expected)
+            })
+        };
+
         for stamped in reports {
             if stamped.stage_index == 0 {
                 continue;
@@ -1928,7 +1936,9 @@ impl WorkflowEngine {
                 *r == stamped.round && rec.stage_index == stamped.stage_index
             });
             if !same_group {
-                if let Some((_, record)) = current_group.take() {
+                if let Some((_, record)) = current_group.take()
+                    && is_complete_stage_turn(&record)
+                {
                     history.push(record);
                 }
                 let Some(stage_cfg) = self.ctx.project.stages.get(stamped.stage_index) else {
@@ -1951,7 +1961,9 @@ impl WorkflowEngine {
             }
         }
 
-        if let Some((_, record)) = current_group {
+        if let Some((_, record)) = current_group
+            && is_complete_stage_turn(&record)
+        {
             history.push(record);
         }
 
@@ -2241,7 +2253,21 @@ impl WorkflowEngine {
         drop(lease);
 
         let mut statuses = Vec::with_capacity(turn_results.len());
-        let mut turn_error: Option<Error> = None;
+        let mut fatal_error: Option<Error> = None;
+        let mut report_error: Option<String> = None;
+
+        let mut record_turn_error = |err: Error| match err {
+            Error::Report { message } => {
+                if report_error.is_none() {
+                    report_error = Some(message);
+                }
+            }
+            other => {
+                if fatal_error.is_none() {
+                    fatal_error = Some(other);
+                }
+            }
+        };
 
         for res in turn_results {
             match res {
@@ -2254,18 +2280,12 @@ impl WorkflowEngine {
                         &agent_id,
                         &report,
                     ) {
-                        if turn_error.is_none() {
-                            turn_error = Some(err);
-                        }
+                        record_turn_error(err);
                     } else {
                         statuses.push((agent_id, report.status));
                     }
                 }
-                Err(err) => {
-                    if turn_error.is_none() {
-                        turn_error = Some(err);
-                    }
-                }
+                Err(err) => record_turn_error(err),
             }
         }
 
@@ -2281,16 +2301,19 @@ impl WorkflowEngine {
             }
         }
 
-        match turn_error {
-            None => Ok(StageTurnOutcome::Completed(StageTurnRecord {
-                stage_index,
-                kind: role.kind,
-                expected_agents: stage_cfg.agent_ids.clone(),
-                statuses,
-            })),
-            Some(Error::Report { message }) => Ok(StageTurnOutcome::ProtocolViolation(message)),
-            Some(err) => Err(err),
+        if let Some(err) = fatal_error {
+            return Err(err);
         }
+        if let Some(message) = report_error {
+            return Ok(StageTurnOutcome::ProtocolViolation(message));
+        }
+
+        Ok(StageTurnOutcome::Completed(StageTurnRecord {
+            stage_index,
+            kind: role.kind,
+            expected_agents: stage_cfg.agent_ids.clone(),
+            statuses,
+        }))
     }
 
     fn stamp_and_save_report(
@@ -8719,5 +8742,488 @@ mod tests {
             "expected Error::TomlDe, got: {err:?}"
         );
         assert_eq!(init_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn cancel_during_stage_after_reject_preserves_pending_notes_and_reset_flag() {
+        struct BlockingStageDriver {
+            stage_started: Arc<tokio::sync::Notify>,
+        }
+
+        #[async_trait::async_trait]
+        impl AgentDriver for BlockingStageDriver {
+            async fn run_turn(
+                &self,
+                inv: &AgentInvocation,
+                _mcp: &McpGatekeeper,
+                _stream: &LiveStreamHub,
+            ) -> crate::Result<AgentReport> {
+                if inv.stage_index == 0 {
+                    Ok(dispatch_report(1, "imp", "Fix edge case"))
+                } else {
+                    self.stage_started.notify_one();
+                    std::future::pending::<()>().await;
+                    unreachable!()
+                }
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let make_ctx = || {
+            let mut ctx = test_context(
+                dir.path(),
+                &[
+                    (RoleKind::Orchestrator, &["orch"]),
+                    (RoleKind::Implementer, &["imp"]),
+                ],
+            );
+            ctx.project.validation_mode = ValidationMode::GateAndOperator;
+            ctx.project.max_step_retries = 1;
+            ctx
+        };
+
+        // Run 1: reach PassCheck and halt awaiting operator decision.
+        let mut ctx1 = make_ctx();
+        let checkpoints = ctx1.checkpoints.clone();
+        let mock1 = attach_mock_driver(&mut ctx1);
+        mock1.push("orch", Ok(dispatch_report(1, "imp", "Implement step 1")));
+        mock1.push("imp", Ok(complete_report()));
+        mock1.push("orch", Ok(step_passed_report()));
+
+        let engine1 = WorkflowEngine::new(ctx1).unwrap();
+        let outcome1 = engine1
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            outcome1,
+            RunOutcome::AwaitingOperator { step_number: 1, .. }
+        ));
+
+        // Record PassCheck rejection, then cancel during the subsequent stage turn.
+        let mut st = checkpoints.load_state().unwrap().unwrap();
+        st.operator_decision = Some(OperatorDecision::Reject {
+            feedback: "fix stage cancel edge case".to_string(),
+        });
+        checkpoints.save_state(&st).unwrap();
+
+        let mut ctx2 = make_ctx();
+        let stage_started = Arc::new(tokio::sync::Notify::new());
+        let blocking: Arc<dyn AgentDriver> = Arc::new(BlockingStageDriver {
+            stage_started: Arc::clone(&stage_started),
+        });
+        ctx2.drivers = DriverSet {
+            chat: Arc::clone(&blocking),
+            cli: blocking,
+        };
+        let engine2 = WorkflowEngine::new(ctx2).unwrap();
+        let cancel = CancellationToken::new();
+        let cancel_trigger = cancel.clone();
+        tokio::spawn(async move {
+            stage_started.notified().await;
+            cancel_trigger.cancel();
+        });
+        let outcome2 = engine2
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                cancel,
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome2, RunOutcome::Interrupted);
+
+        let interrupted_state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(interrupted_state.step_statuses[0], StepStatus::InProgress);
+        assert_eq!(interrupted_state.retry_count, 1);
+        assert!(interrupted_state.reset_last_stage_run);
+        assert!(
+            interrupted_state
+                .pending_notes
+                .iter()
+                .any(|n| n.contains("operator rejected: fix stage cancel edge case")),
+            "pending_notes missing rejection after stage cancel: {:?}",
+            interrupted_state.pending_notes
+        );
+
+        // Run 3: resume; orchestrator sees rejection note and stage 1 dispatch is Forward (retry_count stays 1).
+        let mut ctx3 = make_ctx();
+        let mock3 = attach_mock_driver(&mut ctx3);
+        mock3.push("orch", Ok(dispatch_report(1, "imp", "Fix edge case")));
+        mock3.push("imp", Ok(complete_report()));
+        mock3.push("orch", Ok(step_passed_report()));
+
+        let engine3 = WorkflowEngine::new(ctx3).unwrap();
+        let outcome3 = engine3
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            outcome3,
+            RunOutcome::AwaitingOperator { step_number: 1, .. }
+        ));
+
+        let invocations = mock3.invocations();
+        assert!(
+            invocations[0]
+                .user_prompt
+                .contains("operator rejected: fix stage cancel edge case"),
+            "resumed orchestrator prompt missing rejection note: {}",
+            invocations[0].user_prompt
+        );
+
+        let final_state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(final_state.retry_count, 1);
+        assert!(final_state.pending_notes.is_empty());
+        assert!(!final_state.reset_last_stage_run);
+    }
+
+    #[tokio::test]
+    async fn orchestrator_report_error_syncs_pending_notes_without_stale_entries() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct ReportErrThenBlockDriver {
+            calls: AtomicUsize,
+            second_round_started: Arc<tokio::sync::Notify>,
+            prompts: std::sync::Mutex<Vec<String>>,
+        }
+
+        #[async_trait::async_trait]
+        impl AgentDriver for ReportErrThenBlockDriver {
+            async fn run_turn(
+                &self,
+                inv: &AgentInvocation,
+                _mcp: &McpGatekeeper,
+                _stream: &LiveStreamHub,
+            ) -> crate::Result<AgentReport> {
+                self.prompts.lock().unwrap().push(inv.user_prompt.clone());
+                let call = self.calls.fetch_add(1, Ordering::SeqCst);
+                if call == 0 {
+                    Err(Error::Report {
+                        message: "malformed orchestrator report".to_string(),
+                    })
+                } else {
+                    self.second_round_started.notify_one();
+                    std::future::pending::<()>().await;
+                    unreachable!()
+                }
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let make_ctx = || {
+            let mut ctx = test_context(
+                dir.path(),
+                &[
+                    (RoleKind::Orchestrator, &["orch"]),
+                    (RoleKind::Implementer, &["imp"]),
+                ],
+            );
+            ctx.project.validation_mode = ValidationMode::GateAndOperator;
+            ctx.project.max_step_retries = 2;
+            ctx
+        };
+
+        // Run 1: reach PassCheck and reject so pending_notes and reset_last_stage_run are persisted.
+        let mut ctx1 = make_ctx();
+        let checkpoints = ctx1.checkpoints.clone();
+        let mock1 = attach_mock_driver(&mut ctx1);
+        mock1.push("orch", Ok(dispatch_report(1, "imp", "Implement step 1")));
+        mock1.push("imp", Ok(complete_report()));
+        mock1.push("orch", Ok(step_passed_report()));
+
+        let engine1 = WorkflowEngine::new(ctx1).unwrap();
+        let outcome1 = engine1
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            outcome1,
+            RunOutcome::AwaitingOperator { step_number: 1, .. }
+        ));
+
+        let mut st = checkpoints.load_state().unwrap().unwrap();
+        st.operator_decision = Some(OperatorDecision::Reject {
+            feedback: "stale pre-turn rejection".to_string(),
+        });
+        checkpoints.save_state(&st).unwrap();
+
+        // Run 2: orchestrator returns Error::Report on first turn, then blocks on second turn.
+        let mut ctx2 = make_ctx();
+        let second_round_started = Arc::new(tokio::sync::Notify::new());
+        let driver = Arc::new(ReportErrThenBlockDriver {
+            calls: AtomicUsize::new(0),
+            second_round_started: Arc::clone(&second_round_started),
+            prompts: std::sync::Mutex::new(Vec::new()),
+        });
+        let dyn_driver: Arc<dyn AgentDriver> = driver.clone();
+        ctx2.drivers = DriverSet {
+            chat: Arc::clone(&dyn_driver),
+            cli: dyn_driver,
+        };
+        let engine2 = WorkflowEngine::new(ctx2).unwrap();
+        let cancel = CancellationToken::new();
+        let cancel_trigger = cancel.clone();
+        tokio::spawn(async move {
+            second_round_started.notified().await;
+            cancel_trigger.cancel();
+        });
+
+        let outcome2 = engine2
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                cancel,
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome2, RunOutcome::Interrupted);
+
+        let saved = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(
+            saved.pending_notes.len(),
+            1,
+            "notes: {:?}",
+            saved.pending_notes
+        );
+        assert!(
+            saved.pending_notes[0].contains("protocol violation: malformed orchestrator report"),
+            "unexpected pending note: {:?}",
+            saved.pending_notes
+        );
+        assert!(
+            !saved
+                .pending_notes
+                .iter()
+                .any(|n| n.contains("stale pre-turn rejection")),
+            "stale pre-turn note should have been cleared: {:?}",
+            saved.pending_notes
+        );
+        assert!(
+            saved.reset_last_stage_run,
+            "reset_last_stage_run should remain true until a stage commits"
+        );
+
+        let prompts = driver.prompts.lock().unwrap();
+        assert_eq!(prompts.len(), 2);
+        assert!(prompts[0].contains("stale pre-turn rejection"));
+        assert!(prompts[1].contains("protocol violation: malformed orchestrator report"));
+        assert!(!prompts[1].contains("stale pre-turn rejection"));
+    }
+
+    #[tokio::test]
+    async fn parallel_stage_fatal_error_beats_report_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_context(
+            dir.path(),
+            &[
+                (RoleKind::Orchestrator, &["orch"]),
+                (RoleKind::Implementer, &["imp-1", "imp-2"]),
+                (RoleKind::Validator, &["val"]),
+            ],
+        );
+        set_max_concurrency(&mut ctx, 2);
+
+        let mock = attach_mock_driver(&mut ctx);
+        mock.push(
+            "orch",
+            Ok(dispatch_two_implementers(Vec::new(), Vec::new())),
+        );
+        mock.push(
+            "imp-1",
+            Err(Error::Report {
+                message: "imp-1 returned malformed report".to_string(),
+            }),
+        );
+        mock.push(
+            "imp-2",
+            Err(Error::Io {
+                path: dir.path().join("imp-2.log"),
+                source: std::io::Error::other("imp-2 fatal io error"),
+            }),
+        );
+
+        let engine = WorkflowEngine::new(ctx).unwrap();
+        let err = engine
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .expect_err("fatal error in parallel stage must not be masked by Error::Report");
+        assert!(
+            matches!(err, Error::Io { ref source, .. } if source.to_string().contains("imp-2 fatal io error")),
+            "expected fatal Error::Io, got: {err:?}"
+        );
+        let orch_calls = mock
+            .invocations()
+            .into_iter()
+            .filter(|inv| inv.agent.agent_id == "orch")
+            .count();
+        assert_eq!(
+            orch_calls, 1,
+            "engine must not continue after fatal stage error"
+        );
+    }
+
+    #[tokio::test]
+    async fn reconstruct_step_history_ignores_incomplete_parallel_stage_on_resume() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct PartialParallelThenCancelDriver {
+            orch_calls: AtomicUsize,
+            second_orch_started: Arc<tokio::sync::Notify>,
+        }
+
+        #[async_trait::async_trait]
+        impl AgentDriver for PartialParallelThenCancelDriver {
+            async fn run_turn(
+                &self,
+                inv: &AgentInvocation,
+                _mcp: &McpGatekeeper,
+                _stream: &LiveStreamHub,
+            ) -> crate::Result<AgentReport> {
+                match inv.agent.agent_id.as_str() {
+                    "orch" => {
+                        let call = self.orch_calls.fetch_add(1, Ordering::SeqCst);
+                        if call == 0 {
+                            Ok(dispatch_two_implementers(Vec::new(), Vec::new()))
+                        } else {
+                            self.second_orch_started.notify_one();
+                            std::future::pending::<()>().await;
+                            unreachable!()
+                        }
+                    }
+                    "imp-1" => Ok(complete_report()),
+                    "imp-2" => Err(Error::Report {
+                        message: "imp-2 returned malformed report".to_string(),
+                    }),
+                    other => panic!("unexpected agent {other}"),
+                }
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let make_ctx = || {
+            let mut ctx = test_context(
+                dir.path(),
+                &[
+                    (RoleKind::Orchestrator, &["orch"]),
+                    (RoleKind::Implementer, &["imp-1", "imp-2"]),
+                    (RoleKind::Validator, &["val"]),
+                ],
+            );
+            set_max_concurrency(&mut ctx, 2);
+            ctx.project.max_step_retries = 0;
+            ctx
+        };
+
+        // Run 1: round 1 has imp-1 Ok (persisted) and imp-2 Error::Report; round 2 cancels in orchestrator.
+        let mut ctx1 = make_ctx();
+        let step_id = ctx1.plan.steps[0].id.clone();
+        let checkpoints = ctx1.checkpoints.clone();
+        let second_orch_started = Arc::new(tokio::sync::Notify::new());
+        let driver1: Arc<dyn AgentDriver> = Arc::new(PartialParallelThenCancelDriver {
+            orch_calls: AtomicUsize::new(0),
+            second_orch_started: Arc::clone(&second_orch_started),
+        });
+        ctx1.drivers = DriverSet {
+            chat: Arc::clone(&driver1),
+            cli: driver1,
+        };
+
+        let engine1 = WorkflowEngine::new(ctx1).unwrap();
+        let cancel = CancellationToken::new();
+        let cancel_trigger = cancel.clone();
+        tokio::spawn(async move {
+            second_orch_started.notified().await;
+            cancel_trigger.cancel();
+        });
+        let outcome1 = engine1
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                cancel,
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome1, RunOutcome::Interrupted);
+
+        // imp-1's round-1 report must be persisted on disk.
+        let reports_after_cancel = checkpoints.load_reports_for_id(&step_id, None).unwrap();
+        assert!(
+            reports_after_cancel
+                .iter()
+                .any(|r| r.round == 1 && r.stage_index == 1 && r.agent_id == "imp-1"),
+            "expected imp-1 round-1 report on disk: {reports_after_cancel:?}"
+        );
+
+        // Run 2: resume; dispatching stage 1 must be treated as Forward (retry_count == 0, not exhausted).
+        let mut ctx2 = make_ctx();
+        let mock2 = attach_mock_driver(&mut ctx2);
+        mock2.push(
+            "orch",
+            Ok(dispatch_two_implementers(Vec::new(), Vec::new())),
+        );
+        mock2.push("imp-1", Ok(complete_report()));
+        mock2.push("imp-2", Ok(complete_report()));
+        mock2.push("orch", Ok(dispatch_report(2, "val", "Validate step 1")));
+        mock2.push("val", Ok(confirmed_report()));
+        mock2.push("orch", Ok(step_passed_report()));
+
+        let engine2 = WorkflowEngine::new(ctx2).unwrap();
+        let outcome2 = engine2
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome2, RunOutcome::Completed { steps_passed: 1 });
+
+        let final_state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(
+            final_state.retry_count, 0,
+            "resumed dispatch after incomplete parallel stage must be Forward"
+        );
+
+        // imp-1's round-1 report file remains on disk.
+        let final_reports = checkpoints.load_reports_for_id(&step_id, None).unwrap();
+        assert!(
+            final_reports
+                .iter()
+                .any(|r| r.round == 1 && r.stage_index == 1 && r.agent_id == "imp-1"),
+            "expected imp-1 round-1 report to remain on disk: {final_reports:?}"
+        );
     }
 }
