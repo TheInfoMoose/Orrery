@@ -10,14 +10,14 @@ use orrery_core::config::{
     AgentBackend, AgentConfig, CatalogKind, CatalogSource, ConfigScope, ConfigStore, ExecutionMode,
     HookConfig, HookEvent, HookFailure, InferenceConfig, InferenceLifecycle, InferenceMode,
     McpServerConfig, McpTransportConfig, ProjectConfig, ProjectProfile, RoleConfig, RoleKind,
-    WorkspaceMount, WriteToolSpec, resolve_compose_file,
+    ValidationMode, WorkspaceMount, WriteToolSpec, resolve_compose_file,
 };
 use orrery_core::engine::{Backends, RunOptions, RunOutcome, build_engine};
 use orrery_core::mcp::McpConnector;
 use orrery_core::phase::load_run_plan;
 use orrery_core::plan::{ImplementationPlan, StepKind};
 use orrery_core::security::{KeyringBackend, SecretRedactor, SecretStore, SecretValue};
-use orrery_core::stream_log::{LogFollower, StreamEvent, tail_log};
+use orrery_core::stream_log::{LogFollower, StreamEvent, StreamEventKind, tail_log};
 use orrery_core::{Error, Result};
 use tokio_util::sync::CancellationToken;
 
@@ -57,6 +57,140 @@ fn write_stdout_line(ctx: &mut CliContext, line: &str) -> Result<()> {
         path: PathBuf::from("<stdout>"),
         source,
     })
+}
+
+fn format_validation_mode(mode: ValidationMode) -> &'static str {
+    match mode {
+        ValidationMode::Auto => "auto",
+        ValidationMode::Agents => "agents",
+        ValidationMode::GateAndOperator => "gate-and-operator",
+    }
+}
+
+fn format_execution_mode(mode: ExecutionMode) -> &'static str {
+    match mode {
+        ExecutionMode::Run => "run",
+        ExecutionMode::Loop => "loop",
+    }
+}
+
+fn format_hook_event(event: HookEvent) -> &'static str {
+    match event {
+        HookEvent::StepStart => "start",
+        HookEvent::StepPass => "pass",
+        HookEvent::StepRetry => "retry",
+        HookEvent::Halt => "halt",
+        HookEvent::StepDefer => "defer",
+    }
+}
+
+fn format_role_kind(kind: RoleKind) -> &'static str {
+    match kind {
+        RoleKind::Orchestrator => "orchestrator",
+        RoleKind::Implementer => "implementer",
+        RoleKind::Validator => "validator",
+    }
+}
+
+fn format_inference_mode(mode: InferenceMode) -> &'static str {
+    match mode {
+        InferenceMode::Single => "single",
+        InferenceMode::Router => "router",
+    }
+}
+
+fn format_inference_lifecycle(lifecycle: &InferenceLifecycle) -> String {
+    match lifecycle {
+        InferenceLifecycle::External => "external".to_string(),
+        InferenceLifecycle::Container { name } => format!("container={name}"),
+        InferenceLifecycle::Compose { file, service } => match service {
+            Some(svc) => format!("compose={}, service={svc}", file.display()),
+            None => format!("compose={}", file.display()),
+        },
+    }
+}
+
+fn format_workspace_mount(mount: WorkspaceMount) -> &'static str {
+    match mount {
+        WorkspaceMount::None => "none",
+        WorkspaceMount::ReadOnly => "ro",
+        WorkspaceMount::ReadWrite => "rw",
+    }
+}
+
+fn format_agent_backend(backend: &AgentBackend) -> String {
+    match backend {
+        AgentBackend::LocalModel {
+            inference_id,
+            model,
+            ..
+        } => format!("local-model (inference={inference_id}, model={model})"),
+        AgentBackend::CloudApi {
+            endpoint_url,
+            model,
+            ..
+        } => format!("cloud-api (endpoint={endpoint_url}, model={model})"),
+        AgentBackend::AgentCli {
+            image,
+            workspace_mount,
+            ..
+        } => format!(
+            "agent-cli (image={image}, mount={})",
+            format_workspace_mount(*workspace_mount)
+        ),
+    }
+}
+
+fn format_mcp_transport(transport: &McpTransportConfig) -> String {
+    match transport {
+        McpTransportConfig::Stdio { command, .. } => format!("stdio ({command})"),
+        McpTransportConfig::StreamableHttp { endpoint_url, .. } => {
+            format!("http ({endpoint_url})")
+        }
+    }
+}
+
+fn format_string_list(items: &[String]) -> String {
+    if items.is_empty() {
+        "(none)".to_string()
+    } else {
+        items.join(", ")
+    }
+}
+
+fn format_stream_event_kind(kind: StreamEventKind) -> &'static str {
+    match kind {
+        StreamEventKind::Output => "Output",
+        StreamEventKind::Reasoning => "Reasoning",
+        StreamEventKind::SystemNotice => "SystemNotice",
+        StreamEventKind::ToolCall => "ToolCall",
+        StreamEventKind::ReportSaved => "ReportSaved",
+        StreamEventKind::GateResult => "GateResult",
+        StreamEventKind::Error => "Error",
+    }
+}
+
+fn format_engine_phase(phase: EnginePhase) -> &'static str {
+    match phase {
+        EnginePhase::Idle => "Idle",
+        EnginePhase::OrchestratorTurn => "OrchestratorTurn",
+        EnginePhase::StageTurn => "StageTurn",
+        EnginePhase::Gate => "Gate",
+        EnginePhase::AwaitingOperator => "AwaitingOperator",
+        EnginePhase::Hook => "Hook",
+        EnginePhase::Done => "Done",
+    }
+}
+
+fn format_step_status(status: StepStatus) -> &'static str {
+    match status {
+        StepStatus::Pending => "Pending",
+        StepStatus::InProgress => "InProgress",
+        StepStatus::Passed => "Passed",
+        StepStatus::AwaitingOperator => "AwaitingOperator",
+        StepStatus::Failed => "Failed",
+        StepStatus::Deferred => "Deferred",
+    }
 }
 
 pub async fn dispatch(command: Command, project: &Path, ctx: &mut CliContext) -> Result<u8> {
@@ -212,19 +346,18 @@ fn dispatch_workflow(command: WorkflowCmd, project: &Path, ctx: &mut CliContext)
                 let rendered = serde_json::to_string_pretty(&payload)?;
                 write_stdout_line(ctx, &rendered)?;
             } else {
-                write_stdout_line(ctx, &format!("Validation mode: {effective_mode:?}"))?;
+                write_stdout_line(
+                    ctx,
+                    &format!(
+                        "Validation mode: {}",
+                        format_validation_mode(effective_mode)
+                    ),
+                )?;
                 for (index, stage) in cfg.stages.iter().enumerate() {
-                    let agents_str = if stage.agent_ids.is_empty() {
-                        "(none)".to_string()
-                    } else {
-                        stage.agent_ids.join(", ")
-                    };
+                    let agents_str = format_string_list(&stage.agent_ids);
                     write_stdout_line(
                         ctx,
-                        &format!(
-                            "Stage {index}: role={} agents=[{agents_str}]",
-                            stage.role_id
-                        ),
+                        &format!("Stage {index}: role={} agents={agents_str}", stage.role_id),
                     )?;
                 }
                 for warning in &warnings {
@@ -279,7 +412,10 @@ fn dispatch_workflow(command: WorkflowCmd, project: &Path, ctx: &mut CliContext)
                 }
                 Ok(())
             })?;
-            write_stdout_line(ctx, &format!("Set execution mode to {exec_mode:?}"))?;
+            write_stdout_line(
+                ctx,
+                &format!("Set execution mode to {}", format_execution_mode(exec_mode)),
+            )?;
             Ok(0)
         }
     }
@@ -372,7 +508,10 @@ fn dispatch_hook(command: HookCmd, project: &Path, ctx: &mut CliContext) -> Resu
                 cfg.hooks.set(hook_event, hook_cfg);
                 Ok(())
             })?;
-            write_stdout_line(ctx, &format!("Set hook for {hook_event:?}"))?;
+            write_stdout_line(
+                ctx,
+                &format!("Set hook for {}", format_hook_event(hook_event)),
+            )?;
             Ok(0)
         }
         HookCmd::Clear { event } => {
@@ -381,7 +520,10 @@ fn dispatch_hook(command: HookCmd, project: &Path, ctx: &mut CliContext) -> Resu
                 cfg.hooks.clear(hook_event);
                 Ok(())
             })?;
-            write_stdout_line(ctx, &format!("Cleared hook for {hook_event:?}"))?;
+            write_stdout_line(
+                ctx,
+                &format!("Cleared hook for {}", format_hook_event(hook_event)),
+            )?;
             Ok(0)
         }
     }
@@ -598,8 +740,10 @@ fn dispatch_agent(command: AgentCmd, project: &Path, ctx: &mut CliContext) -> Re
                     write_stdout_line(
                         ctx,
                         &format!(
-                            "{}: {} ({:?})",
-                            agent.agent_id, agent.display_name, agent.backend
+                            "{}: {} ({})",
+                            agent.agent_id,
+                            agent.display_name,
+                            format_agent_backend(&agent.backend)
                         ),
                     )?;
                 }
@@ -617,7 +761,10 @@ fn dispatch_agent(command: AgentCmd, project: &Path, ctx: &mut CliContext) -> Re
                 })?;
             write_stdout_line(ctx, &format!("agent_id: {}", agent.agent_id))?;
             write_stdout_line(ctx, &format!("display_name: {}", agent.display_name))?;
-            write_stdout_line(ctx, &format!("backend: {:?}", agent.backend))?;
+            write_stdout_line(
+                ctx,
+                &format!("backend: {}", format_agent_backend(&agent.backend)),
+            )?;
             if matches!(agent.backend, AgentBackend::AgentCli { .. }) {
                 write_stdout_line(ctx, orrery_core::config::AGENT_CLI_GUARDRAIL_NOTE)?;
             }
@@ -675,8 +822,11 @@ fn dispatch_inference(command: InferenceCmd, project: &Path, ctx: &mut CliContex
                     write_stdout_line(
                         ctx,
                         &format!(
-                            "{}: {} ({:?}, {:?})",
-                            inf.inference_id, inf.endpoint_url, inf.mode, inf.lifecycle
+                            "{}: {} ({}, {})",
+                            inf.inference_id,
+                            inf.endpoint_url,
+                            format_inference_mode(inf.mode),
+                            format_inference_lifecycle(&inf.lifecycle)
                         ),
                     )?;
                 }
@@ -729,7 +879,12 @@ fn dispatch_role(command: RoleCmd, project: &Path, ctx: &mut CliContext) -> Resu
                 for role in &roles {
                     write_stdout_line(
                         ctx,
-                        &format!("{}: {} ({:?})", role.role_id, role.display_name, role.kind),
+                        &format!(
+                            "{}: {} ({})",
+                            role.role_id,
+                            role.display_name,
+                            format_role_kind(role.kind)
+                        ),
                     )?;
                 }
             }
@@ -748,12 +903,18 @@ fn dispatch_role(command: RoleCmd, project: &Path, ctx: &mut CliContext) -> Resu
             let rules = store.load_role_rules(&id)?;
             write_stdout_line(ctx, &format!("role_id: {}", role.role_id))?;
             write_stdout_line(ctx, &format!("display_name: {}", role.display_name))?;
-            write_stdout_line(ctx, &format!("kind: {:?}", role.kind))?;
+            write_stdout_line(ctx, &format!("kind: {}", format_role_kind(role.kind)))?;
             write_stdout_line(
                 ctx,
-                &format!("allowed_mcp_tools: {:?}", role.allowed_mcp_tools),
+                &format!(
+                    "allowed_mcp_tools: {}",
+                    format_string_list(&role.allowed_mcp_tools)
+                ),
             )?;
-            write_stdout_line(ctx, &format!("skills: {:?}", role.skills))?;
+            write_stdout_line(
+                ctx,
+                &format!("skills: {}", format_string_list(&role.skills)),
+            )?;
             write_stdout_line(ctx, &rules)?;
             Ok(0)
         }
@@ -772,7 +933,10 @@ fn dispatch_role(command: RoleCmd, project: &Path, ctx: &mut CliContext) -> Resu
             store.save_role(&role, &rules)?;
             write_stdout_line(
                 ctx,
-                &format!("Set skills for role '{id}': {:?}", role.skills),
+                &format!(
+                    "Set skills for role '{id}': {}",
+                    format_string_list(&role.skills)
+                ),
             )?;
             Ok(0)
         }
@@ -864,7 +1028,11 @@ async fn dispatch_mcp(command: McpCmd, project: &Path, ctx: &mut CliContext) -> 
                 for server in &servers {
                     write_stdout_line(
                         ctx,
-                        &format!("{}: {:?}", server.server_id, server.transport),
+                        &format!(
+                            "{}: {}",
+                            server.server_id,
+                            format_mcp_transport(&server.transport)
+                        ),
                     )?;
                 }
             }
@@ -955,7 +1123,11 @@ fn dispatch_secret(command: SecretCmd, ctx: &mut CliContext) -> Result<u8> {
 
 fn format_stream_event(ev: &StreamEvent) -> String {
     let agent = ev.agent_id.as_deref().unwrap_or("-");
-    format!("[{:?}] {agent}: {}", ev.kind, ev.text)
+    format!(
+        "[{}] {agent}: {}",
+        format_stream_event_kind(ev.kind),
+        ev.text
+    )
 }
 
 async fn wait_for_shutdown_signal() {
@@ -999,6 +1171,15 @@ fn write_redacted_pre_engine_error(ctx: &mut CliContext, err: &Error) -> Result<
 }
 
 async fn dispatch_run(opts: RunOptions, project: &Path, ctx: &mut CliContext) -> Result<u8> {
+    dispatch_run_with_cancel(opts, project, ctx, CancellationToken::new()).await
+}
+
+async fn dispatch_run_with_cancel(
+    opts: RunOptions,
+    project: &Path,
+    ctx: &mut CliContext,
+    cancel: CancellationToken,
+) -> Result<u8> {
     let store = match ConfigStore::new(project, ctx.config_home.clone()) {
         Ok(store) => store,
         Err(err) => return write_redacted_pre_engine_error(ctx, &err),
@@ -1025,7 +1206,6 @@ async fn dispatch_run(opts: RunOptions, project: &Path, ctx: &mut CliContext) ->
             return Err(write_err);
         }
     }
-    let cancel = CancellationToken::new();
 
     let signal_cancel = cancel.clone();
     let signal_task = tokio::spawn(async move {
@@ -1333,7 +1513,8 @@ fn dispatch_status(json: bool, project: &Path, ctx: &mut CliContext) -> Result<u
         write_stdout_line(
             ctx,
             &format!(
-                "Phase: {phase:?} | current_step: {current_step} | round: {round} | retries: {retry_count}"
+                "Phase: {} | current_step: {current_step} | round: {round} | retries: {retry_count}",
+                format_engine_phase(phase)
             ),
         )?;
         if let Some(reason) = &awaiting_reason {
@@ -1345,7 +1526,10 @@ fn dispatch_status(json: bool, project: &Path, ctx: &mut CliContext) -> Result<u
             } else {
                 ""
             };
-            write_stdout_line(ctx, &format!("[{status:?}] {prefix}{}", step.title))?;
+            write_stdout_line(
+                ctx,
+                &format!("[{}] {prefix}{}", format_step_status(*status), step.title),
+            )?;
         }
     }
     Ok(0)
@@ -1737,7 +1921,7 @@ mod tests {
         .await
         .expect("workflow show text");
         let text = out.as_string();
-        assert!(text.contains("Validation mode: GateAndOperator"));
+        assert!(text.contains("Validation mode: gate-and-operator"));
         assert!(text.contains("Stage 0: role=orchestrator"));
         assert!(text.contains("Warning:"));
     }
@@ -4697,7 +4881,7 @@ mod tests {
         .expect("role show");
         assert_eq!(code, 0);
         assert!(
-            out.as_string().contains("skills: [\"house-style\"]"),
+            out.as_string().contains("skills: house-style"),
             "got: {}",
             out.as_string()
         );
@@ -6220,5 +6404,525 @@ mod tests {
         .await
         .expect_err("logs must fail on uninitialized project");
         assert_ne!(exit_code_for(&err), 0);
+    }
+
+    #[tokio::test]
+    async fn plain_text_outputs_avoid_rust_debug_syntax() {
+        let dir = TempDir::new().expect("tempdir");
+        let (mut ctx, out, _err) = test_ctx();
+
+        dispatch(
+            Command::Init {
+                path: None,
+                name: Some("plain-text-proj".to_string()),
+                profile: None,
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("init");
+
+        dispatch(
+            Command::Inference {
+                command: InferenceCmd::Add {
+                    id: "ext-inf".to_string(),
+                    endpoint: "http://127.0.0.1:8080/v1".to_string(),
+                    mode: InferenceModeArg::Single,
+                    container: None,
+                    compose: None,
+                    service: None,
+                    no_unload: false,
+                    startup_timeout: 30,
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("add external inference");
+
+        dispatch(
+            Command::Inference {
+                command: InferenceCmd::Add {
+                    id: "ctr-inf".to_string(),
+                    endpoint: "http://127.0.0.1:8081/v1".to_string(),
+                    mode: InferenceModeArg::Router,
+                    container: Some("llm-box".to_string()),
+                    compose: None,
+                    service: None,
+                    no_unload: true,
+                    startup_timeout: 60,
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("add container inference");
+
+        dispatch(
+            Command::Agent {
+                command: AgentCmd::AddLocalModel {
+                    id: "local-1".to_string(),
+                    name: "Local Coder".to_string(),
+                    inference: "ext-inf".to_string(),
+                    model: "qwen-test".to_string(),
+                    temperature: 0.1,
+                    context: 32768,
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("add local agent");
+
+        dispatch(
+            Command::Agent {
+                command: AgentCmd::AddCloud {
+                    id: "cloud-1".to_string(),
+                    name: "Cloud Validator".to_string(),
+                    endpoint: "https://api.example.com/v1".to_string(),
+                    model: "gpt-test".to_string(),
+                    temperature: 0.2,
+                    max_context_tokens: 65536,
+                    keychain_service: "orrery-test".to_string(),
+                    keychain_account: "testuser".to_string(),
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("add cloud agent");
+
+        dispatch(
+            Command::Agent {
+                command: AgentCmd::AddCli {
+                    id: "cli-1".to_string(),
+                    name: "CLI Worker".to_string(),
+                    image: "ghcr.io/example/cli:1".to_string(),
+                    command: vec!["agent".to_string()],
+                    mount: MountArg::Rw,
+                    memory_mb: 1024,
+                    timeout: 300,
+                    keychain_service: None,
+                    keychain_account: None,
+                    secret_env: None,
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("add cli agent");
+
+        dispatch(
+            Command::Workflow {
+                command: WorkflowCmd::Assign {
+                    stage: 0,
+                    agent_id: "local-1".to_string(),
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("assign stage 0");
+
+        let mut transports: HashMap<String, Arc<dyn McpTransport>> = HashMap::new();
+        transports.insert(
+            "stdio-srv".to_string(),
+            Arc::new(MockMcpTransport::new("stdio-srv")),
+        );
+        transports.insert(
+            "http-srv".to_string(),
+            Arc::new(MockMcpTransport::new("http-srv")),
+        );
+        ctx.make_mcp_connector = Box::new(move |_root: &Path| {
+            Ok(Arc::new(MockMcpConnector {
+                transports: transports.clone(),
+            }) as Arc<dyn McpConnector>)
+        });
+
+        dispatch(
+            Command::Mcp {
+                command: McpCmd::AddStdio {
+                    id: "stdio-srv".to_string(),
+                    command: "mcp-bin".to_string(),
+                    args: vec![],
+                    write_tools: vec![],
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("add stdio mcp");
+
+        dispatch(
+            Command::Mcp {
+                command: McpCmd::AddHttp {
+                    id: "http-srv".to_string(),
+                    endpoint: "https://mcp.example.com/rpc".to_string(),
+                    keychain_service: None,
+                    keychain_account: None,
+                    write_tools: vec![],
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("add http mcp");
+
+        let assert_no_debug = |label: &str, text: &str| {
+            for forbidden in [
+                "{ ",
+                "[",
+                "CloudApi {",
+                "LocalModel {",
+                "AgentCli {",
+                "Stdio {",
+                "StreamableHttp {",
+            ] {
+                assert!(
+                    !text.contains(forbidden),
+                    "{label} contained Rust Debug syntax '{forbidden}': {text}"
+                );
+            }
+        };
+
+        out.clear();
+        dispatch(
+            Command::Workflow {
+                command: WorkflowCmd::Show { json: false },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("workflow show");
+        let wf_show = out.as_string();
+        assert!(
+            wf_show.contains("Validation mode: agents"),
+            "got: {wf_show}"
+        );
+        assert!(
+            wf_show.contains("Stage 0: role=orchestrator agents=local-1"),
+            "got: {wf_show}"
+        );
+        assert_no_debug("workflow show", &wf_show);
+
+        out.clear();
+        dispatch(
+            Command::Workflow {
+                command: WorkflowCmd::Mode {
+                    mode: ModeArg::Loop,
+                    cycles: Some(2),
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("workflow mode loop");
+        let wf_mode = out.as_string();
+        assert!(
+            wf_mode.contains("Set execution mode to loop"),
+            "got: {wf_mode}"
+        );
+        assert_no_debug("workflow mode loop", &wf_mode);
+
+        out.clear();
+        dispatch(
+            Command::Agent {
+                command: AgentCmd::List { json: false },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("agent list");
+        let agent_list = out.as_string();
+        assert!(
+            agent_list.contains("local-model (inference=ext-inf, model=qwen-test)"),
+            "got: {agent_list}"
+        );
+        assert!(
+            agent_list.contains("cloud-api (endpoint=https://api.example.com/v1, model=gpt-test)"),
+            "got: {agent_list}"
+        );
+        assert!(
+            agent_list.contains("agent-cli (image=ghcr.io/example/cli:1, mount=rw)"),
+            "got: {agent_list}"
+        );
+        assert_no_debug("agent list", &agent_list);
+
+        for (id, expected) in [
+            (
+                "local-1",
+                "backend: local-model (inference=ext-inf, model=qwen-test)",
+            ),
+            (
+                "cloud-1",
+                "backend: cloud-api (endpoint=https://api.example.com/v1, model=gpt-test)",
+            ),
+            (
+                "cli-1",
+                "backend: agent-cli (image=ghcr.io/example/cli:1, mount=rw)",
+            ),
+        ] {
+            out.clear();
+            dispatch(
+                Command::Agent {
+                    command: AgentCmd::Show { id: id.to_string() },
+                },
+                dir.path(),
+                &mut ctx,
+            )
+            .await
+            .expect("agent show");
+            let agent_show = out.as_string();
+            assert!(agent_show.contains(expected), "got: {agent_show}");
+            assert_no_debug(&format!("agent show {id}"), &agent_show);
+        }
+
+        out.clear();
+        dispatch(
+            Command::Inference {
+                command: InferenceCmd::List { json: false },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("inference list");
+        let inf_list = out.as_string();
+        assert!(
+            inf_list.contains("ext-inf: http://127.0.0.1:8080/v1 (single, external)"),
+            "got: {inf_list}"
+        );
+        assert!(
+            inf_list.contains("ctr-inf: http://127.0.0.1:8081/v1 (router, container=llm-box)"),
+            "got: {inf_list}"
+        );
+        assert_no_debug("inference list", &inf_list);
+
+        out.clear();
+        dispatch(
+            Command::Role {
+                command: RoleCmd::Skills {
+                    id: "coder".to_string(),
+                    names: vec!["rust".to_string(), "testing".to_string()],
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("role skills");
+        let role_skills = out.as_string();
+        assert!(
+            role_skills.contains("Set skills for role 'coder': rust, testing"),
+            "got: {role_skills}"
+        );
+        assert_no_debug("role skills", &role_skills);
+
+        out.clear();
+        dispatch(
+            Command::Role {
+                command: RoleCmd::List { json: false },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("role list");
+        let role_list = out.as_string();
+        assert!(role_list.contains("(orchestrator)"), "got: {role_list}");
+        assert!(role_list.contains("(implementer)"), "got: {role_list}");
+        assert!(role_list.contains("(validator)"), "got: {role_list}");
+        assert_no_debug("role list", &role_list);
+
+        out.clear();
+        dispatch(
+            Command::Role {
+                command: RoleCmd::Show {
+                    id: "coder".to_string(),
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("role show");
+        let role_show = out.as_string();
+        assert!(role_show.contains("kind: implementer"), "got: {role_show}");
+        assert!(
+            role_show.contains("allowed_mcp_tools: (none)"),
+            "got: {role_show}"
+        );
+        assert!(
+            role_show.contains("skills: rust, testing"),
+            "got: {role_show}"
+        );
+        assert_no_debug("role show", &role_show);
+
+        out.clear();
+        dispatch(
+            Command::Mcp {
+                command: McpCmd::List { json: false },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("mcp list");
+        let mcp_list = out.as_string();
+        assert!(
+            mcp_list.contains("stdio-srv: stdio (mcp-bin)"),
+            "got: {mcp_list}"
+        );
+        assert!(
+            mcp_list.contains("http-srv: http (https://mcp.example.com/rpc)"),
+            "got: {mcp_list}"
+        );
+        assert_no_debug("mcp list", &mcp_list);
+
+        let mut ev = StreamEvent::notice("passed");
+        ev.step_number = Some(1);
+        ev.stage_index = Some(0);
+        ev.agent_id = Some("local-1".to_string());
+        ev.kind = StreamEventKind::GateResult;
+        assert_eq!(format_stream_event(&ev), "[GateResult] local-1: passed");
+    }
+
+    #[tokio::test]
+    async fn logs_follow_streams_appended_lines_until_stopped() {
+        let dir = TempDir::new().expect("tempdir");
+        let (mut ctx, out, _err) = test_ctx();
+
+        dispatch(
+            Command::Init {
+                path: None,
+                name: Some("logs-follow-proj".to_string()),
+                profile: None,
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("init");
+        out.clear();
+
+        let log_dir = dir.path().join(".orrery").join("logs");
+        let log_path = log_dir.join(orrery_core::stream_log::LOG_FILE);
+        std::fs::write(&log_path, "initial-before-follow\n").expect("write initial log");
+
+        let mut follower = LogFollower::new(&log_dir).expect("follower");
+
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let out_watch = out.clone();
+        let append_path = log_path.clone();
+        let writer = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            {
+                let mut file = std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&append_path)
+                    .expect("open log for append");
+                writeln!(file, "streamed-line-1").expect("append line 1");
+                writeln!(file, "streamed-line-2").expect("append line 2");
+                file.flush().expect("flush");
+            }
+            for _ in 0..200 {
+                let text = out_watch.as_string();
+                if text.contains("streamed-line-1") && text.contains("streamed-line-2") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            let _ = tx.send(());
+        });
+
+        let code = follow_logs_until(&mut follower, &mut ctx, Duration::from_millis(10), async {
+            let _ = rx.await;
+        })
+        .await
+        .expect("follow_logs_until");
+        writer.await.expect("writer task");
+
+        assert_eq!(code, 130);
+        let captured = out.as_string();
+        assert!(captured.contains("streamed-line-1"), "stdout: {captured}");
+        assert!(captured.contains("streamed-line-2"), "stdout: {captured}");
+        assert!(
+            !captured.contains("initial-before-follow"),
+            "follower should only emit lines appended after start: {captured}"
+        );
+    }
+
+    #[tokio::test]
+    async fn dispatch_run_step_starts_at_requested_step() {
+        let dir = TempDir::new().expect("tempdir");
+        let driver = Arc::new(MockAgentDriver::new());
+        push_one_step_pass(&driver, "step 2 done");
+        let secrets = Arc::new(InMemorySecretStore::new());
+        let (mut ctx, out, _err) = setup_runnable_project(
+            dir.path(),
+            "## Step 1: First\nbody 1\n## Step 2: Second\nbody 2\n",
+            driver,
+            secrets,
+        )
+        .await;
+
+        let code = dispatch(
+            Command::Run {
+                r#loop: false,
+                cycles: None,
+                step: Some("2".to_string()),
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("run --step 2 should succeed");
+        assert_eq!(code, 0);
+
+        let printed = out.as_string();
+        assert!(
+            printed.contains("[ReportSaved] orch-1: StepPassed: step 2 done"),
+            "got: {printed}"
+        );
+
+        let store = ConfigStore::new(dir.path(), Some(test_config_home())).expect("store");
+        let checkpoints = CheckpointManager::new(store.orrery_dir().join("checkpoints"));
+        let state = checkpoints
+            .load_state()
+            .expect("load_state")
+            .expect("checkpoint");
+        assert_eq!(
+            state.step_statuses,
+            vec![StepStatus::Pending, StepStatus::Passed]
+        );
+    }
+
+    #[tokio::test]
+    async fn dispatch_run_interrupted_returns_exit_130() {
+        let dir = TempDir::new().expect("tempdir");
+        let driver = Arc::new(MockAgentDriver::new());
+        let secrets = Arc::new(InMemorySecretStore::new());
+        let (mut ctx, _out, _err) =
+            setup_runnable_project(dir.path(), "## Step 1: First\nbody 1\n", driver, secrets).await;
+
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+
+        let code = dispatch_run_with_cancel(RunOptions::default(), dir.path(), &mut ctx, cancel)
+            .await
+            .expect("dispatch_run_with_cancel should return Ok(130) on interrupt");
+        assert_eq!(code, 130);
     }
 }
