@@ -1,0 +1,17 @@
+[item]
+id = "BUG-0068"
+type = "bug"
+title = "resolve_stdio_command_with_pathext exact-match shadows PATHEXT shims on Windows and accepts degenerate PATHEXT entries"
+status = "pending"
+severity = "medium"
+scope_ref = "orrery_core"
+created_at = "2026-12-01T11:54:17Z"
+updated_at = "2026-12-01T11:54:35Z"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

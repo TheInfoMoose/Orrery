@@ -35,5 +35,5 @@ type = "build_scripts"
 path = "domains/scripts"
 
 [summary]
-total_items = 209
-completed_items = 177
+total_items = 214
+completed_items = 184

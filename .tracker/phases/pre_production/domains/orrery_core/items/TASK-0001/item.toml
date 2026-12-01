@@ -4,11 +4,11 @@ schema_version = 2
 id = "TASK-0001"
 type = "task"
 title = "Resolve bare stdio MCP commands via PATHEXT on Windows"
-status = "pending"
+status = "closed"
 severity = "low"
 scope_ref = "orrery_core"
 created_at = "2026-11-19T01:58:11Z"
-updated_at = "2026-11-19T01:58:11Z"
+updated_at = "2026-12-01T11:56:48Z"
 
 [effort]
 logged_time_minutes = 0
@@ -16,4 +16,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-01"
+commit = "9c63212"
+summary = "Closed via neb CLI"
