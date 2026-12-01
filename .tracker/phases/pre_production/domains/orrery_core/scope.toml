@@ -845,6 +845,6 @@ created_at = "2026-12-01T13:49:04Z"
 [[items.tasks]]
 id = "TASK-0149"
 title = "Fix PATHEXT precedence and entry filtering (BUG-0068) and LogFollower::poll rotation-gap duplication (BUG-0069)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-01T13:49:04Z"

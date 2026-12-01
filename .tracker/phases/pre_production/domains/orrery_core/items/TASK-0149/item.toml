@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0149"
 type = "task"
 title = "Fix PATHEXT precedence and entry filtering (BUG-0068) and LogFollower::poll rotation-gap duplication (BUG-0069)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-01T13:49:04Z"
-updated_at = "2026-12-01T13:49:04Z"
+updated_at = "2026-12-01T14:08:01Z"
 source_ref = "STEP 218"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 2
 iteration_count = 1
+last_timer_session = "TASK-0149@2026-12-01T14:05:09Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-01"
+commit = "55d4dcc"
+summary = "STEP 218: Fix `PATHEXT` Precedence/Filtering & `LogFollower` Rotation-Gap Duplication (`BUG-0068`, `BUG-0069`) (phased check PASS)"
