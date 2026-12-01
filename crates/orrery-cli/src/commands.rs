@@ -1327,11 +1327,14 @@ fn dispatch_operator_decision(
     ctx: &mut CliContext,
 ) -> Result<u8> {
     let store = ConfigStore::new(project, ctx.config_home.clone())?;
+    let cfg = store.load_project()?;
+    let plan = load_cli_plan(&store, &cfg)?;
     let checkpoints = CheckpointManager::new(store.orrery_dir().join("checkpoints"));
     let mut state = checkpoints.load_state()?.ok_or_else(|| Error::Validation {
         field: "checkpoint".into(),
         message: "no step awaiting operator".into(),
     })?;
+    state.reconcile(&plan)?;
     if state.step_statuses.get(state.current_step_index) != Some(&StepStatus::AwaitingOperator) {
         return Err(Error::Validation {
             field: "checkpoint".into(),
@@ -4034,6 +4037,109 @@ mod tests {
         .await
         .expect_err("reject on passed step must fail");
         assert_eq!(exit_code_for(&err_reject), 1);
+    }
+
+    #[tokio::test]
+    async fn operator_decision_reconciles_plan_before_recording() {
+        async fn run_to_awaiting(dir: &Path) -> (CliContext, SharedVec) {
+            let driver = Arc::new(MockAgentDriver::new());
+            driver.push("orch-1", Ok(escalate_report("need guidance")));
+            let secrets = Arc::new(InMemorySecretStore::new());
+            let (mut ctx, out, _err) =
+                setup_runnable_project(dir, "## Step 1: First\nb1\n", driver, secrets).await;
+            let code_esc = dispatch(
+                Command::Run {
+                    r#loop: false,
+                    cycles: None,
+                    step: None,
+                },
+                dir,
+                &mut ctx,
+            )
+            .await
+            .expect("run escalates");
+            assert_eq!(code_esc, 3);
+            (ctx, out)
+        }
+
+        // (a) Append a new step after the awaiting step -> Approve succeeds and persists
+        // reconciled checkpoint (updated step_ids/step_statuses/plan_sha256 + operator_decision).
+        let dir_a = TempDir::new().expect("tempdir a");
+        let (mut ctx_a, out_a) = run_to_awaiting(dir_a.path()).await;
+        let checkpoints_a =
+            CheckpointManager::new(dir_a.path().join(".orrery").join("checkpoints"));
+        let before_a = checkpoints_a
+            .load_state()
+            .expect("load_state before")
+            .expect("checkpoint before");
+        std::fs::write(
+            dir_a.path().join("STEPPED_IMPLEMENTATION_PLAN.md"),
+            "## Step 1: First\nb1\n## Step 2: Second\nb2\n",
+        )
+        .expect("append step 2");
+        out_a.clear();
+        let approve_code = dispatch(Command::Approve, dir_a.path(), &mut ctx_a)
+            .await
+            .expect("approve after append");
+        assert_eq!(approve_code, 0);
+        assert!(
+            out_a
+                .as_string()
+                .contains("Recorded operator decision for step 1"),
+            "got: {}",
+            out_a.as_string()
+        );
+        let after_a = checkpoints_a
+            .load_state()
+            .expect("load_state after")
+            .expect("checkpoint after");
+        assert_eq!(after_a.step_ids, vec!["1".to_string(), "2".to_string()]);
+        assert_eq!(
+            after_a.step_statuses,
+            vec![StepStatus::AwaitingOperator, StepStatus::Pending]
+        );
+        assert_ne!(after_a.plan_sha256, before_a.plan_sha256);
+        assert_eq!(after_a.operator_decision, Some(OperatorDecision::Approve));
+
+        // (b) Modify the awaiting step's body -> Approve fails with "step edited" without
+        // recording operator_decision.
+        let dir_b = TempDir::new().expect("tempdir b");
+        let (mut ctx_b, _out_b) = run_to_awaiting(dir_b.path()).await;
+        let checkpoints_b =
+            CheckpointManager::new(dir_b.path().join(".orrery").join("checkpoints"));
+        std::fs::write(
+            dir_b.path().join("STEPPED_IMPLEMENTATION_PLAN.md"),
+            "## Step 1: First\nb1 modified\n",
+        )
+        .expect("modify step 1");
+        let err_b = dispatch(Command::Approve, dir_b.path(), &mut ctx_b)
+            .await
+            .expect_err("approve after editing awaiting step must fail");
+        assert!(
+            err_b.to_string().contains("step edited"),
+            "expected 'step edited' error, got: {err_b}"
+        );
+        let state_b = checkpoints_b
+            .load_state()
+            .expect("load_state b")
+            .expect("checkpoint b");
+        assert_eq!(state_b.operator_decision, None);
+
+        // (c) Remove the plan file -> Approve fails instead of recording a stale decision.
+        let dir_c = TempDir::new().expect("tempdir c");
+        let (mut ctx_c, _out_c) = run_to_awaiting(dir_c.path()).await;
+        let checkpoints_c =
+            CheckpointManager::new(dir_c.path().join(".orrery").join("checkpoints"));
+        std::fs::remove_file(dir_c.path().join("STEPPED_IMPLEMENTATION_PLAN.md"))
+            .expect("remove plan file");
+        let _err_c = dispatch(Command::Approve, dir_c.path(), &mut ctx_c)
+            .await
+            .expect_err("approve with missing plan file must fail");
+        let state_c = checkpoints_c
+            .load_state()
+            .expect("load_state c")
+            .expect("checkpoint c");
+        assert_eq!(state_c.operator_decision, None);
     }
 
     #[tokio::test]
