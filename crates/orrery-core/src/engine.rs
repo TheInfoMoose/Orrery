@@ -1276,7 +1276,10 @@ impl WorkflowEngine {
             }
         }
 
-        if state.step_statuses[step_idx] == StepStatus::AwaitingOperator {
+        if state.step_statuses[step_idx] == StepStatus::AwaitingOperator
+            || state.awaiting_reason.as_deref() == Some(STEP_PASS_HOOK_AWAITING_REASON)
+        {
+            state.step_statuses[step_idx] = StepStatus::AwaitingOperator;
             state.phase = EnginePhase::AwaitingOperator;
             state.active_stage_index = None;
             self.ctx.checkpoints.save_state(state)?;
@@ -1415,9 +1418,16 @@ impl WorkflowEngine {
         }
 
         let step = &self.ctx.plan.steps[step_state.step_idx];
-        if step.kind == StepKind::Agent
-            && state.step_statuses[step_state.step_idx] != StepStatus::AwaitingOperator
-        {
+        let should_run_halt = step.kind == StepKind::Agent
+            && state.step_statuses[step_state.step_idx] != StepStatus::AwaitingOperator;
+
+        state.phase = EnginePhase::AwaitingOperator;
+        state.step_statuses[step_state.step_idx] = StepStatus::AwaitingOperator;
+        state.active_stage_index = None;
+        state.awaiting_reason = Some(reason.clone());
+        self.ctx.checkpoints.save_state(state)?;
+
+        if should_run_halt {
             self.run_halt_hook(state, step).await?;
         }
 
@@ -1612,16 +1622,7 @@ impl WorkflowEngine {
         wait_for_operator: bool,
     ) -> Result<StepPassOutcome> {
         loop {
-            state.step_statuses[step_state.step_idx] = StepStatus::Passed;
-            state.active_stage_index = None;
-            state.awaiting_reason = None;
-            state.pending_notes.clear();
-            state.reset_last_stage_run = false;
-            self.ctx.checkpoints.save_state(state)?;
-            self.emit_event(EngineEvent::StepStatusChanged {
-                step_number: step.number,
-                status: StepStatus::Passed,
-            });
+            state.awaiting_reason = Some(STEP_PASS_HOOK_AWAITING_REASON.to_string());
 
             if let HookOutcome::Halt(_) = self.run_hook(state, step, HookEvent::StepPass).await? {
                 match self
@@ -1643,6 +1644,16 @@ impl WorkflowEngine {
                     }
                 }
             }
+
+            state.step_statuses[step_state.step_idx] = StepStatus::Passed;
+            state.active_stage_index = None;
+            state.awaiting_reason = None;
+            state.pending_notes.clear();
+            state.reset_last_stage_run = false;
+            self.emit_event(EngineEvent::StepStatusChanged {
+                step_number: step.number,
+                status: StepStatus::Passed,
+            });
 
             state.steps_passed_this_run += 1;
 
@@ -4890,8 +4901,8 @@ mod tests {
             .iter()
             .position(|ev| *ev == EngineEvent::PhaseChanged(EnginePhase::Done))
             .expect("PhaseChanged(Done) event must be emitted");
-        assert!(passed_idx < hook_idx);
-        assert!(hook_idx < done_idx);
+        assert!(hook_idx < passed_idx);
+        assert!(passed_idx < done_idx);
     }
 
     #[tokio::test]
@@ -8150,7 +8161,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cancel_during_step_pass_hook_preserves_passed_status() {
+    async fn cancel_during_step_pass_hook_awaits_operator_and_reruns_on_approve() {
         let dir = tempfile::tempdir().unwrap();
         let mut ctx = test_context(
             dir.path(),
@@ -8192,14 +8203,61 @@ mod tests {
         let outcome = engine.run(RunOptions::default(), cancel).await.unwrap();
         assert_eq!(outcome, RunOutcome::Interrupted);
 
-        let state = checkpoints.load_state().unwrap().unwrap();
-        assert_eq!(state.step_statuses[0], StepStatus::Passed);
-        assert_eq!(state.phase, EnginePhase::Idle);
+        let mut state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(state.step_statuses[0], StepStatus::AwaitingOperator);
+        assert_eq!(state.phase, EnginePhase::AwaitingOperator);
         assert_eq!(state.active_stage_index, None);
+        assert_eq!(
+            state.awaiting_reason.as_deref(),
+            Some("hook step_pass failed")
+        );
+
+        state.operator_decision = Some(OperatorDecision::Approve);
+        checkpoints.save_state(&state).unwrap();
+
+        let mut ctx2 = test_context(
+            dir.path(),
+            &[
+                (RoleKind::Orchestrator, &["orch"]),
+                (RoleKind::Implementer, &["imp"]),
+                (RoleKind::Validator, &["val"]),
+            ],
+        );
+        ctx2.project.hooks.on_step_pass = Some(HookConfig {
+            tool: "git:commit".to_string(),
+            on_failure: HookFailure::Halt,
+            args: Default::default(),
+        });
+        let git_transport = Arc::new(MockMcpTransport::new("git").with_tool(
+            "commit",
+            serde_json::json!({
+                "content": [{ "type": "text", "text": "committed" }]
+            }),
+        ));
+        let mut gk2 = McpGatekeeper::new();
+        gk2.register("git", git_transport.clone(), Vec::new());
+        ctx2.gatekeeper = Arc::new(gk2);
+        let mock2 = attach_mock_driver(&mut ctx2);
+
+        let engine2 = WorkflowEngine::new(ctx2).unwrap();
+        let outcome2 = engine2
+            .run(RunOptions::default(), CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(outcome2, RunOutcome::Completed { steps_passed: 1 });
+        assert!(mock2.invocations().is_empty());
+        assert_eq!(git_transport.calls().len(), 1);
+        assert_eq!(git_transport.calls()[0].0, "commit");
+
+        let state2 = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(state2.step_statuses[0], StepStatus::Passed);
+        assert_eq!(state2.phase, EnginePhase::Done);
+        assert_eq!(state2.awaiting_reason, None);
     }
 
     #[tokio::test]
-    async fn cancel_during_halt_hook_after_step_pass_failure_preserves_passed_status() {
+    async fn cancel_during_halt_hook_after_step_pass_failure_awaits_operator_and_reruns_on_approve()
+    {
         let dir = tempfile::tempdir().unwrap();
         let mut ctx = test_context(
             dir.path(),
@@ -8257,10 +8315,69 @@ mod tests {
         let outcome = engine.run(RunOptions::default(), cancel).await.unwrap();
         assert_eq!(outcome, RunOutcome::Interrupted);
 
-        let state = checkpoints.load_state().unwrap().unwrap();
-        assert_eq!(state.step_statuses[0], StepStatus::Passed);
-        assert_eq!(state.phase, EnginePhase::Idle);
+        let mut state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(state.step_statuses[0], StepStatus::AwaitingOperator);
+        assert_eq!(state.phase, EnginePhase::AwaitingOperator);
         assert_eq!(state.active_stage_index, None);
+        assert_eq!(
+            state.awaiting_reason.as_deref(),
+            Some("hook step_pass failed")
+        );
+
+        state.operator_decision = Some(OperatorDecision::Approve);
+        checkpoints.save_state(&state).unwrap();
+
+        let mut ctx2 = test_context(
+            dir.path(),
+            &[
+                (RoleKind::Orchestrator, &["orch"]),
+                (RoleKind::Implementer, &["imp"]),
+                (RoleKind::Validator, &["val"]),
+            ],
+        );
+        ctx2.project.hooks.on_step_pass = Some(HookConfig {
+            tool: "git:commit".to_string(),
+            on_failure: HookFailure::Halt,
+            args: Default::default(),
+        });
+        ctx2.project.hooks.on_halt = Some(HookConfig {
+            tool: "notify:halt".to_string(),
+            on_failure: HookFailure::Warn,
+            args: Default::default(),
+        });
+        let git_transport = Arc::new(MockMcpTransport::new("git").with_tool(
+            "commit",
+            serde_json::json!({
+                "content": [{ "type": "text", "text": "committed" }]
+            }),
+        ));
+        let notify_transport = Arc::new(MockMcpTransport::new("notify").with_tool(
+            "halt",
+            serde_json::json!({
+                "content": [{ "type": "text", "text": "notified" }]
+            }),
+        ));
+        let mut gk2 = McpGatekeeper::new();
+        gk2.register("git", git_transport.clone(), Vec::new());
+        gk2.register("notify", notify_transport.clone(), Vec::new());
+        ctx2.gatekeeper = Arc::new(gk2);
+        let mock2 = attach_mock_driver(&mut ctx2);
+
+        let engine2 = WorkflowEngine::new(ctx2).unwrap();
+        let outcome2 = engine2
+            .run(RunOptions::default(), CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(outcome2, RunOutcome::Completed { steps_passed: 1 });
+        assert!(mock2.invocations().is_empty());
+        assert_eq!(git_transport.calls().len(), 1);
+        assert_eq!(git_transport.calls()[0].0, "commit");
+        assert!(notify_transport.calls().is_empty());
+
+        let state2 = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(state2.step_statuses[0], StepStatus::Passed);
+        assert_eq!(state2.phase, EnginePhase::Done);
+        assert_eq!(state2.awaiting_reason, None);
     }
 
     #[tokio::test]
