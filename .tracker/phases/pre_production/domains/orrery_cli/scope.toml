@@ -204,6 +204,6 @@ created_at = "2026-12-01T03:18:49Z"
 [[items.tasks]]
 id = "TASK-0131"
 title = "Handle SIGTERM in dispatch_run and logs --follow, clean up on stdout write error, and redact pre-engine errors (BUG-0049)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-01T03:18:49Z"

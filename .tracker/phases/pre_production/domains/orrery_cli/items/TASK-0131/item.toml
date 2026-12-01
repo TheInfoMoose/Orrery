@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0131"
 type = "task"
 title = "Handle SIGTERM in dispatch_run and logs --follow, clean up on stdout write error, and redact pre-engine errors (BUG-0049)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_cli"
 created_at = "2026-12-01T03:18:49Z"
-updated_at = "2026-12-01T03:18:49Z"
+updated_at = "2026-12-01T03:37:03Z"
 source_ref = "STEP 202"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 4
 iteration_count = 1
+last_timer_session = "TASK-0131@2026-12-01T03:32:05Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-01"
+commit = "a697bb4"
+summary = "STEP 202: Handle `SIGTERM` in `dispatch_run` and `logs --follow`, clean up on stdout write error, and redact pre-engine errors (`BUG-0049`) (phased check PASS)"
