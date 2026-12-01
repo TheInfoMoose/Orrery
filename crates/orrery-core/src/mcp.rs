@@ -500,11 +500,33 @@ pub fn resolve_stdio_command_with_pathext(
                 exts.to_string_lossy()
                     .split(';')
                     .map(str::trim)
-                    .filter(|ext| !ext.is_empty() && ext.starts_with('.'))
+                    .filter(|ext| {
+                        ext.starts_with('.')
+                            && ext.len() > 1
+                            && !ext[1..].trim().is_empty()
+                            && !ext.contains('/')
+                            && !ext.contains('\\')
+                    })
                     .map(str::to_string)
                     .collect()
             })
             .unwrap_or_default();
+        let has_pathext_suffix = extensions
+            .iter()
+            .any(|ext| ends_with_ignore_ascii_case(command, ext));
+
+        let check_candidate = |candidate: PathBuf| -> Result<Option<PathBuf>> {
+            if let Ok(meta) = std::fs::metadata(&candidate)
+                && is_executable_regular_file(&meta)
+            {
+                let canonical = std::fs::canonicalize(&candidate).map_err(|source| Error::Io {
+                    path: candidate,
+                    source,
+                })?;
+                return Ok(Some(canonical));
+            }
+            Ok(None)
+        };
 
         let mut found = None;
         if let Some(paths) = search_path {
@@ -512,30 +534,32 @@ pub fn resolve_stdio_command_with_pathext(
                 if entry.as_os_str().is_empty() || !entry.is_absolute() {
                     continue;
                 }
-                let exact = entry.join(command);
-                if let Ok(meta) = std::fs::metadata(&exact)
-                    && is_executable_regular_file(&meta)
-                {
-                    let canonical = std::fs::canonicalize(&exact).map_err(|source| Error::Io {
-                        path: exact,
-                        source,
-                    })?;
-                    found = Some(canonical);
-                    break 'search;
-                }
-                for ext in &extensions {
-                    if ends_with_ignore_ascii_case(command, ext) {
-                        continue;
+                if extensions.is_empty() || has_pathext_suffix {
+                    if let Some(canonical) = check_candidate(entry.join(command))? {
+                        found = Some(canonical);
+                        break 'search;
                     }
-                    let candidate = entry.join(format!("{command}{ext}"));
-                    if let Ok(meta) = std::fs::metadata(&candidate)
-                        && is_executable_regular_file(&meta)
-                    {
-                        let canonical =
-                            std::fs::canonicalize(&candidate).map_err(|source| Error::Io {
-                                path: candidate,
-                                source,
-                            })?;
+                    for ext in &extensions {
+                        if ends_with_ignore_ascii_case(command, ext) {
+                            continue;
+                        }
+                        if let Some(canonical) =
+                            check_candidate(entry.join(format!("{command}{ext}")))?
+                        {
+                            found = Some(canonical);
+                            break 'search;
+                        }
+                    }
+                } else {
+                    for ext in &extensions {
+                        if let Some(canonical) =
+                            check_candidate(entry.join(format!("{command}{ext}")))?
+                        {
+                            found = Some(canonical);
+                            break 'search;
+                        }
+                    }
+                    if let Some(canonical) = check_candidate(entry.join(command))? {
                         found = Some(canonical);
                         break 'search;
                     }
@@ -2014,5 +2038,49 @@ mod tests {
             matches!(err, Error::Security { .. }),
             "expected Error::Security, got {err:?}"
         );
+    }
+
+    #[test]
+    fn resolve_stdio_command_with_pathext_prefers_pathext_over_extensionless_and_ignores_degenerate_entries()
+     {
+        let tmp = tempfile::tempdir().unwrap();
+        let project_root = tmp.path().join("project");
+        std::fs::create_dir_all(&project_root).unwrap();
+
+        let bin_dir = tmp.path().join("bin");
+        let bare_npx = bin_dir.join("npx");
+        let cmd_npx = bin_dir.join("npx.CMD");
+        write_executable(&bare_npx);
+        write_executable(&cmd_npx);
+
+        let search_path = std::env::join_paths([&bin_dir]).unwrap();
+        let pathext = std::ffi::OsStr::new(".;.BAD/EXT;.BAD\\EXT;.COM;.EXE;.CMD");
+
+        let resolved_pathext = super::resolve_stdio_command_with_pathext(
+            "npx",
+            &project_root,
+            Some(&search_path),
+            Some(pathext),
+        )
+        .unwrap();
+        assert_eq!(resolved_pathext, std::fs::canonicalize(&cmd_npx).unwrap());
+
+        let resolved_explicit = super::resolve_stdio_command_with_pathext(
+            "npx.CMD",
+            &project_root,
+            Some(&search_path),
+            Some(pathext),
+        )
+        .unwrap();
+        assert_eq!(resolved_explicit, std::fs::canonicalize(&cmd_npx).unwrap());
+
+        let resolved_unix = super::resolve_stdio_command_with_pathext(
+            "npx",
+            &project_root,
+            Some(&search_path),
+            None,
+        )
+        .unwrap();
+        assert_eq!(resolved_unix, std::fs::canonicalize(&bare_npx).unwrap());
     }
 }

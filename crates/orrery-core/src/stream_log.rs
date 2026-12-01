@@ -639,6 +639,9 @@ impl LogFollower {
                                 }
                             }
                         }
+                        self.file = None;
+                        self.offset = 0;
+                        self.ino = 0;
                     }
 
                     match File::open(&self.path) {
@@ -647,8 +650,6 @@ impl LogFollower {
                                 path: self.path.clone(),
                                 source,
                             })?;
-                            self.ino = open_meta.ino();
-                            self.offset = 0;
                             let read_bytes =
                                 file.read_to_end(&mut self.partial).map_err(|source| {
                                     Error::Io {
@@ -656,6 +657,7 @@ impl LogFollower {
                                         source,
                                     }
                                 })?;
+                            self.ino = open_meta.ino();
                             self.offset = read_bytes as u64;
                             self.file = Some(file);
                         }
@@ -1510,6 +1512,47 @@ mod tests {
             ]
         );
         assert!(follower.poll().expect("second poll").is_empty());
+    }
+
+    #[test]
+    fn log_follower_does_not_duplicate_rotated_files_when_new_file_open_or_read_fails() {
+        let dir = TempDir::new().expect("tempdir");
+        let log_path = dir.path().join(LOG_FILE);
+        fs::write(&log_path, "initial\n").expect("write initial");
+
+        let mut follower = LogFollower::new(dir.path()).expect("new follower");
+
+        let mut f = OpenOptions::new()
+            .append(true)
+            .open(&log_path)
+            .expect("open original log");
+        f.write_all(b"tail-old\n").expect("append tail-old");
+        f.flush().expect("flush");
+        drop(f);
+
+        let rot1 = rotated_log_path(dir.path(), 1);
+        let rot2 = rotated_log_path(dir.path(), 2);
+        fs::rename(&log_path, &rot2).expect("rotate original to .2");
+        fs::write(&rot1, "mid-1\n").expect("write mid-1");
+        fs::create_dir(&log_path).expect("create directory at active log path");
+
+        assert!(
+            follower.poll().is_err(),
+            "poll should fail when active log path is a directory"
+        );
+
+        fs::remove_dir(&log_path).expect("remove directory at active log path");
+        fs::write(&log_path, "new-active\n").expect("write new active log");
+
+        assert_eq!(
+            follower.poll().expect("poll after active log recovers"),
+            vec![
+                "tail-old".to_string(),
+                "mid-1".to_string(),
+                "new-active".to_string(),
+            ]
+        );
+        assert!(follower.poll().expect("subsequent poll").is_empty());
     }
 
     #[test]
