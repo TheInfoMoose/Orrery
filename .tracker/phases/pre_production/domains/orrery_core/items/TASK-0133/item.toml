@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0133"
 type = "task"
 title = "Add Docker container hardening options (cap_drop, no-new-privileges, pids_limit, network_mode) for AgentCli (TASK-0088)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-01T04:37:15Z"
-updated_at = "2026-12-01T04:37:15Z"
+updated_at = "2026-12-01T04:47:11Z"
 source_ref = "STEP 204"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 3
 iteration_count = 1
+last_timer_session = "TASK-0133@2026-12-01T04:43:56Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-01"
+commit = "223fd1f"
+summary = "STEP 204: Add Docker container hardening options (`cap_drop`, `no-new-privileges`, `pids_limit`, `network_mode`) for `AgentCli` (`TASK-0088`) (phased check PASS)"
