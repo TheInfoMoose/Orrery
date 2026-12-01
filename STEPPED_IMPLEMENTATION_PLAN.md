@@ -12699,6 +12699,7 @@ Halt immediately after POST_GATE exits 0 and report verification status.
 ### STEP 219: Reconcile Checkpoint Against Current Plan in CLI `dispatch_operator_decision` (`BUG-0071`)
 
 * **Recommended Command:** `/goal`
+* **Restaged:** 1
 
 ```text
 [STEP_ID]
@@ -12731,7 +12732,7 @@ Must still work:
 Drops: none
 
 Tests:
-  - `operator_decision_reconciles_plan_before_recording`: runs a project to `AwaitingOperator` on step 1, then (a) inserts a new step before it in the plan file -> `Command::Approve` succeeds, records `operator_decision` on the reconciled checkpoint, and prints the awaiting step's reconciled ID; (b) modifies the awaiting step's body in the plan file (invalidating its hash so reconcile resets it to `Pending`) -> `Command::Approve` fails with `"no step awaiting operator"`; (c) removes the plan file -> `Command::Approve` fails instead of recording a stale decision.
+  - `operator_decision_reconciles_plan_before_recording`: runs a project to `AwaitingOperator` on step 1, then (a) appends a new step after it in the plan file -> `Command::Approve` succeeds, persists the reconciled checkpoint (updated `step_ids`/`step_statuses`/`plan_sha256` + `operator_decision`), and prints the awaiting step's ID; (b) modifies the awaiting step's body in the plan file (or inserts a step before it) -> `Command::Approve` fails with a `"step edited"` error from `reconcile` without recording `operator_decision`; (c) removes the plan file -> `Command::Approve` fails instead of recording a stale decision.
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn operator_decision_reconciles_plan_before_recording' crates/orrery-cli/src/commands.rs
