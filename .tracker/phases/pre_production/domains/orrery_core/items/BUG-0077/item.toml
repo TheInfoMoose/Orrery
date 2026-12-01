@@ -1,0 +1,17 @@
+[item]
+id = "BUG-0077"
+type = "bug"
+title = "LogFollower::poll mutates self.partial before intermediate rotated reads and active read_to_end complete"
+status = "pending"
+severity = "low"
+scope_ref = "orrery_core"
+created_at = "2026-12-01T20:41:09Z"
+updated_at = "2026-12-01T20:41:38Z"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

@@ -2,11 +2,11 @@
 id = "BUG-0068"
 type = "bug"
 title = "resolve_stdio_command_with_pathext exact-match shadows PATHEXT shims on Windows and accepts degenerate PATHEXT entries"
-status = "pending"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-01T11:54:17Z"
-updated_at = "2026-12-01T11:54:35Z"
+updated_at = "2026-12-01T20:43:18Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-01"
+commit = "9b96007"
+summary = "Closed via neb CLI"
