@@ -197,7 +197,7 @@ impl App {
     pub fn refresh_warnings(&mut self) {
         self.warnings = match self.config.validate(&self.roles, &self.agents) {
             Ok(ws) => ws.iter().map(ToString::to_string).collect(),
-            Err(e) => vec![e.to_string()],
+            Err(e) => vec![orrery_core::render_error(&e)],
         };
     }
 
@@ -542,7 +542,7 @@ impl App {
                         self.modal = Modal::None;
                         Vec::new()
                     }
-                    KeyCode::Enter => {
+                    KeyCode::Enter | KeyCode::Char(' ') => {
                         let stage = selector.stage;
                         let slot = selector.slot;
                         let kind = selector.kind;
@@ -1153,41 +1153,59 @@ impl App {
     }
 
     pub fn keep_selection_visible(&mut self, regions: &UiLayoutRegions) {
-        if !regions.too_small {
-            let height = usize::from(regions.live_stream.height.saturating_sub(2));
-            let width = usize::from(regions.live_stream.width.saturating_sub(2));
-            let limit = self.stream_scroll.saturating_add(height);
-            let rows = crate::widgets::live_stream_rows(&self.stream, width, limit);
-            self.stream_scroll = self.stream_scroll.min(rows.saturating_sub(height));
-        }
-        if regions.too_small || regions.stage_columns.is_empty() {
+        if regions.too_small {
             return;
         }
+        let height = usize::from(regions.live_stream.height.saturating_sub(2));
+        let width = usize::from(regions.live_stream.width.saturating_sub(2));
+        let limit = self.stream_scroll.saturating_add(height);
+        let rows = crate::widgets::live_stream_rows(&self.stream, width, limit);
+        self.stream_scroll = self.stream_scroll.min(rows.saturating_sub(height));
+
         let step_rows = usize::from(regions.steps_panel.height.saturating_sub(2));
         if step_rows > 0 {
+            let total_steps = self
+                .plan
+                .as_ref()
+                .map_or(0, |p| p.steps.len())
+                .max(self.step_statuses.len());
             if self.step_selected < self.step_scroll {
                 self.step_scroll = self.step_selected;
             } else if self.step_selected >= self.step_scroll + step_rows {
                 self.step_scroll = self.step_selected + 1 - step_rows;
             }
+            self.step_scroll = self.step_scroll.min(total_steps.saturating_sub(step_rows));
         }
 
-        let visible_stages = regions.stage_columns.len();
-        if self.stage_selected < self.stage_scroll {
-            self.stage_scroll = self.stage_selected;
-        } else if self.stage_selected >= self.stage_scroll + visible_stages {
-            self.stage_scroll = self.stage_selected + 1 - visible_stages;
+        let canvas_inner = crate::layout::inner_rect(regions.stage_canvas);
+        let max_visible_stages = if canvas_inner.width == 0 || canvas_inner.height == 0 {
+            0
+        } else {
+            usize::from((canvas_inner.width / crate::layout::MIN_STAGE_COL_WIDTH).max(1))
+        };
+        if max_visible_stages > 0 {
+            if self.stage_selected < self.stage_scroll {
+                self.stage_scroll = self.stage_selected;
+            } else if self.stage_selected >= self.stage_scroll + max_visible_stages {
+                self.stage_scroll = self.stage_selected + 1 - max_visible_stages;
+            }
+            self.stage_scroll = self
+                .stage_scroll
+                .min(self.config.stages.len().saturating_sub(max_visible_stages));
         }
 
         if self.slot_selected > 0 {
             let slot_idx = self.slot_selected - 1;
-            let visible_slots = regions.stage_columns[0].slots.len();
+            let header_h = canvas_inner.height.min(3);
+            let visible_slots = usize::from(canvas_inner.height.saturating_sub(header_h));
             if visible_slots > 0 {
                 if slot_idx < self.slot_scroll {
                     self.slot_scroll = slot_idx;
                 } else if slot_idx >= self.slot_scroll + visible_slots {
                     self.slot_scroll = slot_idx + 1 - visible_slots;
                 }
+                let unlocked = self.unlocked_slots(self.stage_selected);
+                self.slot_scroll = self.slot_scroll.min(unlocked.saturating_sub(visible_slots));
             }
         } else {
             self.slot_scroll = 0;
@@ -2937,5 +2955,86 @@ mod tests {
         assert_eq!(app.config, initial_config);
         assert_eq!(app.modal, Modal::None);
         assert_eq!(app.status_message, expected_msg);
+    }
+
+    #[test]
+    fn keep_selection_visible_clamps_scroll_when_viewport_grows() {
+        let mut app = make_app();
+        app.step_statuses = vec![StepStatus::Pending; 12];
+        app.config.set_stage_count(6).unwrap();
+        app.config.set_stage_role(5, "coder").unwrap();
+        for i in 0..8 {
+            app.config.assign_agent(5, format!("coder_{i}")).unwrap();
+        }
+        app.step_selected = 11;
+        app.stage_selected = 5;
+        app.slot_selected = 8;
+
+        let small = UiLayoutRegions::compute(
+            ratatui::layout::Rect::new(0, 0, 80, 24),
+            app.config.stages.len(),
+            app.stage_scroll,
+            app.slot_scroll,
+        );
+        app.keep_selection_visible(&small);
+        assert!(app.step_scroll > 0);
+        assert!(app.stage_scroll > 0);
+        assert!(app.slot_scroll > 0);
+
+        let large = UiLayoutRegions::compute(
+            ratatui::layout::Rect::new(0, 0, 160, 50),
+            app.config.stages.len(),
+            app.stage_scroll,
+            app.slot_scroll,
+        );
+        app.keep_selection_visible(&large);
+
+        let large_step_rows = usize::from(large.steps_panel.height.saturating_sub(2));
+        let canvas_inner = crate::layout::inner_rect(large.stage_canvas);
+        let large_visible_stages =
+            usize::from((canvas_inner.width / crate::layout::MIN_STAGE_COL_WIDTH).max(1));
+        let large_visible_slots = usize::from(
+            canvas_inner
+                .height
+                .saturating_sub(canvas_inner.height.min(3)),
+        );
+        assert_eq!(
+            app.step_scroll,
+            app.step_statuses.len().saturating_sub(large_step_rows)
+        );
+        assert_eq!(
+            app.stage_scroll,
+            app.config.stages.len().saturating_sub(large_visible_stages)
+        );
+        assert_eq!(
+            app.slot_scroll,
+            app.unlocked_slots(app.stage_selected)
+                .saturating_sub(large_visible_slots)
+        );
+        assert_eq!(app.step_scroll, 0);
+        assert_eq!(app.stage_scroll, 0);
+        assert_eq!(app.slot_scroll, 0);
+    }
+
+    #[test]
+    fn selector_space_confirms_and_empty_placeholders_render() {
+        let mut app = make_app();
+        app.modal = Modal::Selector(Selector {
+            stage: 1,
+            slot: 0,
+            kind: SelectorKind::Agent,
+            options: vec!["qwen".into(), "claude".into()],
+            index: 1,
+        });
+        let actions = app.handle_key_event(key(KeyCode::Char(' ')));
+        assert_eq!(app.modal, Modal::None);
+        assert_eq!(app.config.stages[1].agent_ids, vec!["claude".to_string()]);
+        assert_eq!(
+            actions,
+            vec![AppAction::AssignAgent {
+                stage: 1,
+                agent_id: "claude".into(),
+            }]
+        );
     }
 }

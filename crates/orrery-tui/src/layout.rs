@@ -53,11 +53,11 @@ pub struct UiLayoutRegions {
 const TOP_MENU_SPEC: &[(Option<UiRegion>, &str)] = &[
     (Some(UiRegion::IngestButton), "[Ingest]"),
     (Some(UiRegion::ModeToggle), "[Mode: LOOP]"),
-    (Some(UiRegion::CyclesControl), "[Cycles: 999]"),
-    (Some(UiRegion::PassedCounter), "[Passed: 999/999]"),
+    (Some(UiRegion::CyclesControl), "[Cycles: 9999]"),
+    (Some(UiRegion::PassedCounter), "[Passed: 9999/9999]"),
     (None, "[Stages:"),
     (Some(UiRegion::StagesMinus), "[-]"),
-    (None, " 15 "),
+    (None, "15"),
     (Some(UiRegion::StagesPlus), "[+]"),
     (None, "]"),
 ];
@@ -73,7 +73,7 @@ const FOOTER_MENU_SPEC: &[(UiRegion, &str)] = &[
     (UiRegion::QuitButton, "[Quit]"),
 ];
 
-fn inner_rect(rect: Rect) -> Rect {
+pub(crate) fn inner_rect(rect: Rect) -> Rect {
     if rect.width < 2 || rect.height < 2 {
         return Rect::default();
     }

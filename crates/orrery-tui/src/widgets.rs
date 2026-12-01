@@ -10,7 +10,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
 use crate::app::{App, Focus, Modal, RunStatus, Selector, SelectorKind};
-use crate::layout::{BANNER_MIN_HEIGHT, StageColumn, UiLayoutRegions, UiRegion};
+use crate::layout::{BANNER_MIN_HEIGHT, StageColumn, UiLayoutRegions, UiRegion, inner_rect};
 use crate::theme::{
     AMBER_ALERT, AMBER_BRIGHT, AMBER_DARK, AMBER_DIM, AMBER_PRIMARY, BANNER, BG_BLACK,
     COMPACT_HEADER, PANEL_BG, alert_block, banner_line, base_block, focused_block, highlight,
@@ -104,13 +104,6 @@ pub fn render(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
     render_live_stream(frame, app, regions.live_stream);
     render_footer_menu(frame, app, regions);
     render_modal(frame, app, area);
-}
-
-fn inner_rect(rect: Rect) -> Rect {
-    if rect.width < 2 || rect.height < 2 {
-        return Rect::default();
-    }
-    Rect::new(rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2)
 }
 
 fn panel_block(focused: bool, title: &'static str) -> Block<'static> {
@@ -297,7 +290,7 @@ fn render_top_menu(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
                 );
             }
         } else if region == UiRegion::StagesMinus {
-            let count_str = format!(" {:>2} ", app.config.stages.len());
+            let count_str = format!("{:>2}", app.config.stages.len());
             let count_x = rect.x.saturating_add(rect.width).saturating_add(1);
             let right_bound = regions
                 .top_menu
@@ -306,7 +299,7 @@ fn render_top_menu(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
                 .saturating_sub(1);
             if count_x < right_bound {
                 let w = u16::try_from(count_str.len())
-                    .unwrap_or(4)
+                    .unwrap_or(2)
                     .min(right_bound - count_x);
                 frame.render_widget(
                     Paragraph::new(count_str).style(Style::default().fg(AMBER_PRIMARY).bg(bg)),
@@ -530,6 +523,27 @@ fn stream_event_style(event: &StreamEvent, bg: Color) -> Style {
 
 const WRAP_INDENT: &str = "  ";
 
+fn display_width(s: &str) -> usize {
+    Span::raw(s).width()
+}
+
+fn split_by_display_width(s: &str, cap: usize) -> Option<(usize, char)> {
+    let mut split_byte = 0;
+    for (idx, ch) in s.char_indices() {
+        let next_end = idx + ch.len_utf8();
+        if display_width(&s[..next_end]) > cap {
+            if split_byte == 0 {
+                // Single character wider than `cap`: take it to guarantee forward progress.
+                let next_ch = s[next_end..].chars().next();
+                return next_ch.map(|nc| (next_end, nc));
+            }
+            return Some((split_byte, ch));
+        }
+        split_byte = next_end;
+    }
+    None
+}
+
 fn wrap_stream_text(text: &str, width: usize) -> Vec<String> {
     if width == 0 {
         return Vec::new();
@@ -555,7 +569,7 @@ fn wrap_stream_text(text: &str, width: usize) -> Vec<String> {
                 (WRAP_INDENT, width - WRAP_INDENT.len())
             };
 
-            if let Some((split_byte, next_ch)) = rest.char_indices().nth(cap) {
+            if let Some((split_byte, next_ch)) = split_by_display_width(rest, cap) {
                 let head = &rest[..split_byte];
                 let (line, tail) = if next_ch != ' ' {
                     if let Some(space_idx) = head.rfind(' ').filter(|&idx| idx > 0) {
@@ -973,65 +987,69 @@ fn settings_paragraph(app: &App) -> Paragraph<'static> {
     }
 
     lines.push(Line::from(Span::styled("Agents:", primary)));
-    for agent in &app.agents {
-        let tag = agent_backend_tag(&agent.backend);
-        lines.push(Line::from(Span::styled(
-            format!(
-                "  {} [{tag}] {}",
-                sanitize_single_line(&agent.agent_id),
-                sanitize_single_line(&agent.display_name),
-            ),
-            primary,
-        )));
-        match &agent.backend {
-            AgentBackend::LocalModel {
-                inference_id,
-                model,
-                max_context_tokens,
-                ..
-            } => {
-                lines.push(Line::from(Span::styled(
-                    format!(
-                        "    inference {}, model {}, context {max_context_tokens}",
-                        sanitize_single_line(inference_id),
-                        sanitize_single_line(model),
-                    ),
-                    primary,
-                )));
-            }
-            AgentBackend::CloudApi {
-                endpoint_url,
-                model,
-                max_context_tokens,
-                ..
-            } => {
-                lines.push(Line::from(Span::styled(
-                    format!(
-                        "    endpoint {}, model {}, context {max_context_tokens}",
-                        sanitize_single_line(endpoint_url),
-                        sanitize_single_line(model),
-                    ),
-                    primary,
-                )));
-            }
-            AgentBackend::AgentCli {
-                image,
-                workspace_mount,
-                memory_limit_mb,
-                timeout_secs,
-                ..
-            } => {
-                lines.push(Line::from(Span::styled(
-                    format!(
-                        "    image {}, mount {workspace_mount:?}, memory {memory_limit_mb} MB, timeout {timeout_secs}s",
-                        sanitize_single_line(image),
-                    ),
-                    primary,
-                )));
-                lines.push(Line::from(Span::styled(
-                    format!("    {AGENT_CLI_GUARDRAIL_NOTE}"),
-                    alert,
-                )));
+    if app.agents.is_empty() {
+        lines.push(Line::from(Span::styled("  (none)", primary)));
+    } else {
+        for agent in &app.agents {
+            let tag = agent_backend_tag(&agent.backend);
+            lines.push(Line::from(Span::styled(
+                format!(
+                    "  {} [{tag}] {}",
+                    sanitize_single_line(&agent.agent_id),
+                    sanitize_single_line(&agent.display_name),
+                ),
+                primary,
+            )));
+            match &agent.backend {
+                AgentBackend::LocalModel {
+                    inference_id,
+                    model,
+                    max_context_tokens,
+                    ..
+                } => {
+                    lines.push(Line::from(Span::styled(
+                        format!(
+                            "    inference {}, model {}, context {max_context_tokens}",
+                            sanitize_single_line(inference_id),
+                            sanitize_single_line(model),
+                        ),
+                        primary,
+                    )));
+                }
+                AgentBackend::CloudApi {
+                    endpoint_url,
+                    model,
+                    max_context_tokens,
+                    ..
+                } => {
+                    lines.push(Line::from(Span::styled(
+                        format!(
+                            "    endpoint {}, model {}, context {max_context_tokens}",
+                            sanitize_single_line(endpoint_url),
+                            sanitize_single_line(model),
+                        ),
+                        primary,
+                    )));
+                }
+                AgentBackend::AgentCli {
+                    image,
+                    workspace_mount,
+                    memory_limit_mb,
+                    timeout_secs,
+                    ..
+                } => {
+                    lines.push(Line::from(Span::styled(
+                        format!(
+                            "    image {}, mount {workspace_mount:?}, memory {memory_limit_mb} MB, timeout {timeout_secs}s",
+                            sanitize_single_line(image),
+                        ),
+                        primary,
+                    )));
+                    lines.push(Line::from(Span::styled(
+                        format!("    {AGENT_CLI_GUARDRAIL_NOTE}"),
+                        alert,
+                    )));
+                }
             }
         }
     }
@@ -1076,6 +1094,10 @@ fn help_paragraph() -> Paragraph<'static> {
             primary,
         )),
         Line::from(Span::styled("Arrows          : Navigate / scroll", primary)),
+        Line::from(Span::styled(
+            "PgUp/PgDn/End   : Page / jump to bottom of stream",
+            primary,
+        )),
         Line::from(Span::styled("Enter / Space   : Activate / select", primary)),
         Line::from(Span::styled("r               : Run", primary)),
         Line::from(Span::styled("Ctrl+C          : Stop the run", primary)),
@@ -1138,27 +1160,34 @@ fn render_selector_modal(frame: &mut Frame, selector: &Selector, modal_rect: Rec
     };
 
     let mut lines = Vec::new();
-    for (idx, opt) in selector
-        .options
-        .iter()
-        .enumerate()
-        .skip(scroll_start)
-        .take(inner_h)
-    {
-        let clean_opt = sanitize_single_line(opt);
-        if idx == selector.index {
-            lines.push(Line::from(Span::styled(
-                format!("> {clean_opt}"),
-                Style::default()
-                    .fg(AMBER_BRIGHT)
-                    .bg(PANEL_BG)
-                    .add_modifier(Modifier::BOLD),
-            )));
-        } else {
-            lines.push(Line::from(Span::styled(
-                format!("  {clean_opt}"),
-                Style::default().fg(AMBER_PRIMARY).bg(PANEL_BG),
-            )));
+    if selector.options.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "(none)",
+            Style::default().fg(AMBER_DIM).bg(PANEL_BG),
+        )));
+    } else {
+        for (idx, opt) in selector
+            .options
+            .iter()
+            .enumerate()
+            .skip(scroll_start)
+            .take(inner_h)
+        {
+            let clean_opt = sanitize_single_line(opt);
+            if idx == selector.index {
+                lines.push(Line::from(Span::styled(
+                    format!("> {clean_opt}"),
+                    Style::default()
+                        .fg(AMBER_BRIGHT)
+                        .bg(PANEL_BG)
+                        .add_modifier(Modifier::BOLD),
+                )));
+            } else {
+                lines.push(Line::from(Span::styled(
+                    format!("  {clean_opt}"),
+                    Style::default().fg(AMBER_PRIMARY).bg(PANEL_BG),
+                )));
+            }
         }
     }
 
@@ -2035,6 +2064,72 @@ mod tests {
         assert!(
             settings_text.contains("warn one"),
             "settings:\n{settings_text}"
+        );
+    }
+
+    #[test]
+    fn wrap_stream_text_respects_wide_unicode_display_width() {
+        let wide_rows = wrap_stream_text("你好世界测试", 6);
+        assert_eq!(wide_rows, vec!["你好世", "  界测", "  试"]);
+        for row in &wide_rows {
+            assert!(
+                display_width(row) <= 6,
+                "row {row:?} exceeded width 6 (got {})",
+                display_width(row)
+            );
+        }
+
+        let ascii_rows = wrap_stream_text("abcdefghijklm", 6);
+        for row in &ascii_rows {
+            assert!(
+                display_width(row) <= 6,
+                "row {row:?} exceeded width 6 (got {})",
+                display_width(row)
+            );
+        }
+
+        // Single character wider than width = 1 must still terminate cleanly.
+        let narrow_rows = wrap_stream_text("你好", 1);
+        assert_eq!(narrow_rows, vec!["你", "好"]);
+    }
+
+    #[test]
+    fn selector_space_confirms_and_empty_placeholders_render() {
+        let mut app = test_app();
+        app.agents.clear();
+        app.warnings.clear();
+        app.modal = Modal::Settings;
+        let (buf_settings, _) = draw_app(&app, 80, 24);
+        let settings_text = buffer_text(&buf_settings);
+        let agents_section = settings_text
+            .split("Agents:")
+            .nth(1)
+            .expect("Settings modal should include Agents:");
+        assert!(
+            agents_section.contains("(none)"),
+            "expected '(none)' under Agents: in Settings modal, got:\n{settings_text}"
+        );
+
+        app.modal = Modal::Selector(Selector {
+            stage: 1,
+            slot: 0,
+            kind: SelectorKind::Agent,
+            options: Vec::new(),
+            index: 0,
+        });
+        let (buf_selector, _) = draw_app(&app, 80, 24);
+        let selector_text = buffer_text(&buf_selector);
+        assert!(
+            selector_text.contains("(none)"),
+            "expected '(none)' in empty Selector modal, got:\n{selector_text}"
+        );
+
+        app.modal = Modal::Help;
+        let (buf_help, _) = draw_app(&app, 80, 24);
+        let help_text = buffer_text(&buf_help);
+        assert!(
+            help_text.contains("PgUp/PgDn/End"),
+            "expected 'PgUp/PgDn/End' in Help modal, got:\n{help_text}"
         );
     }
 }
