@@ -18,7 +18,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`, `Orrery_Initial.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (208). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (214). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Hydrogen (`project-plan` / `phase-plan` / `phase-review`, fresh session per role):** plans the roadmap (`project-plan`), writes one phase at a time as behavior/interface/test contract steps with real-dependency `PRE_GATE`s (`phase-plan`, never pre-writing function bodies), and runs an independent code-first review at phase end (`phase-review`).
@@ -27,7 +27,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose `PRE_GATE` then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase AF):** Clear every remaining `orrery-core` hardening, live-stream, MCP portability, and live-test item: `AgentCli` Docker container hardening (`TASK-0088`), tightened `live-backends` integration tests (`TASK-0089`), writer-thread live-stream error emission (`BUG-0009`), `LogFollower` rotation-gap closure (`BUG-0010`), `CliContainerDriver` emit-error propagation (`TASK-0003`), `PATHEXT` stdio MCP resolution (`TASK-0001`), and P2 core edge cases in `plan.rs`, `stream_log.rs`, and `config.rs` (`BUG-0052`).
+**Phase goal (Phase AG):** Clear every remaining TUI and CLI P2 edge case, formatting defect, test coverage gap, and Phase AD/AE review follow-up: TUI layout/scroll/sync/Help/placeholder/duplication and event-loop tests (`BUG-0053`), TUI edit-block rollback (`BUG-0062`), strict offline operator reconcile (`BUG-0063`), `AwaitingOperator` task-finish fallback (`BUG-0064`), CLI flag/dispatch/secret/formatting/coverage fixes (`BUG-0054`, `TASK-0006`), `dispatch_run` startup MCP shutdown (`BUG-0065`), and `main.rs` fallback error redaction (`BUG-0067`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -37,12 +37,12 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 203** | `/goal` | Step-heading count for Phase AF | `crates/orrery-core/src/plan.rs` | — |
-| 2 | **STEP 204** | `/goal` | Add Docker container hardening options (`cap_drop`, `no-new-privileges`, `pids_limit`, `network_mode`) for `AgentCli` (`TASK-0088`) | `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/llm.rs`, `crates/orrery-core/tests/live_docker.rs` | STEP 203 |
-| 3 | **STEP 205** | `/goal` | Tighten `live-backends` integration tests (`TASK-0089`) | `crates/orrery-core/tests/live_engine.rs`, `crates/orrery-core/tests/live_llm.rs`, `crates/orrery-core/tests/live_mcp.rs`, `crates/orrery-core/tests/live_docker.rs`, `crates/orrery-core/tests/live_keyring.rs` | STEP 204 |
-| 4 | **STEP 206** | `/goal` | Emit live-stream writer errors from the writer thread (`BUG-0009`) and close the `LogFollower` rotation gap (`BUG-0010`) | `crates/orrery-core/src/stream_log.rs` | STEP 203 |
-| 5 | **STEP 207** | `/boost` | Surface `LiveStreamHub` emit errors from CLI container output (`TASK-0003`) and add `PATHEXT` helper for stdio MCP resolution (`TASK-0001`) | `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/llm.rs`, `crates/orrery-core/src/mcp.rs`, `crates/orrery-core/tests/live_docker.rs` | STEP 204, STEP 206 |
-| 6 | **STEP 208** | `/goal` | Fix P2 core edge cases in `plan.rs`, `stream_log.rs`, and `config.rs` (`BUG-0052`) | `crates/orrery-core/src/plan.rs`, `crates/orrery-core/src/stream_log.rs`, `crates/orrery-core/src/config.rs` | STEP 206 |
+| 1 | **STEP 209** | `/goal` | Step-heading count for Phase AG | `crates/orrery-core/src/plan.rs` | — |
+| 2 | **STEP 210** | `/goal` | Fix TUI width-aware stream wrap, top-menu width, scroll clamping on grow, Help/Selector keys, empty placeholders, and `inner_rect` dedup (`BUG-0053`) | `crates/orrery-tui/src/layout.rs`, `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` | STEP 209 |
+| 3 | **STEP 211** | `/boost` | Fix TUI edit-block rollback (`BUG-0062`), strict offline operator reconcile (`BUG-0063`), `AwaitingOperator` fallback (`BUG-0064`), bridge sync/dedup, and event-loop/guard/drain tests (`BUG-0053`) | `crates/orrery-tui/src/bridge.rs` | STEP 209 |
+| 4 | **STEP 212** | `/boost` | Fix CLI flag conflicts, `AddCloud` options, secret ID validation, `mark`/`reset`/operator reconcile, `logs` checks, `Lagged` drain, and `dispatch_run` MCP shutdown (`BUG-0054`, `BUG-0065`) | `crates/orrery-core/src/engine.rs`, `crates/orrery-cli/src/args.rs`, `crates/orrery-cli/src/commands.rs` | STEP 209 |
+| 5 | **STEP 213** | `/goal` | Replace plain-text `{:?}` formatting in CLI output (`BUG-0054`) and add `logs --follow`, `run --step`, exit-130, and `reset` unit tests (`TASK-0006`) | `crates/orrery-cli/src/commands.rs` | STEP 212 |
+| 6 | **STEP 214** | `/goal` | Zeroize `SecretValue::new` source buffer, redact `main.rs` fallback errors (`BUG-0067`), and expand `main.rs` and `cli_smoke.rs` coverage (`BUG-0054`) | `crates/orrery-core/src/security.rs`, `crates/orrery-cli/src/main.rs`, `crates/orrery-cli/tests/cli_smoke.rs` | STEP 212 |
 
 ### Completed
 
@@ -254,6 +254,12 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 200** | **COMPLETED** (2026-11-30, phased via Orrery: host `check` PASS, commit `db60333`; phase review PASS) | `/goal` | Add `LazySecretStore`, `Backends::real_with_config_home`, and `run_tui_with_config_home` (`BUG-0048`) | `crates/orrery-core/src/security.rs`, `crates/orrery-core/src/engine.rs`, `crates/orrery-tui/src/bridge.rs` |
 | **STEP 201** | **COMPLETED** (2026-11-30, phased via Orrery: host `check` PASS, commit `cd093e7`; phase review PASS) | `/goal` | Wire lazy keyring, decouple `orrery mcp` from Docker/`project.toml`, and propagate `CliContext.config_home` (`BUG-0048`) | `crates/orrery-cli/src/main.rs`, `crates/orrery-cli/src/commands.rs` |
 | **STEP 202** | **COMPLETED** (2026-11-30, phased via Orrery: host `check` PASS, commit `a697bb4`; phase review PASS with follow-ups `BUG-0065`, `BUG-0066`, `BUG-0067`) | `/boost` | Handle `SIGTERM` in `dispatch_run` and `logs --follow`, clean up on stdout write error, and redact pre-engine errors (`BUG-0049`) | `crates/orrery-cli/src/commands.rs` |
+| **STEP 203** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `1e466a0`; phase review PASS) | `/goal` | Step-heading count for Phase AF | `crates/orrery-core/src/plan.rs` |
+| **STEP 204** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `223fd1f`; phase review PASS) | `/goal` | Add Docker container hardening options (`cap_drop`, `no-new-privileges`, `pids_limit`, `network_mode`) for `AgentCli` (`TASK-0088`) | `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/llm.rs`, `crates/orrery-core/tests/live_docker.rs` |
+| **STEP 205** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `d45192f`; phase review PASS with follow-ups `TASK-0138`, `TASK-0139`) | `/goal` | Tighten `live-backends` integration tests (`TASK-0089`) | `crates/orrery-core/tests/live_engine.rs`, `crates/orrery-core/tests/live_llm.rs`, `crates/orrery-core/tests/live_mcp.rs`, `crates/orrery-core/tests/live_docker.rs`, `crates/orrery-core/tests/live_keyring.rs` |
+| **STEP 206** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `2a8e355`; phase review PASS with follow-up `BUG-0069`) | `/goal` | Emit live-stream writer errors from the writer thread (`BUG-0009`) and close the `LogFollower` rotation gap (`BUG-0010`) | `crates/orrery-core/src/stream_log.rs` |
+| **STEP 207** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `9dcbfc0`; phase review PASS with follow-ups `BUG-0068`, `BUG-0070`) | `/boost` | Surface `LiveStreamHub` emit errors from CLI container output (`TASK-0003`) and add `PATHEXT` helper for stdio MCP resolution (`TASK-0001`) | `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/llm.rs`, `crates/orrery-core/src/mcp.rs`, `crates/orrery-core/tests/live_docker.rs` |
+| **STEP 208** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `4853ff3`; phase review PASS) | `/goal` | Fix P2 core edge cases in `plan.rs`, `stream_log.rs`, and `config.rs` (`BUG-0052`) | `crates/orrery-core/src/plan.rs`, `crates/orrery-core/src/stream_log.rs`, `crates/orrery-core/src/config.rs` |
 
 ### Future phases
 
@@ -12103,6 +12109,376 @@ Tests:
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn inline_triple_backticks_at_line_start_not_a_fence' crates/orrery-core/src/plan.rs && grep -q 'fn prune_raw_runs_keeps_newest_by_seq_on_equal_mtime' crates/orrery-core/src/stream_log.rs && grep -q 'fn catalog_entries_classifies_global_project_and_override' crates/orrery-core/src/config.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 209: Step-Heading Count for Phase AG
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 209: Update `acceptance_fixture_counts_plan_steps` in `crates/orrery-core/src/plan.rs` for the 214 step headings through Phase AG.
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/plan.rs:527-538 (acceptance_fixture_counts_plan_steps)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not modify plan parsing logic.
+
+[PRE_GATE]
+true
+
+[MUTATION_SPEC]
+Goal: Keep the plan step-heading acceptance test synchronized with the 214 `### STEP ` headings in `STEPPED_IMPLEMENTATION_PLAN.md` for Phase AG.
+
+Contract & Behavior:
+  1. `acceptance_fixture_counts_plan_steps` (`crates/orrery-core/src/plan.rs`):
+     - Update the expected step count from `208` to `214` and the expected step number range from `1..=208` to `1..=214`.
+
+Must still work:
+  - All other tests in `crates/orrery-core/src/plan.rs` and across the workspace.
+
+Drops: none
+
+Tests:
+  - `acceptance_fixture_counts_plan_steps` (`crates/orrery-core/src/plan.rs`): parses `STEPPED_IMPLEMENTATION_PLAN.md` with marker `"### STEP "` -> returns 214 steps numbered `1..=214`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'assert_eq!(plan.steps.len(), 214);' crates/orrery-core/src/plan.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 210: TUI Layout, Width-Aware Wrap, Scroll Clamping, Help/Selector Keys & Empty Placeholders (`BUG-0053`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 210: Fix TUI display-width stream wrapping, top-menu counter width, scroll clamping when the terminal grows, Help/Selector key consistency, empty `(none)` placeholders, `inner_rect` deduplication, and `render_error` usage (`BUG-0053`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/layout.rs
+  - crates/orrery-tui/src/app.rs
+  - crates/orrery-tui/src/widgets.rs
+READ_ONLY_REFS:
+  - crates/orrery-tui/src/layout.rs:53-82 (TOP_MENU_SPEC, inner_rect)
+  - crates/orrery-tui/src/app.rs:195-210 (refresh_warnings)
+  - crates/orrery-tui/src/app.rs:528-560 (Modal::Selector key handling)
+  - crates/orrery-tui/src/app.rs:1045-1065 (LiveStream PageUp/PageDown/End)
+  - crates/orrery-tui/src/app.rs:1155-1196 (keep_selection_visible)
+  - crates/orrery-tui/src/widgets.rs:109-115 (inner_rect)
+  - crates/orrery-tui/src/widgets.rs:531-580 (wrap_stream_text)
+  - crates/orrery-tui/src/widgets.rs:975-1169 (settings_paragraph, help_paragraph, render_selector_modal)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not add new crate dependencies to `Cargo.toml`.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 214);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Make TUI text wrapping width-accurate for multi-column Unicode characters, prevent top-menu counter truncation and empty trailing scroll space on terminal resize, align Help and `Modal::Selector` keys, show `(none)` placeholders for empty lists, and remove duplicate `inner_rect` / `.to_string()` error formatting.
+
+Contract & Behavior:
+  1. `crates/orrery-tui/src/layout.rs`:
+     - Export `pub(crate) fn inner_rect(rect: Rect) -> Rect` and remove the duplicate private `inner_rect` from `crates/orrery-tui/src/widgets.rs` (calling `crate::layout::inner_rect` instead).
+     - Widen the `TOP_MENU_SPEC` placeholder widths for `CyclesControl` and `PassedCounter` so 4-digit cycle counts (`[Cycles: 9999]`) and 4-digit passed/total counts (`[Passed: 9999/9999]`) fit without truncation while still fitting inside the minimum supported terminal width (`80x24`, inner width 78). Update any `layout.rs` test asserting on `TOP_MENU_SPEC` labels if needed.
+  2. `wrap_stream_text` (`crates/orrery-tui/src/widgets.rs`):
+     - Compute line breaks by terminal display width (using `ratatui::text::Span::raw` width, without adding external dependencies) rather than `char_indices().nth(cap)`.
+     - Never emit a row whose display width exceeds `width` (except a single character wider than `width`, which must still make progress without infinite looping). Preserve space-preferred wrapping and the `WRAP_INDENT` (`"  "`) continuation prefix when `width > WRAP_INDENT.len()`.
+  3. `keep_selection_visible` (`crates/orrery-tui/src/app.rs`):
+     - In addition to scrolling to keep the selected item in view, clamp `step_scroll`, `stage_scroll`, and `slot_scroll` to `total.saturating_sub(visible)` whenever the viewport grows larger than the remaining items past the current scroll offset (for `steps`, `stages`, and the active stage's unlocked slots).
+  4. `Modal::Selector` & `Help` consistency (`crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs`):
+     - In `app.rs`, accept both `KeyCode::Enter` and `KeyCode::Char(' ')` to confirm the highlighted option in `Modal::Selector` (matching the Help modal's `"Enter / Space   : Activate / select"`).
+     - In `help_paragraph` (`widgets.rs`), include a key line documenting `"PgUp/PgDn/End   : Page / jump to bottom of stream"` so every handled Live Stream navigation key is listed in Help.
+  5. Empty list placeholders (`crates/orrery-tui/src/widgets.rs`):
+     - In `settings_paragraph`, when `app.agents.is_empty()`, render `"  (none)"` under `"Agents:"` (matching `"Warnings:"`).
+     - In `render_selector_modal`, when `selector.options.is_empty()`, render a dim `"(none)"` line inside the modal body.
+  6. Error formatting (`crates/orrery-tui/src/app.rs`):
+     - In `refresh_warnings`, use `orrery_core::render_error(&e)` instead of `e.to_string()` so nested error causes are preserved in Settings warnings.
+
+Must still work:
+  - Minimum supported terminal size (`80x24`) layout and all `TOP_MENU_SPEC` / `FOOTER_MENU_SPEC` hit-testing tests.
+  - Existing `wrap_stream_text`, `keep_selection_visible`, `Help`, `Settings`, `Selector`, and `tui_action_parity` tests.
+
+Drops: none
+
+Tests:
+  - `wrap_stream_text_respects_wide_unicode_display_width` (`crates/orrery-tui/src/widgets.rs`): calls `wrap_stream_text` with CJK wide characters (e.g. `"你好世界测试"`) and long ASCII text at `width = 6` -> every returned row has display width `<= 6` and no infinite loop occurs even at `width = 1`.
+  - `keep_selection_visible_clamps_scroll_when_viewport_grows` (`crates/orrery-tui/src/app.rs`): scrolls `step_scroll`, `stage_scroll`, and `slot_scroll` down in a small `80x24` viewport, then calls `keep_selection_visible` with a larger `160x50` viewport -> `step_scroll`, `stage_scroll`, and `slot_scroll` clamp back so no empty trailing viewport rows/columns remain.
+  - `selector_space_confirms_and_empty_placeholders_render` (`crates/orrery-tui/src/widgets.rs` and `crates/orrery-tui/src/app.rs`): (a) pressing `Space` in `Modal::Selector` via `handle_key_event` confirms the selected option and closes the modal (`app.rs`); (b) rendering `Modal::Settings` with empty `agents`, `Modal::Selector` with empty `options`, and `Modal::Help` at `80x24` shows `"(none)"` in Settings Agents and Selector and `"PgUp/PgDn/End"` in Help (`widgets.rs`).
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'pub(crate) fn inner_rect' crates/orrery-tui/src/layout.rs && grep -q 'fn wrap_stream_text_respects_wide_unicode_display_width' crates/orrery-tui/src/widgets.rs && grep -q 'fn keep_selection_visible_clamps_scroll_when_viewport_grows' crates/orrery-tui/src/app.rs && grep -q 'fn selector_space_confirms_and_empty_placeholders_render' crates/orrery-tui/src/widgets.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 211: TUI Bridge Rollback, Offline Reconcile, `AwaitingOperator` Fallback & Event-Loop Tests (`BUG-0053`, `BUG-0062`, `BUG-0063`, `BUG-0064`)
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 211: Roll back `app.config` when edits are blocked while running (`BUG-0062`), fail offline operator decisions when plan load fails (`BUG-0063`), apply `RunFinished` fallback from `AwaitingOperator` (`BUG-0064`), fix bridge sync/dedup, and add event-loop/`TerminalGuard`/`drain_remaining` tests (`BUG-0053`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/bridge.rs
+READ_ONLY_REFS:
+  - crates/orrery-tui/src/bridge.rs:175-260 (apply_task_result, poll_finished, shutdown)
+  - crates/orrery-tui/src/bridge.rs:380-490 (start_run error redaction, save_merged, apply_operator_decision, handle)
+  - crates/orrery-tui/src/bridge.rs:612-705 (drain_remaining, TerminalGuard)
+  - crates/orrery-tui/src/bridge.rs:759-844 (disk_stamp, reload_app_from_disk, load_initial_app)
+  - crates/orrery-tui/src/bridge.rs:908-1045 (run_tui_with_config_home)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not alter `run_tui` or `run_tui_with_config_home` public signatures.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 214);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Eliminate every remaining state-sync and teardown defect in `orrery-tui`'s bridge and cover `run_tui`'s event loop, `TerminalGuard`, and `drain_remaining` with deterministic unit tests.
+
+Contract & Behavior:
+  1. Edit-block rollback (`BUG-0062`, `EngineController::handle`):
+     - When `self.has_running_task()` is `true` and `handle()` blocks a config/stage/ingest edit (`SetMode`, `SetCycles`, `SetStageCount`, `SetStageRole`, `AssignAgent`, `UnassignAgent`, `IngestPlan`), restore `app.config` from `self.store.load_project()` (when `Ok`), call `clamp_stage_selection(app)` and `app.refresh_warnings()`, set `app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into())`, and return `Ok(())`.
+     - Tighten existing `controller_blocks_edits_while_running` to mutate `app.config` in memory before calling `handle()` and assert `app.config` is rolled back to disk state.
+  2. Offline operator decision reconcile (`BUG-0063`, `EngineController::apply_operator_decision`):
+     - In the offline (`!self.has_running_task()`) branch, load `project.toml` (`self.store.load_project()?`) and load the run plan (`resolve_safe_path` + `load_run_plan`) explicitly before mutating or saving the checkpoint. If either fails, return `Err(...)` without persisting `cp.operator_decision` and without calling `start_run`.
+     - Reconcile `cp.reconcile(&plan)?` unconditionally against the loaded plan before checking `StepStatus::AwaitingOperator` and saving `cp.operator_decision`. Refresh `app` state from disk so UI state stays synchronized.
+  3. `AwaitingOperator` fallback (`BUG-0064`, `EngineController::apply_task_result`):
+     - On `Ok(Ok(outcome))`, apply `app.apply_engine_event(&EngineEvent::RunFinished(outcome))` and return `true` whenever `matches!(app.status, RunStatus::Running | RunStatus::AwaitingOperator)` (not only `RunStatus::Running`), so a lagged `eng_sub` dropping `RunFinished(Interrupted)` while awaiting operator does not leave `app.status` stuck in `AwaitingOperator`.
+  4. Bridge sync, deduplication & error chain consistency (`BUG-0053`):
+     - Deduplicate the repeated `engine_rx`/`stream_rx` `try_recv()` drain loops in `poll_finished` and `shutdown` into a private `drain_pending_events(&mut self, app: &mut App) -> bool` helper on `EngineController`.
+     - Extend `disk_stamp` to also include the `roles`, `agents`, and `mcp` catalog directories (both `.orrery/` and global dir if present) so CLI catalog edits trigger idle reload. After a successful TUI disk save in the event loop, refresh `stamp` so a self-initiated save does not trigger a redundant poll reload.
+     - Preserve full error chains via `orrery_core::render_error` in `start_run` (`engine.redact(&orrery_core::render_error(&err))`) and `load_initial_app` (`format!("plan not loaded: {}", orrery_core::render_error(&e))`).
+  5. Testable event loop & `TerminalGuard` / `drain_remaining` tests (`BUG-0053`):
+     - Extract the core event loop body from `run_tui_with_config_home` into a private generic async helper (parameterized over `ratatui::backend::Backend`, crossterm event stream, and shutdown signal future, with a callback or hook for mouse-capture toggling) so `run_tui_with_config_home` calls it with `CrosstermBackend` and `TerminalGuard`, and tests drive the real event loop end-to-end with `TestBackend` at `80x24`.
+
+Must still work:
+  - Idle TUI does not redraw on no-op `Tick` events (`BUG-0042`), and `poll_finished` still triggers redraw.
+  - `SIGTERM` / shutdown signal exits the loop cleanly and calls `controller.shutdown(&mut app).await`.
+  - All existing `bridge.rs` tests.
+
+Drops: none
+
+Tests:
+  - `controller_blocks_edits_while_running_rolls_back_config` (`crates/orrery-tui/src/bridge.rs`): mutates `app.config` (e.g. mode/cycles/stage) while a task is running, invokes `controller.handle(...)` -> returns `Ok(())`, sets `EDIT_BLOCKED_WHILE_RUNNING`, and restores `app.config` to on-disk values.
+  - `offline_operator_decision_fails_without_saving_when_plan_missing` (`crates/orrery-tui/src/bridge.rs`): writes an `AwaitingOperator` checkpoint, deletes the plan file, calls `apply_operator_decision(OperatorDecision::Approve, &mut app)` -> returns `Err`, and reloaded checkpoint still has `operator_decision == None`.
+  - `apply_task_result_exits_awaiting_operator_on_interrupted` (`crates/orrery-tui/src/bridge.rs`): sets `app.status = RunStatus::AwaitingOperator` and `app.awaiting_operator = true`, calls `apply_task_result(&mut app, Ok(Ok(RunOutcome::Interrupted)))` -> returns `true`, `app.status == RunStatus::Interrupted`, `app.awaiting_operator == false`.
+  - `drain_remaining_forwards_lagged_stream_and_engine_events` (`crates/orrery-tui/src/bridge.rs`): overflows a small broadcast channel to trigger `Lagged`, sends an `EngineEvent`, calls `drain_remaining(...)` -> forwards a dropped-events notice, remaining stream events, and the engine event.
+  - `tui_event_loop_handles_resize_keys_and_shutdown_signal` (`crates/orrery-tui/src/bridge.rs`): drives the extracted event-loop helper with `TestBackend::new(80, 24)`, sends a `Resize(90, 30)`, a key event (`?` opening Help), and then resolves the shutdown signal -> exits `Ok(())`, renders without panic, and updates `app.modal == Modal::Help`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn controller_blocks_edits_while_running_rolls_back_config' crates/orrery-tui/src/bridge.rs && grep -q 'fn offline_operator_decision_fails_without_saving_when_plan_missing' crates/orrery-tui/src/bridge.rs && grep -q 'fn apply_task_result_exits_awaiting_operator_on_interrupted' crates/orrery-tui/src/bridge.rs && grep -q 'fn drain_remaining_forwards_lagged_stream_and_engine_events' crates/orrery-tui/src/bridge.rs && grep -q 'fn tui_event_loop_handles_resize_keys_and_shutdown_signal' crates/orrery-tui/src/bridge.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 212: CLI Flag Conflicts, `AddCloud` Args, Secret Validation, Reconcile, `logs` & Startup MCP Shutdown (`BUG-0054`, `BUG-0065`)
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 212: Fix CLI flag conflicts, add `--temperature`/`--max-context-tokens` to `AddCloud`, validate secret IDs, reconcile checkpoints in `mark`/`reset`, print step IDs on operator decisions, validate `logs` init/TOCTOU, drain `Lagged` stream events, and shut down `WorkflowEngine` on startup write error (`BUG-0054`, `BUG-0065`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/engine.rs
+  - crates/orrery-cli/src/args.rs
+  - crates/orrery-cli/src/commands.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/engine.rs:408-428 (WorkflowEngine::run shutdown sequence)
+  - crates/orrery-cli/src/args.rs:8-35 (Cli::validate, into_command)
+  - crates/orrery-cli/src/args.rs:94-102 (Command::Run)
+  - crates/orrery-cli/src/args.rs:238-252 (AgentCmd::AddCloud)
+  - crates/orrery-cli/src/commands.rs:62-95 (Command::Tui, Command::Init)
+  - crates/orrery-cli/src/commands.rs:267-280 (WorkflowCmd::Mode)
+  - crates/orrery-cli/src/commands.rs:559-583 (AgentCmd::AddCloud)
+  - crates/orrery-cli/src/commands.rs:895-929 (dispatch_secret)
+  - crates/orrery-cli/src/commands.rs:975-1055 (dispatch_run)
+  - crates/orrery-cli/src/commands.rs:1099-1193 (dispatch_operator_decision, dispatch_reset, dispatch_mark)
+  - crates/orrery-cli/src/commands.rs:1333-1358 (dispatch_logs)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change `--json` output schemas or `WorkflowEngine::run` return semantics.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 214);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Close every CLI flag-conflict, validation, checkpoint-reconcile, log-tailing, broadcast-lag, and startup-shutdown defect in `orrery-cli` and `WorkflowEngine`.
+
+Contract & Behavior:
+  1. `WorkflowEngine::shutdown` (`crates/orrery-core/src/engine.rs`, `BUG-0065`):
+     - Add `pub async fn shutdown(&self)` on `WorkflowEngine` that runs best-effort `self.ctx.resources.shutdown().await` and `self.ctx.gatekeeper.shutdown().await` (emitting `StreamEvent::notice` on failure, ignoring emit errors on shutdown) so callers that abort before `engine.run()` can cleanly tear down connected MCP transports and inference resources.
+  2. `dispatch_run` (`crates/orrery-cli/src/commands.rs`, `BUG-0065` & `BUG-0054`):
+     - If `engine.recent_stream(...)` or `write_stdout_line` fails while flushing startup notices before `engine.run()`, call `engine.shutdown().await` before returning `Err(write_err)`.
+     - Replace `while let Ok(ev) = stream_rx.try_recv()` after `run_fut` completes with a `loop` matching `TryRecvError::Lagged(n)` (writing the dropped-events notice and continuing to drain remaining buffered events) and breaking on `Empty | Closed`.
+  3. CLI flag conflicts & `AddCloud` options (`crates/orrery-cli/src/args.rs`, `crates/orrery-cli/src/commands.rs`, `BUG-0054`):
+     - In `Cli::validate()`:
+       - Reject combining a non-default `--project <PATH>` with a positional `<PATH>` (either top-level `self.path` or `Command::Init { path: Some(_), .. }`) with `ErrorKind::ArgumentConflict`.
+       - Reject `Command::Run { r#loop: false, cycles: Some(_), .. }` with `ErrorKind::ArgumentConflict` (`--cycles requires --loop`).
+       - Reject `Command::Workflow { command: WorkflowCmd::Mode { mode: ModeArg::Run, cycles: Some(_) } }` with `ErrorKind::ArgumentConflict` (`--cycles is only valid with mode 'loop'`).
+     - In `AgentCmd::AddCloud`: add optional `--temperature <f32>` (default `0.0`) and `--max-context-tokens <usize>` (default `65536`), and pass both into `AgentBackend::CloudApi` in `commands.rs` (updating existing `AddCloud` test literals in `commands.rs` / `args.rs`).
+     - In `dispatch_workflow` (`WorkflowCmd::Mode`): also guard against mutating `cfg.cycle_count` when `exec_mode == ExecutionMode::Run` and `cycles.is_some()` by returning `Error::Validation`.
+  4. Secret ID validation (`crates/orrery-cli/src/commands.rs`, `BUG-0054`):
+     - In `dispatch_secret` (both `SecretCmd::Set` and `SecretCmd::Delete`), reject empty or whitespace-only `service` or `account` with `Error::Validation` before invoking `read_secret` or `ctx.secrets`.
+  5. Checkpoint reconciliation & step ID output (`crates/orrery-cli/src/commands.rs`, `BUG-0054`):
+     - In `dispatch_reset` and `dispatch_mark`, when `checkpoints.load_state()?` returns `Some(mut cp)`, load `cfg = store.load_project()?` and `plan = load_cli_plan(&store, &cfg)?` and call `cp.reconcile(&plan)?` before resolving `step` and saving.
+     - In `dispatch_operator_decision`, print the step ID (`state.step_ids.get(state.current_step_index)` falling back to `(state.current_step_index + 1).to_string()`) in `"Recorded operator decision for step {id}"`.
+  6. `dispatch_logs` initialization & TOCTOU (`crates/orrery-cli/src/commands.rs`, `BUG-0054`):
+     - Validate that the project is initialized via `let _ = store.load_project()?;` before reading `logs/`.
+     - When `follow` is `true`, open `LogFollower::new(&log_dir)?` immediately after `tail_log` and before flushing the tailed lines to stdout so lines appended during stdout flush are not missed.
+
+Must still work:
+  - All existing `args.rs`, `commands.rs`, and `engine.rs` tests (updating `AddCloud` struct literals and any test asserting on the old positional-index operator decision text if present).
+
+Drops: none
+
+Tests:
+  - `dispatch_run_shuts_down_mcp_on_recent_stream_write_error` (`crates/orrery-cli/src/commands.rs`): configures a failing stdout writer and a mock MCP transport emitting a startup notice into `recent_stream` -> `dispatch_run` returns `Err(Error::Io { .. })` and the mock MCP transport's `shutdown` was called.
+  - `cli_validate_rejects_flag_conflicts` (`crates/orrery-cli/src/args.rs`): tests `--project /tmp/a /tmp/b`, `--project /tmp/a init /tmp/b`, `run --cycles 3` (without `--loop`), and `workflow mode run --cycles 3` -> all return `Err` with `ErrorKind::ArgumentConflict`.
+  - `agent_add_cloud_applies_temperature_and_context_tokens` (`crates/orrery-cli/src/commands.rs`): dispatches `AgentCmd::AddCloud` with `temperature: 0.4` and `max_context_tokens: 32768` -> saved `AgentConfig` stores those exact values.
+  - `secret_cmd_rejects_empty_service_or_account` (`crates/orrery-cli/src/commands.rs`): calls `dispatch_secret` with empty/whitespace `service` or `account` for `Set` and `Delete` -> returns `Err(Error::Validation { .. })` without calling `read_secret` or mutating `ctx.secrets`.
+  - `mark_and_reset_reconcile_edited_plan_and_operator_prints_step_id` (`crates/orrery-cli/src/commands.rs`): (a) edits plan to add/rename a lettered step ID (`"12A"`) after checkpoint creation, runs `dispatch_mark` and `dispatch_reset` targeting `"12A"` -> both reconcile and succeed; (b) `dispatch_operator_decision` on a checkpoint whose awaiting step has ID `"12A"` -> stdout contains `"Recorded operator decision for step 12A"`.
+  - `dispatch_logs_fails_on_uninitialized_project` (`crates/orrery-cli/src/commands.rs`): calls `dispatch_logs` on a `TempDir` with no `.orrery/project.toml` -> returns `Err`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'pub async fn shutdown(&self)' crates/orrery-core/src/engine.rs && grep -q 'fn dispatch_run_shuts_down_mcp_on_recent_stream_write_error' crates/orrery-cli/src/commands.rs && grep -q 'fn cli_validate_rejects_flag_conflicts' crates/orrery-cli/src/args.rs && grep -q 'fn agent_add_cloud_applies_temperature_and_context_tokens' crates/orrery-cli/src/commands.rs && grep -q 'fn secret_cmd_rejects_empty_service_or_account' crates/orrery-cli/src/commands.rs && grep -q 'fn mark_and_reset_reconcile_edited_plan_and_operator_prints_step_id' crates/orrery-cli/src/commands.rs && grep -q 'fn dispatch_logs_fails_on_uninitialized_project' crates/orrery-cli/src/commands.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 213: CLI Human-Readable Formatting & `logs --follow` / `run --step` / Exit-130 / `reset` Tests (`BUG-0054`, `TASK-0006`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 213: Replace raw `{:?}` Debug formatting in plain-text CLI output (`BUG-0054`) and add unit tests for `logs --follow`, `run --step`, exit 130, and `reset` without a checkpoint (`TASK-0006`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-cli/src/commands.rs
+READ_ONLY_REFS:
+  - crates/orrery-cli/src/commands.rs:215-279 (WorkflowCmd::Show, WorkflowCmd::Mode)
+  - crates/orrery-cli/src/commands.rs:588-617 (AgentCmd::List, AgentCmd::Show)
+  - crates/orrery-cli/src/commands.rs:665-675 (InferenceCmd::List)
+  - crates/orrery-cli/src/commands.rs:720-770 (RoleCmd::List, RoleCmd::Show, RoleCmd::Skills)
+  - crates/orrery-cli/src/commands.rs:855-865 (McpCmd::List)
+  - crates/orrery-cli/src/commands.rs:930-934 (format_stream_event)
+  - crates/orrery-cli/src/commands.rs:1333-1358 (dispatch_logs, follow_logs_until)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change `--json` output formats.
+
+[PRE_GATE]
+grep -q 'pub async fn shutdown(&self)' crates/orrery-core/src/engine.rs
+
+[MUTATION_SPEC]
+Goal: Ensure every non-JSON CLI command formats enums, lists, transports, and backends in clean human-readable text (zero raw `{:?}` Debug dumps in non-test production code in `commands.rs`), and close `TASK-0006` with unit tests for `logs --follow`, `run --step`, exit 130, and `reset` without a checkpoint.
+
+Contract & Behavior:
+  1. Human-readable plain-text formatting (`crates/orrery-cli/src/commands.rs`, `BUG-0054`):
+     - Replace every `{:?}` in non-test production output formatting in `commands.rs` with explicit human-readable helpers:
+       - `ValidationMode` -> `"gate-and-operator"` / `"agents"`
+       - `ExecutionMode` -> `"run"` / `"loop"`
+       - `RoleKind` -> `"worker"` / `"validator"`
+       - `InferenceMode` -> `"single"` / `"router"`
+       - `AgentBackend` -> concise human summary (e.g. `"local-model (inference=<id>, model=<m>)"`, `"cloud-api (endpoint=<url>, model=<m>)"`, `"agent-cli (image=<img>, mount=<mount>)"`) without exposing Rust struct syntax.
+       - `McpTransportConfig` -> concise human summary (e.g. `"stdio (<cmd>)"` or `"http (<url>)"`).
+       - `Vec<String>` lists (`allowed_mcp_tools`, `skills`) -> `"(none)"` when empty, or comma-separated `items.join(", ")`.
+       - `StreamEventKind` in `format_stream_event` -> human-readable tag (`[Token]`, `[ToolCall]`, `[ToolResult]`, `[GateResult]`, `[SystemNotice]`, `[Error]` via explicit match, not `{:?}`).
+     - Update any existing non-JSON test assertions in `commands.rs` that matched the old `{:?}` strings.
+  2. Unit tests for `TASK-0006` (`crates/orrery-cli/src/commands.rs`):
+     - Cover `follow_logs_until` / `logs --follow` streaming newly appended lines until the stop future resolves.
+     - Cover `dispatch_run` with `start_step: Some("2".into())` skipping step 1 and executing step 2.
+     - Cover `dispatch_run` returning exit code `130` when interrupted (`RunOutcome::Interrupted`).
+     - Ensure `dispatch_reset` without an existing checkpoint is tested (keep or expand existing coverage so creating a checkpoint from the plan on reset is verified).
+
+Must still work:
+  - All `--json` outputs remain byte-compatible with existing tests.
+  - All existing `commands.rs` tests pass.
+
+Drops: none
+
+Tests:
+  - `plain_text_outputs_avoid_rust_debug_syntax` (`crates/orrery-cli/src/commands.rs`): runs non-JSON `workflow show`, `workflow mode loop`, `agent list`, `agent show`, `inference list`, `role list`, `role show`, `role skills`, and `mcp list` on a populated project -> outputs contain human-readable labels and do not contain Rust Debug struct/list syntax (`"{ "`, `"["`, `"CloudApi {"`, `"Stdio {"`).
+  - `logs_follow_streams_appended_lines_until_stopped` (`crates/orrery-cli/src/commands.rs`): initializes a project, writes initial log line, appends new lines while `follow_logs_until` runs, then triggers the stop future -> captured stdout contains the appended lines and returns `Ok(0)`.
+  - `dispatch_run_step_starts_at_requested_step` (`crates/orrery-cli/src/commands.rs`): runs a 2-step plan with `start_step: Some("2".into())` -> step 2 passes and returns exit code `0`.
+  - `dispatch_run_interrupted_returns_exit_130` (`crates/orrery-cli/src/commands.rs`): runs with a mock driver/hook that yields `RunOutcome::Interrupted` (via cancelled token or interrupt) -> `dispatch_run` returns `Ok(130)`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn plain_text_outputs_avoid_rust_debug_syntax' crates/orrery-cli/src/commands.rs && grep -q 'fn logs_follow_streams_appended_lines_until_stopped' crates/orrery-cli/src/commands.rs && grep -q 'fn dispatch_run_step_starts_at_requested_step' crates/orrery-cli/src/commands.rs && grep -q 'fn dispatch_run_interrupted_returns_exit_130' crates/orrery-cli/src/commands.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 214: `SecretValue::new` Zeroization, `main.rs` Fallback Error Redaction & `main.rs`/`cli_smoke.rs` Coverage (`BUG-0054`, `BUG-0067`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 214: Zeroize the source `String` buffer in `SecretValue::new`, redact secret patterns in `main.rs` fallback error output (`BUG-0067`), and expand `main.rs` and `cli_smoke.rs` test coverage (`BUG-0054`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/security.rs
+  - crates/orrery-cli/src/main.rs
+  - crates/orrery-cli/tests/cli_smoke.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/security.rs:14-30 (SecretValue::new)
+  - crates/orrery-cli/src/main.rs:18-107 (trim_line_end_in_place, read_secret_from_stdin, main)
+  - crates/orrery-cli/tests/cli_smoke.rs:1-97 (existing smoke tests)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not add new crate dependencies.
+
+[PRE_GATE]
+grep -q 'pub async fn shutdown(&self)' crates/orrery-core/src/engine.rs
+
+[MUTATION_SPEC]
+Goal: Ensure secret input heap buffers are zeroized on conversion to `SecretValue`, prevent unredacted secret leakage in `main.rs` fallback error output for non-run CLI commands (`BUG-0067`), and raise `main.rs` (>80% line coverage) and `cli_smoke.rs` test coverage (`BUG-0054`).
+
+Contract & Behavior:
+  1. `SecretValue::new` (`crates/orrery-core/src/security.rs`, `BUG-0054`):
+     - Convert `let mut raw = value.into();`, construct `SecretString::from(raw.as_str())`, and call `raw.zeroize()` before returning so any over-allocated `String` heap buffer (such as from `BufRead::read_line`) is wiped before deallocation rather than freed unzeroized by `String::into_boxed_str()`.
+  2. `main.rs` error redaction & testable helpers (`crates/orrery-cli/src/main.rs`, `BUG-0067` & `BUG-0054`):
+     - Extract a testable helper `read_secret_from_reader<R: std::io::BufRead>(reader: &mut R) -> orrery_core::Result<String>` used by `read_secret_from_stdin()`.
+     - Extract a testable helper `format_cli_error(err: &Error) -> String` (or `run_cli(cli: Cli, ctx: &mut CliContext) -> ExitCode`) used by `main()` that redacts `render_error(&err)` through `SecretRedactor::new().redact(...)` (falling back to `"[error text withheld: redactor unavailable]"` if redaction fails) before writing to `ctx.err` and returning `ExitCode::from(exit_code_for(&err))`.
+     - Ensure `main.rs` achieves >80% line coverage via unit tests exercising `trim_line_end_in_place`, `read_secret_from_reader`, `run_cli` success and redacted error exit codes, and `build_real_context` / CLI wiring helpers.
+  3. `crates/orrery-cli/tests/cli_smoke.rs` (`BUG-0054`):
+     - Add end-to-end binary smoke tests covering:
+       - Flag conflict exit status (e.g. `orrery --project <dir> <dir>` and `orrery run --cycles 2` exiting non-zero with conflict message on stderr).
+       - Redacted error output on stderr when a non-run command fails with a secret-like token (e.g. `Bearer sk-test1234567890abcdef` or `ghp_...` in an invalid endpoint/arg error -> stderr contains `[REDACTED]` and does not contain the raw token).
+       - Uninitialized `orrery status` / `orrery logs` failing with non-zero exit code.
+
+Must still work:
+  - Existing `security.rs` tests, `trim_line_end_keeps_allocation`, `init_ingest_show_status_exit_zero`, and `version_flag_prints_package_version`.
+  - All test data uses reserved placeholders (`example.com`, `testuser`, synthetic `sk-test...` tokens).
+
+Drops: none
+
+Tests:
+  - `secret_value_new_accepts_over_allocated_string` (`crates/orrery-core/src/security.rs`): constructs a `String::with_capacity(64)` holding `"test-secret-value"`, passes to `SecretValue::new`, verifies `expose() == "test-secret-value"` and `Debug`/`Display` emit `[REDACTED]`.
+  - `read_secret_from_reader_trims_crlf_and_lf` (`crates/orrery-cli/src/main.rs`): reads `"tok-1\r\n"` and `"tok-2\n"` from `std::io::Cursor` -> returns `"tok-1"` and `"tok-2"`.
+  - `run_cli_redacts_secret_in_fallback_error_and_sets_exit_code` (`crates/orrery-cli/src/main.rs`): runs `run_cli` with a command that fails with an error containing `"sk-test1234567890abcdef1234"` -> returns non-zero `ExitCode`, stderr contains `"[REDACTED]"` and does not contain `"sk-test1234567890abcdef1234"`.
+  - `smoke_flag_conflicts_and_redacted_errors` (`crates/orrery-cli/tests/cli_smoke.rs`): invokes the compiled `orrery` binary for flag conflict (`run --cycles 2`), uninitialized `logs`, and a non-run command error carrying a synthetic `ghp_` token -> non-zero exit codes and `[REDACTED]` in stderr without the raw token.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn secret_value_new_accepts_over_allocated_string' crates/orrery-core/src/security.rs && grep -q 'fn read_secret_from_reader_trims_crlf_and_lf' crates/orrery-cli/src/main.rs && grep -q 'fn run_cli_redacts_secret_in_fallback_error_and_sets_exit_code' crates/orrery-cli/src/main.rs && grep -q 'fn smoke_flag_conflicts_and_redacted_errors' crates/orrery-cli/tests/cli_smoke.rs
 
 [HALT_INVARIANT]
 Halt immediately after POST_GATE exits 0 and report verification status.

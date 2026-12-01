@@ -342,3 +342,17 @@ title = "Clarify STEP 198 offline_operator_decision_reconciles_edited_plan expec
 status = "closed"
 severity = "high"
 created_at = "2026-11-29T16:57:35Z"
+
+[[items.tasks]]
+id = "TASK-0141"
+title = "Fix TUI width-aware stream wrap, top-menu width, scroll clamping on grow, Help/Selector keys, empty placeholders, and inner_rect dedup (BUG-0053)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-01T12:08:33Z"
+
+[[items.tasks]]
+id = "TASK-0142"
+title = "Fix TUI edit-block rollback (BUG-0062), strict offline operator reconcile (BUG-0063), AwaitingOperator fallback (BUG-0064), bridge sync/dedup, and event-loop/guard/drain tests (BUG-0053)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-01T12:08:34Z"

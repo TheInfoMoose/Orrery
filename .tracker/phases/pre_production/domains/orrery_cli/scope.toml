@@ -221,3 +221,24 @@ title = "Handle SIGTERM in dispatch_run and logs --follow, clean up on stdout wr
 status = "closed"
 severity = "medium"
 created_at = "2026-12-01T03:18:49Z"
+
+[[items.tasks]]
+id = "TASK-0143"
+title = "Fix CLI flag conflicts, AddCloud options, secret ID validation, mark/reset/operator reconcile, logs checks, Lagged drain, and dispatch_run MCP shutdown (BUG-0054, BUG-0065)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-01T12:08:34Z"
+
+[[items.tasks]]
+id = "TASK-0144"
+title = "Replace plain-text {:?} formatting in CLI output (BUG-0054) and add logs --follow, run --step, exit-130, and reset unit tests (TASK-0006)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-01T12:08:34Z"
+
+[[items.tasks]]
+id = "TASK-0145"
+title = "Zeroize SecretValue::new source buffer, redact main.rs fallback errors (BUG-0067), and expand main.rs and cli_smoke.rs coverage (BUG-0054)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-01T12:08:34Z"
