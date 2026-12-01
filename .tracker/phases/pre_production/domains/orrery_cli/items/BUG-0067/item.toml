@@ -2,11 +2,11 @@
 id = "BUG-0067"
 type = "bug"
 title = "Redact secret patterns in main.rs fallback error output for non-run CLI commands"
-status = "pending"
+status = "closed"
 severity = "low"
 scope_ref = "orrery_cli"
 created_at = "2026-12-01T04:12:55Z"
-updated_at = "2026-12-01T04:13:32Z"
+updated_at = "2026-12-01T13:38:22Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-01"
+commit = "d08e460"
+summary = "Resolved in Phase AG (Step 214)"

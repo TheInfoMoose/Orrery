@@ -57,23 +57,37 @@ created_at = "2026-11-25T01:33:33Z"
 [[items.bugs]]
 id = "BUG-0054"
 title = "Fix minor CLI flag/dispatch edge cases, secret input validation, Debug formatting, and main.rs/cli_smoke.rs coverage"
-status = "pending"
+status = "closed"
 severity = "low"
 created_at = "2026-11-25T01:33:33Z"
 
 [[items.bugs]]
 id = "BUG-0065"
 title = "Shut down connected MCP transports if dispatch_run fails writing recent_stream notices"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-01T04:12:45Z"
 
 [[items.bugs]]
 id = "BUG-0067"
 title = "Redact secret patterns in main.rs fallback error output for non-run CLI commands"
-status = "pending"
+status = "closed"
 severity = "low"
 created_at = "2026-12-01T04:12:55Z"
+
+[[items.bugs]]
+id = "BUG-0071"
+title = "Reconcile checkpoint against current plan in CLI dispatch_operator_decision"
+status = "pending"
+severity = "medium"
+created_at = "2026-12-01T13:35:24Z"
+
+[[items.bugs]]
+id = "BUG-0072"
+title = "Reject explicit --project . combined with positional PATH in Cli::validate"
+status = "pending"
+severity = "low"
+created_at = "2026-12-01T13:35:27Z"
 
 [[items.features]]
 id = "FEAT-0002"
@@ -99,7 +113,7 @@ created_at = "2026-11-19T01:58:11Z"
 [[items.tasks]]
 id = "TASK-0006"
 title = "Add CLI tests for logs --follow, run --step / exit 130, reset without checkpoint (F64-7)"
-status = "pending"
+status = "closed"
 severity = "low"
 created_at = "2026-11-19T01:58:11Z"
 
