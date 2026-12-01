@@ -82,19 +82,18 @@ async fn live_run_to_completion_echoes_stdin() {
     };
 
     let output_lines: Mutex<Vec<String>> = Mutex::new(Vec::new());
-    let status = backend
+    let run_res = backend
         .run_to_completion(&spec, b"hello\n".to_vec(), &|line| {
             if let Ok(mut guard) = output_lines.lock() {
                 guard.push(line);
             }
         })
-        .await
-        .expect("run_to_completion should succeed");
+        .await;
 
-    backend
-        .remove(&name)
-        .await
-        .expect("remove after run_to_completion should succeed");
+    let remove_res = backend.remove(&name).await;
+
+    let status = run_res.expect("run_to_completion should succeed");
+    remove_res.expect("remove after run_to_completion should succeed");
 
     assert_eq!(status.code, 0);
     let captured = output_lines.into_inner().expect("mutex not poisoned");
@@ -192,6 +191,120 @@ async fn live_cli_driver_reads_report() {
         .expect("CliContainerDriver::run_turn should succeed");
     assert_eq!(report.status, ReportStatus::Complete);
     assert_eq!(report.summary, "live cli");
+
+    let after_state = backend
+        .inspect(&container_name)
+        .await
+        .expect("inspect after run_turn should succeed");
+    assert_eq!(after_state, ContainerState::Missing);
+}
+
+#[tokio::test]
+async fn live_cli_driver_reads_workspace_readonly() {
+    let Ok(image) = std::env::var("ORRERY_LIVE_IMAGE") else {
+        panic!("ORRERY_LIVE_IMAGE must be set to a test container image");
+    };
+    assert!(
+        !image.trim().is_empty(),
+        "ORRERY_LIVE_IMAGE must not be empty"
+    );
+
+    let tmp = TempDir::new().expect("tempdir should be created");
+    let marker_name = "marker.txt";
+    let marker_value = "workspace-readonly-marker";
+    std::fs::write(tmp.path().join(marker_name), marker_value)
+        .expect("writing marker file should succeed");
+    std::fs::create_dir_all(tmp.path().join(".orrery"))
+        .expect("creating .orrery dir should succeed");
+    std::fs::write(
+        tmp.path().join(".orrery").join("project.toml"),
+        "secret_sentinel = \"DO_NOT_LEAK_SENTINEL\"\n",
+    )
+    .expect("writing .orrery/project.toml should succeed");
+
+    let backend = Arc::new(
+        BollardContainerBackend::connect().expect("BollardContainerBackend::connect should work"),
+    );
+    let driver = CliContainerDriver::new(
+        Arc::clone(&backend) as Arc<dyn ContainerBackend>,
+        Arc::new(InMemorySecretStore::new()),
+        tmp.path().to_path_buf(),
+    );
+
+    let role = RoleConfig {
+        role_id: "coder".to_string(),
+        display_name: "Coder".to_string(),
+        kind: RoleKind::Implementer,
+        rules_file: "roles/coder.md".to_string(),
+        allowed_mcp_tools: Vec::new(),
+        skills: Vec::new(),
+    };
+    let agent = AgentConfig {
+        agent_id: "live-cli-ro".to_string(),
+        display_name: "Live CLI ReadOnly".to_string(),
+        backend: AgentBackend::AgentCli {
+            image,
+            command: vec![
+                "sh".to_string(),
+                "-c".to_string(),
+                concat!(
+                    "set -e; cat >/dev/null; ",
+                    "if grep -q DO_NOT_LEAK_SENTINEL /workspace/.orrery/project.toml 2>/dev/null; then exit 42; fi; ",
+                    "marker=$(cat /workspace/marker.txt); ",
+                    "printf 'status = \"Complete\"\\nsummary = \"%s\"\\n' \"$marker\" > /orrery/out/report.toml"
+                )
+                .to_string(),
+            ],
+            workspace_mount: WorkspaceMount::ReadOnly,
+            memory_limit_mb: 256,
+            timeout_secs: 120,
+            keychain_service: None,
+            keychain_account: None,
+            secret_env: None,
+        },
+    };
+    let step = PlanStep {
+        index: 0,
+        number: 1,
+        id: "1".to_string(),
+        kind: orrery_core::plan::StepKind::Agent,
+        item_id: None,
+        title: "1: ReadOnly workspace check".to_string(),
+        body: "Read marker and write report.toml.".to_string(),
+        sha256_hex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".to_string(),
+    };
+
+    let run_id = Uuid::new_v4();
+    let container_name = cli_container_name(&run_id, &agent.agent_id);
+    let inv = AgentInvocation {
+        run_id,
+        step_number: 1,
+        stage_index: 1,
+        stage_count: 3,
+        round: 1,
+        system_prompt: build_system_prompt(&role, "", &agent.backend),
+        user_prompt: build_user_prompt(&step, None, &[], &[]),
+        role,
+        agent,
+        tools: Vec::new(),
+        write_scope: WriteScope::anywhere(),
+    };
+
+    let hub = LiveStreamHub::new(
+        tmp.path().join("logs"),
+        LiveStreamConfig::default(),
+        Arc::new(SecretRedactor::new()),
+    )
+    .expect("LiveStreamHub should initialize");
+    let mcp = McpGatekeeper::new();
+
+    let run_res = driver.run_turn(&inv, &mcp, &hub).await;
+    if run_res.is_err() {
+        let _ = backend.remove(&container_name).await;
+    }
+    let report = run_res.expect("CliContainerDriver::run_turn should succeed");
+    assert_eq!(report.status, ReportStatus::Complete);
+    assert_eq!(report.summary, marker_value);
 
     let after_state = backend
         .inspect(&container_name)

@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use orrery_core::Error;
 use orrery_core::config::{
     AgentBackend, AgentConfig, InferenceConfig, InferenceLifecycle, InferenceMode, RoleConfig,
     RoleKind,
@@ -101,16 +100,14 @@ async fn live_single_turn() {
     let secrets = Arc::new(InMemorySecretStore::new());
     let driver = HttpChatDriver::new(secrets, inference);
 
-    let outcome = driver.run_turn(&inv, &mcp, &hub).await;
-    match outcome {
-        Ok(report) => {
-            assert!(!report.summary.trim().is_empty());
-        }
-        Err(Error::Report { .. }) => {}
-        Err(other) => {
-            panic!("expected Ok or Error::Report from live_single_turn, got {other:?}");
-        }
-    }
+    let report = driver
+        .run_turn(&inv, &mcp, &hub)
+        .await
+        .unwrap_or_else(|err| panic!("expected Ok report from live_single_turn, got {err:?}"));
+    assert!(
+        !report.summary.trim().is_empty(),
+        "report summary should not be empty"
+    );
 }
 
 #[tokio::test]
@@ -131,6 +128,15 @@ async fn live_cloud_api_turn() {
         "ORRERY_LIVE_CLOUD_MODEL must not be empty"
     );
 
+    let keychain_service = std::env::var("ORRERY_LIVE_CLOUD_KEYCHAIN_SERVICE")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "orrery.test.cloud".to_string());
+    let keychain_account = std::env::var("ORRERY_LIVE_CLOUD_KEYCHAIN_ACCOUNT")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "testuser".to_string());
+
     let role = RoleConfig {
         role_id: "coder".to_string(),
         display_name: "Coder".to_string(),
@@ -147,8 +153,8 @@ async fn live_cloud_api_turn() {
             model,
             temperature: 0.0,
             max_context_tokens: 16384,
-            keychain_service: "orrery.test.cloud".to_string(),
-            keychain_account: "testuser".to_string(),
+            keychain_service,
+            keychain_account,
         },
     };
     let step = PlanStep {
@@ -187,14 +193,12 @@ async fn live_cloud_api_turn() {
     let secrets = Arc::new(OsKeyringStore::new().expect("OsKeyringStore::new should succeed"));
     let driver = HttpChatDriver::new(secrets, Vec::new());
 
-    let outcome = driver.run_turn(&inv, &mcp, &hub).await;
-    match outcome {
-        Ok(report) => {
-            assert!(!report.summary.trim().is_empty());
-        }
-        Err(Error::Report { .. }) => {}
-        Err(other) => {
-            panic!("expected Ok or Error::Report from live_cloud_api_turn, got {other:?}");
-        }
-    }
+    let report = driver
+        .run_turn(&inv, &mcp, &hub)
+        .await
+        .unwrap_or_else(|err| panic!("expected Ok report from live_cloud_api_turn, got {err:?}"));
+    assert!(
+        !report.summary.trim().is_empty(),
+        "report summary should not be empty"
+    );
 }

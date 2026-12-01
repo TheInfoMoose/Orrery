@@ -1,10 +1,12 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use orrery_core::config::{
     AgentBackend, AgentConfig, ConfigStore, InferenceConfig, InferenceLifecycle, InferenceMode,
 };
-use orrery_core::engine::{Backends, RunOptions, build_engine};
+use orrery_core::engine::{Backends, RunOptions, RunOutcome, build_engine};
+use orrery_core::security::LazySecretStore;
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
@@ -32,7 +34,9 @@ async fn live_engine_run_with_real_backends() {
         .to_string();
 
     let tmp = TempDir::new().expect("tempdir should be created");
-    let store = ConfigStore::new(tmp.path(), None).expect("ConfigStore::new should succeed");
+    let config_home = tmp.path().join("config_home");
+    let store = ConfigStore::new(tmp.path(), Some(config_home.clone()))
+        .expect("ConfigStore::new should succeed");
     let mut project = store
         .init_project("live")
         .expect("init_project should succeed");
@@ -74,7 +78,12 @@ async fn live_engine_run_with_real_backends() {
     };
     store.save_agent(&agent).expect("save_agent should succeed");
 
-    let backends = Backends::real(tmp.path()).expect("Backends::real should succeed");
+    let backends = Backends::real_with_config_home(
+        tmp.path(),
+        Some(config_home),
+        Arc::new(LazySecretStore::os_keyring()),
+    )
+    .expect("Backends::real_with_config_home should succeed");
     let engine = build_engine(&store, backends)
         .await
         .expect("build_engine should succeed");
@@ -92,7 +101,10 @@ async fn live_engine_run_with_real_backends() {
     .await;
 
     match outcome {
-        Ok(Ok(_)) => {}
+        Ok(Ok(RunOutcome::Completed { steps_passed: 1 })) => {}
+        Ok(Ok(other)) => {
+            panic!("expected RunOutcome::Completed {{ steps_passed: 1 }}, got {other:?}");
+        }
         Ok(Err(err)) => {
             panic!("engine.run returned error: {err:?}");
         }
