@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, RwLock};
 
 use secrecy::{ExposeSecret, SecretString};
+use zeroize::Zeroize;
 
 use crate::{Error, Result};
 
@@ -13,7 +14,10 @@ pub struct SecretValue(SecretString);
 
 impl SecretValue {
     pub fn new(value: impl Into<String>) -> Self {
-        Self(SecretString::from(value.into()))
+        let mut raw = value.into();
+        let secret = SecretString::from(raw.as_str());
+        raw.zeroize();
+        Self(secret)
     }
 
     pub(crate) fn expose(&self) -> &str {
@@ -341,6 +345,18 @@ mod tests {
         assert_eq!(empty.len(), 0);
         assert!(empty.is_empty());
         assert_eq!(empty.expose(), "");
+    }
+
+    #[test]
+    fn secret_value_new_accepts_over_allocated_string() {
+        let mut raw = String::with_capacity(64);
+        raw.push_str("test-secret-value");
+        assert!(raw.capacity() >= 64);
+
+        let secret = SecretValue::new(raw);
+        assert_eq!(secret.expose(), "test-secret-value");
+        assert_eq!(format!("{secret:?}"), REDACTED);
+        assert_eq!(format!("{secret}"), REDACTED);
     }
 
     #[test]

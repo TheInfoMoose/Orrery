@@ -95,3 +95,111 @@ fn version_flag_prints_package_version() {
         "unexpected stdout: {stdout:?}"
     );
 }
+
+#[test]
+fn smoke_flag_conflicts_and_redacted_errors() {
+    let bin = env!("CARGO_BIN_EXE_orrery");
+    let dir = TempDir::new().expect("create tempdir");
+    let config_home = TempDir::new().expect("create config_home");
+    let dir_str = dir.path().to_str().expect("utf8 path");
+
+    // 1. Flag conflict: --project <dir> <dir>
+    let project_conflict = Command::new(bin)
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .args(["--project", dir_str, dir_str])
+        .output()
+        .expect("run --project conflict");
+    assert!(!project_conflict.status.success());
+    let project_conflict_err = String::from_utf8_lossy(&project_conflict.stderr);
+    assert!(
+        project_conflict_err.contains("--project cannot be combined"),
+        "unexpected stderr: {project_conflict_err:?}"
+    );
+
+    // 2. Flag conflict: run --cycles 2 without --loop
+    let cycles_conflict = Command::new(bin)
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .current_dir(dir.path())
+        .args(["run", "--cycles", "2"])
+        .output()
+        .expect("run --cycles conflict");
+    assert!(!cycles_conflict.status.success());
+    let cycles_conflict_err = String::from_utf8_lossy(&cycles_conflict.stderr);
+    assert!(
+        cycles_conflict_err.contains("--cycles requires --loop"),
+        "unexpected stderr: {cycles_conflict_err:?}"
+    );
+
+    // 3. Uninitialized status and logs fail with non-zero exit code
+    let uninit_status = Command::new(bin)
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .current_dir(dir.path())
+        .args(["status"])
+        .output()
+        .expect("run uninitialized status");
+    assert!(!uninit_status.status.success());
+    assert!(
+        !String::from_utf8_lossy(&uninit_status.stderr)
+            .trim()
+            .is_empty()
+    );
+
+    let uninit_logs = Command::new(bin)
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .current_dir(dir.path())
+        .args(["logs"])
+        .output()
+        .expect("run uninitialized logs");
+    assert!(!uninit_logs.status.success());
+    assert!(
+        !String::from_utf8_lossy(&uninit_logs.stderr)
+            .trim()
+            .is_empty()
+    );
+
+    // 4. Non-run command error carrying a synthetic ghp_ token is redacted on stderr
+    let ghp_token = "ghp_test1234567890abcdef1234";
+    let missing_ghp_project = dir.path().join(ghp_token);
+    let ghp_err_out = Command::new(bin)
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .args([
+            "--project",
+            missing_ghp_project.to_str().expect("utf8 path"),
+            "status",
+        ])
+        .output()
+        .expect("run status with synthetic ghp token in missing project path");
+    assert!(!ghp_err_out.status.success());
+    let ghp_stderr = String::from_utf8_lossy(&ghp_err_out.stderr);
+    assert!(
+        ghp_stderr.contains("[REDACTED]"),
+        "expected [REDACTED] in stderr, got: {ghp_stderr:?}"
+    );
+    assert!(
+        !ghp_stderr.contains(ghp_token),
+        "raw ghp token leaked into stderr: {ghp_stderr:?}"
+    );
+
+    // 5. Non-run command error carrying a Bearer sk- token is redacted on stderr
+    let bearer_token = "Bearer sk-test1234567890abcdef";
+    let missing_bearer_project = dir.path().join(bearer_token);
+    let bearer_err_out = Command::new(bin)
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .args([
+            "--project",
+            missing_bearer_project.to_str().expect("utf8 path"),
+            "status",
+        ])
+        .output()
+        .expect("run status with synthetic bearer token in missing project path");
+    assert!(!bearer_err_out.status.success());
+    let bearer_stderr = String::from_utf8_lossy(&bearer_err_out.stderr);
+    assert!(
+        bearer_stderr.contains("[REDACTED]"),
+        "expected [REDACTED] in stderr, got: {bearer_stderr:?}"
+    );
+    assert!(
+        !bearer_stderr.contains("sk-test1234567890abcdef"),
+        "raw bearer token leaked into stderr: {bearer_stderr:?}"
+    );
+}
