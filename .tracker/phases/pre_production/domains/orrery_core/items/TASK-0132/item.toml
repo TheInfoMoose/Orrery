@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0132"
 type = "task"
 title = "Step-heading count for Phase AF"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-01T04:37:15Z"
-updated_at = "2026-12-01T04:37:15Z"
+updated_at = "2026-12-01T04:43:56Z"
 source_ref = "STEP 203"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 1
 iteration_count = 1
+last_timer_session = "TASK-0132@2026-12-01T04:42:30Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-01"
+commit = "1e466a0"
+summary = "STEP 203: Step-heading count for Phase AF (phased check PASS)"
