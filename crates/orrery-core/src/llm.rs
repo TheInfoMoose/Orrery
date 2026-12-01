@@ -20,7 +20,8 @@ use crate::config::{
     WorkspaceMount, atomic_write, format_mapped_tool_name,
 };
 use crate::docker::{
-    ContainerBackend, ContainerSpec, EnvValue, agent_io_dir, cli_container_name, mounts_for,
+    ContainerBackend, ContainerHardening, ContainerSpec, EnvValue, agent_io_dir,
+    cli_container_name, mounts_for,
 };
 use crate::mcp::{
     McpGatekeeper, McpToolSchema, WriteScope, tool_result_is_error, tool_result_text,
@@ -1394,6 +1395,7 @@ impl AgentDriver for CliContainerDriver {
                 mounts: mounts.clone(),
                 memory_limit_mb: *memory_limit_mb,
                 auto_remove: false,
+                hardening: ContainerHardening::default(),
             };
 
             let decoder = Mutex::new(CliStreamDecoder::new());

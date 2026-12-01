@@ -3,7 +3,8 @@ use std::sync::{Arc, Mutex};
 use orrery_core::checkpoint::ReportStatus;
 use orrery_core::config::{AgentBackend, AgentConfig, RoleConfig, RoleKind, WorkspaceMount};
 use orrery_core::docker::{
-    BollardContainerBackend, ContainerBackend, ContainerSpec, ContainerState, cli_container_name,
+    BollardContainerBackend, ContainerBackend, ContainerHardening, ContainerSpec, ContainerState,
+    cli_container_name,
 };
 use orrery_core::llm::{
     AgentDriver, AgentInvocation, CliContainerDriver, build_system_prompt, build_user_prompt,
@@ -77,6 +78,7 @@ async fn live_run_to_completion_echoes_stdin() {
         mounts: Vec::new(),
         memory_limit_mb: 64,
         auto_remove: false,
+        hardening: ContainerHardening::default(),
     };
 
     let output_lines: Mutex<Vec<String>> = Mutex::new(Vec::new());

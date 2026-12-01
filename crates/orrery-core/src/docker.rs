@@ -53,6 +53,25 @@ pub struct ExitStatus {
     pub code: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContainerHardening {
+    pub cap_drop: Vec<String>,
+    pub no_new_privileges: bool,
+    pub pids_limit: Option<i64>,
+    pub network_mode: Option<String>,
+}
+
+impl Default for ContainerHardening {
+    fn default() -> Self {
+        Self {
+            cap_drop: vec!["ALL".to_string()],
+            no_new_privileges: true,
+            pids_limit: Some(256),
+            network_mode: None,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct ContainerSpec {
     pub name: String,
@@ -62,6 +81,7 @@ pub struct ContainerSpec {
     pub mounts: Vec<MountSpec>,
     pub memory_limit_mb: u64,
     pub auto_remove: bool,
+    pub hardening: ContainerHardening,
 }
 
 #[async_trait]
@@ -1246,6 +1266,14 @@ pub fn create_body(spec: &ContainerSpec) -> ContainerCreateBody {
             binds: Some(binds),
             memory: Some(memory_bytes),
             auto_remove: Some(spec.auto_remove),
+            cap_drop: (!spec.hardening.cap_drop.is_empty())
+                .then(|| spec.hardening.cap_drop.clone()),
+            security_opt: spec
+                .hardening
+                .no_new_privileges
+                .then(|| vec!["no-new-privileges:true".to_string()]),
+            pids_limit: spec.hardening.pids_limit,
+            network_mode: spec.hardening.network_mode.clone(),
             ..Default::default()
         }),
         ..Default::default()
@@ -1864,6 +1892,7 @@ mod tests {
             mounts: Vec::new(),
             memory_limit_mb: 512,
             auto_remove: false,
+            hardening: ContainerHardening::default(),
         };
 
         let collected = Arc::new(Mutex::new(Vec::new()));
@@ -2515,6 +2544,7 @@ mod tests {
             mounts: Vec::new(),
             memory_limit_mb: 512,
             auto_remove: true,
+            hardening: ContainerHardening::default(),
         };
 
         let body = create_body(&spec);
@@ -2564,6 +2594,7 @@ mod tests {
             ],
             memory_limit_mb: 256,
             auto_remove: false,
+            hardening: ContainerHardening::default(),
         };
 
         let body = create_body(&spec);
@@ -2588,6 +2619,7 @@ mod tests {
             mounts: Vec::new(),
             memory_limit_mb: 1024,
             auto_remove: false,
+            hardening: ContainerHardening::default(),
         };
 
         let body = create_body(&spec);
@@ -2637,6 +2669,56 @@ mod tests {
     }
 
     #[test]
+    fn create_body_applies_default_container_hardening() {
+        let spec = ContainerSpec {
+            name: "orrery-cli-12345678-coder".to_string(),
+            image: "ghcr.io/example/cli@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".to_string(),
+            cmd: vec!["agent".to_string()],
+            env: Vec::new(),
+            mounts: Vec::new(),
+            memory_limit_mb: 512,
+            auto_remove: false,
+            hardening: ContainerHardening::default(),
+        };
+
+        let body = create_body(&spec);
+        let hc = body.host_config.expect("host_config should be populated");
+        assert_eq!(hc.cap_drop, Some(vec!["ALL".to_string()]));
+        assert_eq!(
+            hc.security_opt,
+            Some(vec!["no-new-privileges:true".to_string()])
+        );
+        assert_eq!(hc.pids_limit, Some(256));
+        assert_eq!(hc.network_mode, None);
+    }
+
+    #[test]
+    fn create_body_maps_custom_network_mode_and_hardening() {
+        let spec = ContainerSpec {
+            name: "orrery-cli-12345678-coder".to_string(),
+            image: "ghcr.io/example/cli@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".to_string(),
+            cmd: vec!["agent".to_string()],
+            env: Vec::new(),
+            mounts: Vec::new(),
+            memory_limit_mb: 512,
+            auto_remove: false,
+            hardening: ContainerHardening {
+                cap_drop: Vec::new(),
+                no_new_privileges: false,
+                pids_limit: Some(64),
+                network_mode: Some("none".into()),
+            },
+        };
+
+        let body = create_body(&spec);
+        let hc = body.host_config.expect("host_config should be populated");
+        assert_eq!(hc.network_mode, Some("none".to_string()));
+        assert_eq!(hc.pids_limit, Some(64));
+        assert_eq!(hc.security_opt, None);
+        assert_eq!(hc.cap_drop, None);
+    }
+
+    #[test]
     fn secret_env_only_in_create_body() {
         let secret_val = "super-secret-value-998877";
         let spec = ContainerSpec {
@@ -2653,6 +2735,7 @@ mod tests {
             mounts: Vec::new(),
             memory_limit_mb: 512,
             auto_remove: false,
+            hardening: ContainerHardening::default(),
         };
 
         let dbg = format!("{spec:?}");
@@ -3107,6 +3190,7 @@ mod tests {
             mounts: Vec::new(),
             memory_limit_mb: 256,
             auto_remove: false,
+            hardening: ContainerHardening::default(),
         };
 
         let err = backend
