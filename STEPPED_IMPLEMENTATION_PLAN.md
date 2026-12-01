@@ -18,7 +18,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`, `Orrery_Initial.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (202). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (208). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Hydrogen (`project-plan` / `phase-plan` / `phase-review`, fresh session per role):** plans the roadmap (`project-plan`), writes one phase at a time as behavior/interface/test contract steps with real-dependency `PRE_GATE`s (`phase-plan`, never pre-writing function bodies), and runs an independent code-first review at phase end (`phase-review`).
@@ -27,7 +27,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose `PRE_GATE` then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase AE):** Decouple headless CLI commands from eager keyring/Docker initialization, propagate `CliContext.config_home` to `Backends::real` and `run_tui` (`BUG-0048`), handle `SIGTERM` in `dispatch_run` and `logs --follow`, clean up cleanly on stdout write errors, and redact pre-engine `dispatch_run` errors (`BUG-0049`).
+**Phase goal (Phase AF):** Clear every remaining `orrery-core` hardening, live-stream, MCP portability, and live-test item: `AgentCli` Docker container hardening (`TASK-0088`), tightened `live-backends` integration tests (`TASK-0089`), writer-thread live-stream error emission (`BUG-0009`), `LogFollower` rotation-gap closure (`BUG-0010`), `CliContainerDriver` emit-error propagation (`TASK-0003`), `PATHEXT` stdio MCP resolution (`TASK-0001`), and P2 core edge cases in `plan.rs`, `stream_log.rs`, and `config.rs` (`BUG-0052`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -37,10 +37,12 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 199** | `/goal` | Step-heading count for Phase AE | `crates/orrery-core/src/plan.rs` | — |
-| 2 | **STEP 200** | `/goal` | Add `LazySecretStore`, `Backends::real_with_config_home`, and `run_tui_with_config_home` (`BUG-0048`) | `crates/orrery-core/src/security.rs`, `crates/orrery-core/src/engine.rs`, `crates/orrery-tui/src/bridge.rs` | STEP 199 |
-| 3 | **STEP 201** | `/goal` | Wire lazy keyring, decouple `orrery mcp` from Docker/`project.toml`, and propagate `CliContext.config_home` (`BUG-0048`) | `crates/orrery-cli/src/main.rs`, `crates/orrery-cli/src/commands.rs` | STEP 200 |
-| 4 | **STEP 202** | `/boost` | Handle `SIGTERM` in `dispatch_run` and `logs --follow`, clean up on stdout write error, and redact pre-engine errors (`BUG-0049`) | `crates/orrery-cli/src/commands.rs` | STEP 201 |
+| 1 | **STEP 203** | `/goal` | Step-heading count for Phase AF | `crates/orrery-core/src/plan.rs` | — |
+| 2 | **STEP 204** | `/goal` | Add Docker container hardening options (`cap_drop`, `no-new-privileges`, `pids_limit`, `network_mode`) for `AgentCli` (`TASK-0088`) | `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/llm.rs`, `crates/orrery-core/tests/live_docker.rs` | STEP 203 |
+| 3 | **STEP 205** | `/goal` | Tighten `live-backends` integration tests (`TASK-0089`) | `crates/orrery-core/tests/live_engine.rs`, `crates/orrery-core/tests/live_llm.rs`, `crates/orrery-core/tests/live_mcp.rs`, `crates/orrery-core/tests/live_docker.rs`, `crates/orrery-core/tests/live_keyring.rs` | STEP 204 |
+| 4 | **STEP 206** | `/goal` | Emit live-stream writer errors from the writer thread (`BUG-0009`) and close the `LogFollower` rotation gap (`BUG-0010`) | `crates/orrery-core/src/stream_log.rs` | STEP 203 |
+| 5 | **STEP 207** | `/boost` | Surface `LiveStreamHub` emit errors from CLI container output (`TASK-0003`) and add `PATHEXT` helper for stdio MCP resolution (`TASK-0001`) | `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/llm.rs`, `crates/orrery-core/src/mcp.rs`, `crates/orrery-core/tests/live_docker.rs` | STEP 204, STEP 206 |
+| 6 | **STEP 208** | `/goal` | Fix P2 core edge cases in `plan.rs`, `stream_log.rs`, and `config.rs` (`BUG-0052`) | `crates/orrery-core/src/plan.rs`, `crates/orrery-core/src/stream_log.rs`, `crates/orrery-core/src/config.rs` | STEP 206 |
 
 ### Completed
 
@@ -248,6 +250,10 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 196** | **COMPLETED** (2026-11-29, phased via Orrery: host `check` PASS, commit `463da49`; phase review PASS) | `/goal` | Sanitize ANSI escape and C0/C1 control sequences in rendered TUI strings (`BUG-0045`) | `crates/orrery-tui/src/widgets.rs` |
 | **STEP 197** | **COMPLETED** (2026-11-29, phased via Orrery, restaged: host `check` PASS, commit `dda5ae4`; phase review PASS with follow-up `BUG-0064`) | `/boost` | Surface `recent_stream`, handle `Ok(Ok(outcome))`, fix `run_passed`, and make `build_engine` cancellable (`BUG-0046`) | `crates/orrery-tui/src/bridge.rs`, `crates/orrery-tui/src/app.rs` |
 | **STEP 198** | **COMPLETED** (2026-11-29, phased via Orrery, restaged: host `check` PASS, commit `233548c`; phase review PASS with follow-ups `BUG-0062`, `BUG-0063`) | `/boost` | Block edits while running, reconcile offline operator decisions, and roll back failed disk saves (`BUG-0047`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` |
+| **STEP 199** | **COMPLETED** (2026-11-30, phased via Orrery: host `check` PASS, commit `8986556`; phase review PASS) | `/goal` | Step-heading count for Phase AE | `crates/orrery-core/src/plan.rs` |
+| **STEP 200** | **COMPLETED** (2026-11-30, phased via Orrery: host `check` PASS, commit `db60333`; phase review PASS) | `/goal` | Add `LazySecretStore`, `Backends::real_with_config_home`, and `run_tui_with_config_home` (`BUG-0048`) | `crates/orrery-core/src/security.rs`, `crates/orrery-core/src/engine.rs`, `crates/orrery-tui/src/bridge.rs` |
+| **STEP 201** | **COMPLETED** (2026-11-30, phased via Orrery: host `check` PASS, commit `cd093e7`; phase review PASS) | `/goal` | Wire lazy keyring, decouple `orrery mcp` from Docker/`project.toml`, and propagate `CliContext.config_home` (`BUG-0048`) | `crates/orrery-cli/src/main.rs`, `crates/orrery-cli/src/commands.rs` |
+| **STEP 202** | **COMPLETED** (2026-11-30, phased via Orrery: host `check` PASS, commit `a697bb4`; phase review PASS with follow-ups `BUG-0065`, `BUG-0066`, `BUG-0067`) | `/boost` | Handle `SIGTERM` in `dispatch_run` and `logs --follow`, clean up on stdout write error, and redact pre-engine errors (`BUG-0049`) | `crates/orrery-cli/src/commands.rs` |
 
 ### Future phases
 
@@ -11751,6 +11757,352 @@ Tests:
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'SignalKind::terminate' crates/orrery-cli/src/commands.rs && grep -q 'fn logs_follow_exits_130_on_shutdown_signal' crates/orrery-cli/src/commands.rs && grep -q 'fn dispatch_run_stdout_write_error_cancels_and_cleans_up' crates/orrery-cli/src/commands.rs && grep -q 'fn dispatch_run_redacts_pre_engine_errors' crates/orrery-cli/src/commands.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+
+### STEP 203: Step-heading count for Phase AF
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 203: Update `acceptance_fixture_counts_plan_steps` in `crates/orrery-core/src/plan.rs` to expect 208 step headings (`1..=208`) for Phase AF.
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/plan.rs:525-540 (acceptance_fixture_counts_plan_steps)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change plan parsing behavior in this step.
+
+[PRE_GATE]
+true
+
+[MUTATION_SPEC]
+Goal: Keep `acceptance_fixture_counts_plan_steps` green with the 6 Phase AF step headings (`STEP 203`–`STEP 208`) added to `STEPPED_IMPLEMENTATION_PLAN.md`.
+
+Contract & Behavior:
+  1. `acceptance_fixture_counts_plan_steps` (`crates/orrery-core/src/plan.rs`):
+     - Update the expected step count from `202` to `208` and the expected number range from `1..=202` to `1..=208`.
+
+Must still work:
+  - All other `plan.rs` unit tests and all workspace tests.
+
+Drops: none
+
+Tests:
+  - `acceptance_fixture_counts_plan_steps` (`crates/orrery-core/src/plan.rs`): parses `STEPPED_IMPLEMENTATION_PLAN.md` with marker `"### STEP "` -> `plan.steps.len() == 208` and `numbers == (1..=208)`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'assert_eq!(plan.steps.len(), 208);' crates/orrery-core/src/plan.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 204: Add Docker container hardening options (`cap_drop`, `no-new-privileges`, `pids_limit`, `network_mode`) for `AgentCli` (`TASK-0088`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 204: Add `ContainerHardening` to `ContainerSpec`, wire `cap_drop`, `security_opt` (`no-new-privileges:true`), `pids_limit`, and `network_mode` in `create_body`, and apply defaults in `CliContainerDriver` (`TASK-0088`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/docker.rs
+  - crates/orrery-core/src/llm.rs
+  - crates/orrery-core/tests/live_docker.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/docker.rs:57-66 (ContainerSpec)
+  - crates/orrery-core/src/docker.rs:1205-1253 (create_body)
+  - crates/orrery-core/src/llm.rs:1389-1398 (CliContainerDriver ContainerSpec literal)
+  - crates/orrery-core/tests/live_docker.rs:72-80 (live_run_to_completion_echoes_stdin)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not modify `AgentBackend::AgentCli` TOML schema in `config.rs`.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 208);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Harden `AgentCli` Docker containers by default with dropped Linux capabilities, `no-new-privileges:true`, a bounded PID limit, and configurable `network_mode` on `ContainerSpec`.
+
+Contract & Behavior:
+  1. `ContainerHardening` & `ContainerSpec` (`crates/orrery-core/src/docker.rs`):
+     - Export `pub struct ContainerHardening` (`#[derive(Debug, Clone, PartialEq, Eq)]`) with public fields:
+       - `pub cap_drop: Vec<String>`
+       - `pub no_new_privileges: bool`
+       - `pub pids_limit: Option<i64>`
+       - `pub network_mode: Option<String>`
+     - Implement `Default` for `ContainerHardening`:
+       - `cap_drop`: `vec!["ALL".to_string()]`
+       - `no_new_privileges`: `true`
+       - `pids_limit`: `Some(256)`
+       - `network_mode`: `None`
+     - Add `pub hardening: ContainerHardening` to `ContainerSpec` (and update `ContainerSpec`'s custom `Debug` impl if any to include `hardening` without leaking secrets).
+  2. `create_body` (`crates/orrery-core/src/docker.rs`):
+     - Populate `HostConfig`:
+       - `cap_drop`: `Some(spec.hardening.cap_drop.clone())` when non-empty, `None` when empty.
+       - `security_opt`: `Some(vec!["no-new-privileges:true".to_string()])` when `spec.hardening.no_new_privileges` is `true`, `None` when `false`.
+       - `pids_limit`: `spec.hardening.pids_limit`.
+       - `network_mode`: `spec.hardening.network_mode.clone()`.
+  3. Call sites (`crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/llm.rs`, `crates/orrery-core/tests/live_docker.rs`):
+     - Populate `hardening: ContainerHardening::default()` in `CliContainerDriver::run_turn`, `tests/live_docker.rs`, and existing `docker.rs` test `ContainerSpec` literals.
+
+Must still work:
+  - All existing `docker.rs` and `llm.rs` tests, including `create_body_maps_image_cmd_env_memory`, `create_body_binds_readonly_with_ro_suffix`, `create_body_sets_no_gpu_or_ports`, and `ContainerSpec` secret-free `Debug` output; `live-backends` compilation (`cargo check -p orrery-core --all-targets --features live-backends --locked`).
+
+Drops: none
+
+Tests:
+  - `create_body_applies_default_container_hardening` (`crates/orrery-core/src/docker.rs`): constructs `ContainerSpec` with `ContainerHardening::default()` and calls `create_body(&spec)` -> `host_config.cap_drop == Some(vec!["ALL"])`, `host_config.security_opt == Some(vec!["no-new-privileges:true"])`, `host_config.pids_limit == Some(256)`, and `host_config.network_mode == None`.
+  - `create_body_maps_custom_network_mode_and_hardening` (`crates/orrery-core/src/docker.rs`): constructs `ContainerSpec` with `network_mode: Some("none".into())`, `pids_limit: Some(64)`, `no_new_privileges: false`, `cap_drop: Vec::new()` -> `host_config.network_mode == Some("none")`, `host_config.pids_limit == Some(64)`, `host_config.security_opt == None`, and `host_config.cap_drop == None`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo check -p orrery-core --all-targets --features live-backends --locked && grep -q 'pub struct ContainerHardening' crates/orrery-core/src/docker.rs && grep -q 'fn create_body_applies_default_container_hardening' crates/orrery-core/src/docker.rs && grep -q 'fn create_body_maps_custom_network_mode_and_hardening' crates/orrery-core/src/docker.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 205: Tighten `live-backends` integration tests (`TASK-0089`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 205: Tighten assertions, config isolation, StreamableHttp/read-only-mount coverage, and panic/error cleanup across all five `tests/live_*.rs` files (`TASK-0089`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/tests/live_engine.rs
+  - crates/orrery-core/tests/live_llm.rs
+  - crates/orrery-core/tests/live_mcp.rs
+  - crates/orrery-core/tests/live_docker.rs
+  - crates/orrery-core/tests/live_keyring.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/engine.rs:2316-2361 (Backends::real_with_config_home, RunOutcome)
+  - crates/orrery-core/src/security.rs:120-165 (LazySecretStore)
+  - crates/orrery-core/src/mcp.rs:780-835 (RmcpTransport::connect, shutdown)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not execute live tests (compile and clippy-check only). Do not use real host paths or credentials.
+
+[PRE_GATE]
+grep -q 'pub struct ContainerHardening' crates/orrery-core/src/docker.rs
+
+[MUTATION_SPEC]
+Goal: Eliminate permissive assertions, host config leakage, and missing cleanup on failure/panic across all five `live-backends` integration test files.
+
+Contract & Behavior:
+  1. `crates/orrery-core/tests/live_engine.rs`:
+     - Isolate global config by passing `Some(tmp.path().join("config_home"))` to both `ConfigStore::new` and `Backends::real_with_config_home` (with `Arc::new(LazySecretStore::os_keyring())`), never reading host `~/.config/orrery/`.
+     - Require `Ok(Ok(RunOutcome::Completed { steps_passed: 1 }))` (rejecting any other `RunOutcome` via `panic!`).
+  2. `crates/orrery-core/tests/live_llm.rs`:
+     - In both `live_single_turn` and `live_cloud_api_turn`, require `Ok(report)` with `!report.summary.trim().is_empty()` and fail on any `Err` (including `Error::Report { .. }`).
+     - In `live_cloud_api_turn`, read optional `ORRERY_LIVE_CLOUD_KEYCHAIN_SERVICE` (default `"orrery.test.cloud"`) and `ORRERY_LIVE_CLOUD_KEYCHAIN_ACCOUNT` (default `"testuser"`).
+  3. `crates/orrery-core/tests/live_mcp.rs`:
+     - In `live_stdio_list_and_call`: assert `!tool_result_is_error(&val)` and call `let _ = transport.shutdown().await;` before returning.
+     - In `live_stdio_call_with_merged_args`: include `"step_id": "1"` in the `orrery` JSON payload and call `let _ = transport.shutdown().await;`.
+     - Add `#[tokio::test] async fn live_streamable_http_list_tools()` reading `ORRERY_LIVE_MCP_HTTP_URL` (plus optional `ORRERY_LIVE_MCP_HTTP_KEYCHAIN_SERVICE` and `ORRERY_LIVE_MCP_HTTP_KEYCHAIN_ACCOUNT`), connecting via `McpTransportConfig::StreamableHttp`, asserting `!tools.is_empty()`, and calling `let _ = transport.shutdown().await;`.
+  4. `crates/orrery-core/tests/live_docker.rs`:
+     - In `live_run_to_completion_echoes_stdin`: capture `run_res`, always run `backend.remove(&name).await` even if `run_to_completion` returns `Err`, then assert `run_res` succeeded with `status.code == 0` and output containing `"hello"`.
+     - Add `#[tokio::test] async fn live_cli_driver_reads_workspace_readonly()` using `WorkspaceMount::ReadOnly` with a marker file in the temp workspace and a secret sentinel inside `.orrery/project.toml`, verifying the container can read `/workspace/<marker>`, cannot see `.orrery/project.toml` content (masked), writes a valid `report.toml`, and leaves the container removed (`ContainerState::Missing`, with cleanup on error).
+  5. `crates/orrery-core/tests/live_keyring.rs`:
+     - Use a unique account name per run (e.g., `format!("testuser-{}", uuid::Uuid::new_v4())` or process ID) and a `Drop` cleanup guard (`KeyringCleanupGuard`) that calls `store.delete(service, account)` on drop so panics between `set` and `delete` never leave stale keyring entries.
+
+Must still work:
+  - Default workspace test suite and `--features live-backends` clippy/compilation with `-D warnings`.
+
+Drops: none
+
+Tests:
+  - `live_streamable_http_list_tools` (`crates/orrery-core/tests/live_mcp.rs`): compiles cleanly under `--features live-backends` and tests `McpTransportConfig::StreamableHttp` list + shutdown.
+  - `live_cli_driver_reads_workspace_readonly` (`crates/orrery-core/tests/live_docker.rs`): compiles cleanly under `--features live-backends` and tests `WorkspaceMount::ReadOnly` + `.orrery` mask + cleanup.
+  - All 5 `tests/live_*.rs` targets compile with zero clippy warnings under `--features live-backends -- -D warnings`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo clippy -p orrery-core --all-targets --features live-backends --locked -- -D warnings && grep -q 'Backends::real_with_config_home' crates/orrery-core/tests/live_engine.rs && grep -q 'RunOutcome::Completed' crates/orrery-core/tests/live_engine.rs && grep -q 'fn live_streamable_http_list_tools' crates/orrery-core/tests/live_mcp.rs && grep -q 'fn live_cli_driver_reads_workspace_readonly' crates/orrery-core/tests/live_docker.rs && grep -q 'impl.*Drop for' crates/orrery-core/tests/live_keyring.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 206: Emit live-stream writer errors from the writer thread (`BUG-0009`) and close the `LogFollower` rotation gap (`BUG-0010`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 206: Emit `StreamEventKind::Error` directly from the `orrery-log-writer` thread on write failure (`BUG-0009`), close old-inode and multi-rotation gaps in `LogFollower::poll` (`BUG-0010`), and add a test-only writer-stop helper for `TASK-0003`.
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/stream_log.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/stream_log.rs:78-135 (LogWriter)
+  - crates/orrery-core/src/stream_log.rs:237-390 (LiveStreamHub::new, emit, flush)
+  - crates/orrery-core/src/stream_log.rs:516-625 (LogFollower)
+  - crates/orrery-core/src/stream_log.rs:1188-1215 (write_error_broadcasts_once)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change public `LiveStreamHub` or `LogFollower` method signatures.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 208);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Deliver live-stream log write errors to subscribers and the ring buffer immediately from the writer thread even on the final event of a run, and ensure `LogFollower::poll` never drops lines written to a rotated inode or across multiple rotations between polls.
+
+Contract & Behavior:
+  1. Writer-thread error emission (`BUG-0009`, `crates/orrery-core/src/stream_log.rs`):
+     - Share `ring: Arc<Mutex<VecDeque<StreamEvent>>>`, `ring_capacity: usize`, `redactor: Arc<SecretRedactor>`, and `sender: broadcast::Sender<StreamEvent>` with `LogWriter` on the writer thread.
+     - In `LogWriter::record_error`: on the first error (`self.kept_error.is_none()`), record `kept_error`, redact `"live stream log write failed: {msg}"` (falling back to `"live stream log write failed"` if redaction fails — never panicking), construct a `StreamEvent` with `kind: StreamEventKind::Error`, push it to `ring` (respecting `ring_capacity`), and broadcast it via `self.sender.send(err_event)`.
+     - Remove the deferred `write_error` polling path from `LiveStreamHub::emit`.
+     - Preserve `LiveStreamHub::flush()` returning `Err(Error::Io { .. })` when `kept_error` was set and broadcasting the error event at most once per hub.
+  2. Test helper for downstream `TASK-0003` (`crates/orrery-core/src/stream_log.rs`):
+     - Add `#[cfg(test)] pub(crate) fn close_writer_for_test(&self)` on `LiveStreamHub` that takes and drops the `writer_tx` sender under the mutex so subsequent `emit` / `emit_raw` calls deterministically return `Err(Error::Security { .. })`.
+  3. `LogFollower::poll` rotation gap closure (`BUG-0010`, `crates/orrery-core/src/stream_log.rs`):
+     - When `self.file` is `Some` and `fs::metadata(&self.path)` reports a different inode (`meta.ino() != self.ino`):
+       1. Drain any remaining bytes from the still-open old `self.file` handle (`seek(SeekFrom::Start(self.offset))` + `read_to_end(&mut self.partial)`) before reopening, closing the read-to-stat race window on the old inode.
+       2. Scan rotated files (`rotated_log_path(log_dir, 1..=9)`) for `self.ino`:
+          - If `self.ino` is found at rotation index `k` (`k > 1`), read intermediate rotated files `(1..k).rev()` in chronological order into `self.partial` before opening the new `self.path`.
+          - If `self.ino` is not found among `1..=9` (more than 9 rotations elapsed), read any existing rotated files `(1..=9).rev()` in chronological order into `self.partial` before opening the new `self.path`.
+       3. Open the new `self.path`, update `self.ino` and `self.offset`, and read its contents into `self.partial`.
+     - When `meta.ino() == self.ino && meta.len() < self.offset` (in-place truncation), reopen `self.path` from offset `0` as before.
+
+Must still work:
+  - All existing `stream_log.rs` tests, including `write_error_broadcasts_once`, `tail_log_reads_high_rotations`, `tail_log_tolerates_invalid_utf8`, and existing `LogFollower` tests.
+
+Drops: none
+
+Tests:
+  - `writer_error_emits_on_final_event_without_second_emit` (`crates/orrery-core/src/stream_log.rs`): creates a `LiveStreamHub`, subscribes via `hub.subscribe()`, blocks `live_stream.log` with a directory, calls `hub.emit(StreamEvent::notice("final"))` **once**, calls `hub.flush()` (returns `Err(Error::Io { .. })`) -> without a second `emit`, `hub.recent(10)` and the subscriber both contain the `StreamEventKind::Error` event starting with `"live stream log write failed: "`.
+  - `log_follower_captures_old_inode_tail_and_multi_rotation` (`crates/orrery-core/src/stream_log.rs`): writes `"initial\n"` to `live_stream.log`, constructs `LogFollower::new`, appends `"old-tail\n"` to the original file, rotates it to `.1` then `.2` while writing `"mid-1\n"` to `.1` and `"current-2\n"` to a new `live_stream.log` -> a single `follower.poll()` returns `vec!["old-tail", "mid-1", "current-2"]` in exact order with no duplicates.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn close_writer_for_test' crates/orrery-core/src/stream_log.rs && grep -q 'fn writer_error_emits_on_final_event_without_second_emit' crates/orrery-core/src/stream_log.rs && grep -q 'fn log_follower_captures_old_inode_tail_and_multi_rotation' crates/orrery-core/src/stream_log.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 207: Surface `LiveStreamHub` emit errors from CLI container output (`TASK-0003`) and add `PATHEXT` helper for stdio MCP resolution (`TASK-0001`)
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 207: Change `ContainerBackend::run_to_completion`'s `on_output` callback to return `Result<()>` so `CliContainerDriver` propagates `LiveStreamHub` emit errors (`TASK-0003`), and add `resolve_stdio_command_with_pathext` for Windows `PATHEXT` resolution (`TASK-0001`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/docker.rs
+  - crates/orrery-core/src/llm.rs
+  - crates/orrery-core/src/mcp.rs
+  - crates/orrery-core/tests/live_docker.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/docker.rs:73-79 (ContainerBackend::run_to_completion)
+  - crates/orrery-core/src/docker.rs:589-617 (MockContainerBackend::run_to_completion)
+  - crates/orrery-core/src/docker.rs:1303-1380 (BollardContainerBackend::run_to_completion)
+  - crates/orrery-core/src/llm.rs:1399-1455 (CliContainerDriver::run_turn)
+  - crates/orrery-core/src/mcp.rs:478-555 (resolve_stdio_command)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not relax workspace containment in `resolve_stdio_command`.
+
+[PRE_GATE]
+grep -q 'fn close_writer_for_test' crates/orrery-core/src/stream_log.rs && grep -q 'pub struct ContainerHardening' crates/orrery-core/src/docker.rs
+
+[MUTATION_SPEC]
+Goal: Propagate `LiveStreamHub::emit` and `emit_raw` errors from `CliContainerDriver` instead of discarding them, and support Windows `PATHEXT` resolution in stdio MCP command lookup via a cross-platform-tested helper.
+
+Contract & Behavior:
+  1. Fallible `on_output` callback (`TASK-0003`, `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/llm.rs`, `crates/orrery-core/tests/live_docker.rs`):
+     - Change `ContainerBackend::run_to_completion` parameter `on_output` from `&(dyn Fn(String) + Send + Sync)` to `&(dyn Fn(String) -> Result<()> + Send + Sync)`.
+     - In `MockContainerBackend::run_to_completion`: propagate `on_output(line)?;`.
+     - In `BollardContainerBackend::run_to_completion`: propagate `on_output(line)?;` inside the reader future (for chunk lines and `out_lines.finish()` / `err_lines.finish()`). If `read_res` returns `Err(err)`, run `let _ = self.remove(&spec.name).await;` before returning `Err(err)` so the container is not leaked.
+     - In `CliContainerDriver::run_turn` (`crates/orrery-core/src/llm.rs`):
+       - Return `Result<()>` from `emit_decoded` and `on_output`, propagating `stream.emit_raw(&inv.run_id, &inv.agent.agent_id, &line)?;` and `stream.emit(...)?;`.
+       - After `run_res` completes (and after `self.backend.remove(&name).await?` cleans up the container), propagate `exit_res?` and propagate `emit_decoded(d.finish())?;`.
+     - Update existing `run_to_completion` call sites in `docker.rs` tests and `tests/live_docker.rs` to return `Ok(())`.
+  2. `PATHEXT` stdio MCP resolution (`TASK-0001`, `crates/orrery-core/src/mcp.rs`):
+     - Export `pub fn resolve_stdio_command_with_pathext(command: &str, project_root: &Path, search_path: Option<&OsStr>, pathext: Option<&OsStr>) -> Result<PathBuf>`.
+     - For a bare command (no `/` or `\`), when `pathext` is `Some(exts)`:
+       - Split `exts` on `';'`, trimming whitespace and keeping non-empty entries that start with `'.'`.
+       - In each absolute `search_path` directory, try the exact `command` first, then each `ext` in `PATHEXT` order (skipping `ext` if `command` already ends with `ext` ASCII case-insensitively), accepting the first executable regular file and canonicalizing it.
+     - Keep all existing validation (empty command, relative path rejection, workspace containment rejecting binaries inside `project_root` unless under `.orrery/`).
+     - Update `pub fn resolve_stdio_command(command: &str, project_root: &Path, search_path: Option<&OsStr>) -> Result<PathBuf>` to delegate to `resolve_stdio_command_with_pathext`:
+       - On `#[cfg(windows)]`: pass `std::env::var_os("PATHEXT").or_else(|| Some(std::ffi::OsString::from(".COM;.EXE;.BAT;.CMD")))`.
+       - On `#[cfg(not(windows))]`: pass `None`.
+
+Must still work:
+  - All existing `docker.rs`, `llm.rs`, and `mcp.rs` tests, plus `--features live-backends` compilation.
+
+Drops: none
+
+Tests:
+  - `cli_driver_surfaces_stream_emit_error` (`crates/orrery-core/src/llm.rs`): configures `CliContainerDriver` with a `MockContainerBackend` emitting one output line and a `LiveStreamHub` after `hub.close_writer_for_test()` -> `run_turn` returns `Err(Error::Security { .. })` and the mock container is removed (`ContainerState::Missing`).
+  - `resolve_stdio_command_with_pathext_resolves_in_order_and_enforces_workspace_boundary` (`crates/orrery-core/src/mcp.rs`): creates executable `tool.EXE` and `tool.CMD` in a temp dir outside `project_root` and calls `resolve_stdio_command_with_pathext("tool", &project_root, Some(&search_path), Some(OsStr::new(".COM;.EXE;.CMD")))` -> resolves `tool.EXE`; calling with `".CMD;.EXE"` resolves `tool.CMD`; placing `ws-tool.EXE` inside `project_root` (outside `.orrery/`) returns `Err(Error::Validation { .. })`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo check -p orrery-core --all-targets --features live-backends --locked && grep -q 'pub fn resolve_stdio_command_with_pathext' crates/orrery-core/src/mcp.rs && grep -q 'fn cli_driver_surfaces_stream_emit_error' crates/orrery-core/src/llm.rs && grep -q 'fn resolve_stdio_command_with_pathext_resolves_in_order_and_enforces_workspace_boundary' crates/orrery-core/src/mcp.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 208: Fix P2 core edge cases in `plan.rs`, `stream_log.rs`, and `config.rs` (`BUG-0052`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 208: Fix inline backtick fence parsing in `plan.rs`, saturating byte addition and monotonic raw-run tie-breaking in `stream_log.rs`, and remove the non-test `unreachable!()` in `config.rs` (`BUG-0052`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+  - crates/orrery-core/src/stream_log.rs
+  - crates/orrery-core/src/config.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/plan.rs:41-58 (parse_fence_open)
+  - crates/orrery-core/src/stream_log.rs:100-130 (LogWriter::write_line)
+  - crates/orrery-core/src/stream_log.rs:180-235 (LogWriter::write_raw, prune_raw_runs)
+  - crates/orrery-core/src/config.rs:2810-2833 (ConfigStore::catalog_entries)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not alter `RAW_RUNS_KEPT` or `CatalogEntry` public types.
+
+[PRE_GATE]
+grep -q 'fn writer_error_emits_on_final_event_without_second_emit' crates/orrery-core/src/stream_log.rs
+
+[MUTATION_SPEC]
+Goal: Eliminate three P2 edge-case defects in `orrery-core`: inline triple-backtick spans falsely opening code fences, unchecked `u64` size additions and random UUIDv4 tie-breaking in `LogWriter`, and the sole non-test `unreachable!()` in `ConfigStore::catalog_entries`.
+
+Contract & Behavior:
+  1. `parse_fence_open` (`crates/orrery-core/src/plan.rs`):
+     - Per CommonMark §4.5, when the opening fence character is `` ` `` (`b'`'`), return `None` if the remainder of the line after the opening backtick run (`&rest[run_len..]`) contains another `` ` `` character (so inline code spans such as ```` ```inline``` ```` at line start are not treated as fenced code blocks).
+     - Tilde (`~`) fences remain unaffected.
+  2. `LogWriter` (`crates/orrery-core/src/stream_log.rs`):
+     - Replace unchecked `+` / `+=` on byte sizes in `write_line` and `write_raw` with `saturating_add`.
+     - Track a monotonically increasing sequence counter (`raw_run_seq: HashMap<PathBuf, u64>` + `next_raw_seq: u64`) on `LogWriter`, assigning a new sequence number when a raw run directory is created in `write_raw` and pruning its entry when `prune_raw_runs` removes that directory.
+     - In `prune_raw_runs`, sort directories newest-first by `(modified, seq, file_name)` (where `seq` defaults to `0` for pre-existing directories from prior processes) so equal-`mtime` runs created in the same process keep the `RAW_RUNS_KEPT` most recently created runs deterministically regardless of UUIDv4 sort order.
+  3. `ConfigStore::catalog_entries` (`crates/orrery-core/src/config.rs`):
+     - Replace `BTreeMap<String, (bool, bool)>` and `(false, false) => unreachable!()` with `BTreeMap<String, CatalogSource>` (inserting `CatalogSource::Global` for global IDs, then upgrading to `CatalogSource::ProjectOverridesGlobal` or inserting `CatalogSource::Project` for project IDs) so no non-test `unreachable!()` remains in `config.rs`.
+
+Must still work:
+  - All existing `plan.rs`, `stream_log.rs`, and `config.rs` tests, including `acceptance_fixture_counts_plan_steps` and existing `catalog_entries` tests.
+
+Drops: none
+
+Tests:
+  - `inline_triple_backticks_at_line_start_not_a_fence` (`crates/orrery-core/src/plan.rs`): parses a plan whose step body starts a line with ```` ```inline``` ```` and has no closing fence -> returns `Ok` and preserves the inline code span in the step body.
+  - `prune_raw_runs_keeps_newest_by_seq_on_equal_mtime` (`crates/orrery-core/src/stream_log.rs`): creates a `LiveStreamHub` and calls `emit_raw` for 7 distinct UUIDs where the first 2 are lexicographically larger (`ffffffff-...`, `fffffffe-...`) than the last 5 (`00000001-...`..`00000005-...`), then calls `flush()` -> the 5 most recently created run directories exist and the 2 earliest were pruned.
+  - `catalog_entries_classifies_global_project_and_override` (`crates/orrery-core/src/config.rs`): writes a global-only agent, a project-only agent, and an agent present in both global and project dirs -> `catalog_entries()` returns `Global`, `Project`, and `ProjectOverridesGlobal` respectively.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn inline_triple_backticks_at_line_start_not_a_fence' crates/orrery-core/src/plan.rs && grep -q 'fn prune_raw_runs_keeps_newest_by_seq_on_equal_mtime' crates/orrery-core/src/stream_log.rs && grep -q 'fn catalog_entries_classifies_global_project_and_override' crates/orrery-core/src/config.rs
 
 [HALT_INVARIANT]
 Halt immediately after POST_GATE exits 0 and report verification status.
