@@ -13,6 +13,7 @@ use orrery_core::config::{
     WorkspaceMount, WriteToolSpec, resolve_compose_file,
 };
 use orrery_core::engine::{Backends, RunOptions, RunOutcome, build_engine};
+use orrery_core::mcp::McpConnector;
 use orrery_core::phase::load_run_plan;
 use orrery_core::plan::{ImplementationPlan, StepKind};
 use orrery_core::security::{KeyringBackend, SecretStore, SecretValue};
@@ -26,7 +27,8 @@ use crate::args::{
 };
 
 pub type ReadSecretFn = Box<dyn FnMut() -> Result<String>>;
-pub type MakeBackendsFn = Box<dyn Fn(&Path) -> Result<Backends> + Send + Sync>;
+pub type MakeBackendsFn = Box<dyn Fn(&Path, Option<&Path>) -> Result<Backends> + Send + Sync>;
+pub type MakeMcpConnectorFn = Box<dyn Fn(&Path) -> Result<Arc<dyn McpConnector>> + Send + Sync>;
 
 pub struct CliContext {
     pub out: Box<dyn Write>,
@@ -34,6 +36,7 @@ pub struct CliContext {
     pub secrets: Arc<dyn SecretStore>,
     pub read_secret: ReadSecretFn,
     pub make_backends: MakeBackendsFn,
+    pub make_mcp_connector: MakeMcpConnectorFn,
     /// XDG config base for the global catalog (`<base>/orrery/`). `None` uses
     /// `dirs::config_dir()`; tests set an empty dir so the operator's real
     /// catalog never leaks in.
@@ -64,7 +67,7 @@ pub async fn dispatch(command: Command, project: &Path, ctx: &mut CliContext) ->
             } else {
                 path
             };
-            orrery_tui::run_tui(root).await?;
+            orrery_tui::bridge::run_tui_with_config_home(root, ctx.config_home.clone()).await?;
             Ok(0)
         }
         Command::Init {
@@ -795,15 +798,16 @@ fn parse_write_tool_specs(specs: &[String]) -> Result<Vec<WriteToolSpec>> {
 
 async fn validate_connect_and_save_mcp(
     store: &ConfigStore,
-    project: &Path,
     ctx: &mut CliContext,
     server: McpServerConfig,
 ) -> Result<u8> {
     server.validate()?;
     server.validate_project_scope()?;
-    let backends = (ctx.make_backends)(project)?;
-    let transport = backends.connector.connect(&server).await?;
-    let tools = transport.list_tools().await?;
+    let connector = (ctx.make_mcp_connector)(store.project_root())?;
+    let transport = connector.connect(&server).await?;
+    let tools_res = transport.list_tools().await;
+    let _ = transport.shutdown().await;
+    let tools = tools_res?;
     store.save_mcp_server(&server)?;
     write_stdout_line(ctx, &format!("{}: {} tools", server.server_id, tools.len()))?;
     Ok(0)
@@ -823,7 +827,7 @@ async fn dispatch_mcp(command: McpCmd, project: &Path, ctx: &mut CliContext) -> 
                 transport: McpTransportConfig::Stdio { command, args },
                 write_tools: parse_write_tool_specs(&write_tools)?,
             };
-            validate_connect_and_save_mcp(&store, project, ctx, server).await
+            validate_connect_and_save_mcp(&store, ctx, server).await
         }
         McpCmd::AddHttp {
             id,
@@ -841,7 +845,7 @@ async fn dispatch_mcp(command: McpCmd, project: &Path, ctx: &mut CliContext) -> 
                 },
                 write_tools: parse_write_tool_specs(&write_tools)?,
             };
-            validate_connect_and_save_mcp(&store, project, ctx, server).await
+            validate_connect_and_save_mcp(&store, ctx, server).await
         }
         McpCmd::List { json } => {
             let servers = store.load_mcp_servers()?;
@@ -867,9 +871,11 @@ async fn dispatch_mcp(command: McpCmd, project: &Path, ctx: &mut CliContext) -> 
                     field: "server_id".into(),
                     message: format!("unknown MCP server '{id}'"),
                 })?;
-            let backends = (ctx.make_backends)(project)?;
-            let transport = backends.connector.connect(&server).await?;
-            let tools = transport.list_tools().await?;
+            let connector = (ctx.make_mcp_connector)(store.project_root())?;
+            let transport = connector.connect(&server).await?;
+            let tools_res = transport.list_tools().await;
+            let _ = transport.shutdown().await;
+            let tools = tools_res?;
             for tool in &tools {
                 write_stdout_line(
                     ctx,
@@ -928,7 +934,7 @@ fn format_stream_event(ev: &StreamEvent) -> String {
 
 async fn dispatch_run(opts: RunOptions, project: &Path, ctx: &mut CliContext) -> Result<u8> {
     let store = ConfigStore::new(project, ctx.config_home.clone())?;
-    let backends = (ctx.make_backends)(project)?;
+    let backends = (ctx.make_backends)(project, ctx.config_home.as_deref())?;
     let engine = build_engine(&store, backends).await?;
     let mut stream_rx = engine.subscribe_stream();
     for ev in engine.recent_stream(usize::MAX)? {
@@ -1275,6 +1281,7 @@ mod tests {
     use std::collections::HashMap;
     use std::io::{self, Write};
     use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
     use orrery_core::checkpoint::AgentReport;
@@ -1285,7 +1292,7 @@ mod tests {
     use orrery_core::engine::DriverSet;
     use orrery_core::llm::{AgentDriver, MockAgentDriver};
     use orrery_core::mcp::{McpTransport, MockMcpConnector, MockMcpTransport};
-    use orrery_core::security::InMemorySecretStore;
+    use orrery_core::security::{InMemorySecretStore, LazySecretStore};
     use tempfile::TempDir;
 
     use super::*;
@@ -1326,10 +1333,16 @@ mod tests {
             err: Box::new(err.clone()),
             secrets,
             read_secret: Box::new(|| Ok(String::new())),
-            make_backends: Box::new(|_root: &Path| {
+            make_backends: Box::new(|_root: &Path, _config_home: Option<&Path>| {
                 Err(Error::Validation {
                     field: "backends".into(),
                     message: "unexpected backends call in Step 34 test".into(),
+                })
+            }),
+            make_mcp_connector: Box::new(|_root: &Path| {
+                Err(Error::Validation {
+                    field: "mcp".into(),
+                    message: "unexpected mcp connector call in test".into(),
                 })
             }),
             config_home: Some(test_config_home()),
@@ -2204,21 +2217,13 @@ mod tests {
         assert!(cfg.gate_args.is_empty());
     }
 
-    fn mock_backends_with_transports(
+    fn mock_mcp_connector_with_transports(
         transports: HashMap<String, Arc<dyn McpTransport>>,
-    ) -> MakeBackendsFn {
+    ) -> MakeMcpConnectorFn {
         Box::new(move |_root: &Path| {
-            let chat: Arc<dyn AgentDriver> = Arc::new(MockAgentDriver::new());
-            let cli: Arc<dyn AgentDriver> = Arc::new(MockAgentDriver::new());
-            Ok(Backends {
-                secrets: Arc::new(InMemorySecretStore::new()),
-                containers: Arc::new(MockContainerBackend::new()),
-                inference_control: Arc::new(MockInferenceControl::new()),
-                connector: Arc::new(MockMcpConnector {
-                    transports: transports.clone(),
-                }),
-                drivers: DriverSet { chat, cli },
-            })
+            Ok(Arc::new(MockMcpConnector {
+                transports: transports.clone(),
+            }) as Arc<dyn McpConnector>)
         })
     }
 
@@ -2896,7 +2901,7 @@ mod tests {
             "remote".to_string(),
             Arc::new(MockMcpTransport::new("remote").with_tool("put_file", serde_json::json!({}))),
         );
-        ctx.make_backends = mock_backends_with_transports(transports);
+        ctx.make_mcp_connector = mock_mcp_connector_with_transports(transports);
 
         dispatch(
             Command::Init {
@@ -3010,7 +3015,7 @@ mod tests {
     async fn mcp_add_unreachable_server_not_saved() {
         let dir = TempDir::new().expect("tempdir");
         let (mut ctx, out, _err) = test_ctx();
-        ctx.make_backends = mock_backends_with_transports(HashMap::new());
+        ctx.make_mcp_connector = mock_mcp_connector_with_transports(HashMap::new());
 
         dispatch(
             Command::Init {
@@ -3076,7 +3081,7 @@ mod tests {
                     .with_tool("list_dir", serde_json::json!({})),
             ),
         );
-        ctx.make_backends = mock_backends_with_transports(transports);
+        ctx.make_mcp_connector = mock_mcp_connector_with_transports(transports);
 
         dispatch(
             Command::Init {
@@ -3327,7 +3332,7 @@ mod tests {
     ) -> (CliContext, SharedVec, SharedVec) {
         let (mut ctx, out, err) = test_ctx();
         ctx.secrets = secrets.clone();
-        ctx.make_backends = Box::new(move |_root: &Path| {
+        ctx.make_backends = Box::new(move |_root: &Path, _config_home: Option<&Path>| {
             let chat: Arc<dyn AgentDriver> = chat_driver.clone();
             let cli: Arc<dyn AgentDriver> = Arc::new(MockAgentDriver::new());
             Ok(Backends {
@@ -5263,5 +5268,171 @@ mod tests {
             "got: {}",
             err.as_string()
         );
+    }
+
+    #[tokio::test]
+    async fn non_secret_commands_do_not_initialize_keyring() {
+        let dir = TempDir::new().expect("tempdir");
+        let init_calls = Arc::new(AtomicUsize::new(0));
+        let init_calls_for_store = Arc::clone(&init_calls);
+
+        let (mut ctx, _out, _err) = test_ctx();
+        ctx.secrets = Arc::new(LazySecretStore::new(move || {
+            init_calls_for_store.fetch_add(1, Ordering::SeqCst);
+            Ok(Arc::new(InMemorySecretStore::new()) as Arc<dyn SecretStore>)
+        }));
+
+        let code = dispatch(
+            Command::Init {
+                path: None,
+                name: Some("lazy-keyring-proj".to_string()),
+                profile: None,
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("init");
+        assert_eq!(code, 0);
+
+        let code = dispatch(
+            Command::Config {
+                command: ConfigCmd::Show { json: false },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("config show");
+        assert_eq!(code, 0);
+
+        let code = dispatch(
+            Command::Mcp {
+                command: McpCmd::List { json: false },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("mcp list");
+        assert_eq!(code, 0);
+
+        let code = dispatch(
+            Command::Workflow {
+                command: WorkflowCmd::Show { json: false },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("workflow show");
+        assert_eq!(code, 0);
+
+        assert_eq!(init_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn mcp_add_and_tools_work_without_project_toml_or_backends() {
+        let dir = TempDir::new().expect("tempdir");
+        let (mut ctx, out, _err) = test_ctx();
+
+        assert!(
+            !dir.path().join(".orrery").join("project.toml").exists(),
+            "test requires no .orrery/project.toml"
+        );
+
+        let mut transports: HashMap<String, Arc<dyn McpTransport>> = HashMap::new();
+        transports.insert(
+            "fs".to_string(),
+            Arc::new(
+                MockMcpTransport::new("fs")
+                    .with_tool("read_file", serde_json::json!({}))
+                    .with_tool("list_dir", serde_json::json!({})),
+            ),
+        );
+        ctx.make_backends = Box::new(|_root: &Path, _config_home: Option<&Path>| {
+            Err(Error::Validation {
+                field: "backends".into(),
+                message: "make_backends must not be called for orrery mcp".into(),
+            })
+        });
+        ctx.make_mcp_connector = mock_mcp_connector_with_transports(transports);
+
+        let code_add = dispatch(
+            Command::Mcp {
+                command: McpCmd::AddStdio {
+                    id: "fs".to_string(),
+                    command: "mcp-fs".to_string(),
+                    args: Vec::new(),
+                    write_tools: Vec::new(),
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("mcp add-stdio");
+        assert_eq!(code_add, 0);
+        assert!(
+            out.as_string().contains("fs: 2 tools"),
+            "got: {}",
+            out.as_string()
+        );
+
+        out.clear();
+        let code_tools = dispatch(
+            Command::Mcp {
+                command: McpCmd::Tools {
+                    id: "fs".to_string(),
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("mcp tools");
+        assert_eq!(code_tools, 0);
+        let printed = out.as_string();
+        assert!(printed.contains("fs:read_file"), "got: {printed}");
+        assert!(printed.contains("fs:list_dir"), "got: {printed}");
+    }
+
+    #[tokio::test]
+    async fn dispatch_run_propagates_config_home_to_make_backends() {
+        let dir = TempDir::new().expect("tempdir");
+        let custom_home_dir = TempDir::new().expect("custom config home");
+        let custom_home = custom_home_dir.path().to_path_buf();
+
+        let (mut ctx, _out, _err) = test_ctx();
+        ctx.config_home = Some(custom_home.clone());
+
+        let captured: Arc<Mutex<Option<Option<PathBuf>>>> = Arc::new(Mutex::new(None));
+        let captured_for_backends = Arc::clone(&captured);
+        ctx.make_backends = Box::new(move |_root: &Path, config_home: Option<&Path>| {
+            *captured_for_backends.lock().expect("capture lock") =
+                Some(config_home.map(Path::to_path_buf));
+            Err(Error::Validation {
+                field: "backends".into(),
+                message: "stop after capturing config_home".into(),
+            })
+        });
+
+        let _ = dispatch(
+            Command::Run {
+                r#loop: false,
+                cycles: None,
+                step: None,
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await;
+
+        let seen = captured
+            .lock()
+            .expect("capture lock")
+            .clone()
+            .expect("make_backends should have been called");
+        assert_eq!(seen, Some(custom_home));
     }
 }
