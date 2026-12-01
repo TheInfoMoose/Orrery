@@ -579,12 +579,12 @@ impl LogFollower {
                     path: self.path.clone(),
                     source,
                 })?;
-            let read_bytes = file
-                .read_to_end(&mut self.partial)
-                .map_err(|source| Error::Io {
-                    path: self.path.clone(),
-                    source,
-                })?;
+            let mut buf = Vec::new();
+            let read_bytes = file.read_to_end(&mut buf).map_err(|source| Error::Io {
+                path: self.path.clone(),
+                source,
+            })?;
+            self.partial.extend_from_slice(&buf);
             self.offset += read_bytes as u64;
         }
         Ok(())
@@ -601,6 +601,7 @@ impl LogFollower {
                 if self.file.is_none() || rotated || truncated {
                     if rotated {
                         self.drain_current_file()?;
+                        let mut staged = Vec::new();
                         if let Some(log_dir) = self.path.parent() {
                             let mut found_idx = None;
                             for idx in 1..=9 {
@@ -628,7 +629,7 @@ impl LogFollower {
                             for idx in intermediate.rev() {
                                 let rot_path = rotated_log_path(log_dir, idx);
                                 match fs::read(&rot_path) {
-                                    Ok(bytes) => self.partial.extend_from_slice(&bytes),
+                                    Ok(bytes) => staged.extend_from_slice(&bytes),
                                     Err(err) if err.kind() == io::ErrorKind::NotFound => {}
                                     Err(source) => {
                                         return Err(Error::Io {
@@ -639,6 +640,7 @@ impl LogFollower {
                                 }
                             }
                         }
+                        self.partial.extend_from_slice(&staged);
                         self.file = None;
                         self.offset = 0;
                         self.ino = 0;
@@ -650,13 +652,13 @@ impl LogFollower {
                                 path: self.path.clone(),
                                 source,
                             })?;
+                            let mut buf = Vec::new();
                             let read_bytes =
-                                file.read_to_end(&mut self.partial).map_err(|source| {
-                                    Error::Io {
-                                        path: self.path.clone(),
-                                        source,
-                                    }
+                                file.read_to_end(&mut buf).map_err(|source| Error::Io {
+                                    path: self.path.clone(),
+                                    source,
                                 })?;
+                            self.partial.extend_from_slice(&buf);
                             self.ino = open_meta.ino();
                             self.offset = read_bytes as u64;
                             self.file = Some(file);
@@ -1548,6 +1550,54 @@ mod tests {
             follower.poll().expect("poll after active log recovers"),
             vec![
                 "tail-old".to_string(),
+                "mid-1".to_string(),
+                "new-active".to_string(),
+            ]
+        );
+        assert!(follower.poll().expect("subsequent poll").is_empty());
+    }
+
+    #[test]
+    fn log_follower_does_not_duplicate_intermediate_rotated_files_on_mid_loop_error() {
+        let dir = TempDir::new().expect("tempdir");
+        let log_path = dir.path().join(LOG_FILE);
+
+        let mut follower = LogFollower::new(dir.path()).expect("new follower");
+        fs::write(&log_path, "init\n").expect("write init");
+        assert_eq!(
+            follower.poll().expect("poll initial line"),
+            vec!["init".to_string()]
+        );
+
+        let mut f = OpenOptions::new()
+            .append(true)
+            .open(&log_path)
+            .expect("open original log");
+        f.write_all(b"tail-old\n").expect("append tail-old");
+        f.flush().expect("flush");
+        drop(f);
+
+        let rot1 = rotated_log_path(dir.path(), 1);
+        let rot2 = rotated_log_path(dir.path(), 2);
+        let rot3 = rotated_log_path(dir.path(), 3);
+        fs::rename(&log_path, &rot3).expect("rotate original to .3");
+        fs::write(&rot2, "mid-2\n").expect("write mid-2");
+        fs::create_dir(&rot1).expect("create directory at .1");
+        fs::write(&log_path, "new-active\n").expect("write new-active");
+
+        assert!(
+            follower.poll().is_err(),
+            "poll should fail when intermediate rotated file .1 is a directory"
+        );
+
+        fs::remove_dir(&rot1).expect("remove directory at .1");
+        fs::write(&rot1, "mid-1\n").expect("write mid-1");
+
+        assert_eq!(
+            follower.poll().expect("poll after .1 recovers"),
+            vec![
+                "tail-old".to_string(),
+                "mid-2".to_string(),
                 "mid-1".to_string(),
                 "new-active".to_string(),
             ]
