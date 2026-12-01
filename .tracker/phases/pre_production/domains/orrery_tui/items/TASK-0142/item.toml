@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0142"
 type = "task"
 title = "Fix TUI edit-block rollback (BUG-0062), strict offline operator reconcile (BUG-0063), AwaitingOperator fallback (BUG-0064), bridge sync/dedup, and event-loop/guard/drain tests (BUG-0053)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-12-01T12:08:34Z"
-updated_at = "2026-12-01T12:08:34Z"
+updated_at = "2026-12-01T12:26:59Z"
 source_ref = "STEP 211"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 7
 iteration_count = 1
+last_timer_session = "TASK-0142@2026-12-01T12:19:57Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-01"
+commit = "425864b"
+summary = "STEP 211: TUI Bridge Rollback, Offline Reconcile, `AwaitingOperator` Fallback & Event-Loop Tests (`BUG-0053`, `BUG-0062`, `BUG-0063`, `BUG-0064`) (phased check PASS)"
