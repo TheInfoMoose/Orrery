@@ -172,13 +172,26 @@ impl EngineController {
         drained
     }
 
+    fn drain_pending_events(&mut self, app: &mut App) -> bool {
+        let mut drained = false;
+        while let Ok(ev) = self.engine_rx.try_recv() {
+            app.apply_engine_event(&ev);
+            drained = true;
+        }
+        while let Ok(ev) = self.stream_rx.try_recv() {
+            app.push_stream_event(ev);
+            drained = true;
+        }
+        drained
+    }
+
     fn apply_task_result(
         app: &mut App,
         res: std::result::Result<std::result::Result<RunOutcome, String>, String>,
     ) -> bool {
         match res {
             Ok(Ok(outcome)) => {
-                if app.status == RunStatus::Running {
+                if matches!(app.status, RunStatus::Running | RunStatus::AwaitingOperator) {
                     app.apply_engine_event(&EngineEvent::RunFinished(outcome));
                     true
                 } else {
@@ -208,15 +221,7 @@ impl EngineController {
         let Some(handle) = self.task.take() else {
             return false;
         };
-        let mut drained = false;
-        while let Ok(ev) = self.engine_rx.try_recv() {
-            app.apply_engine_event(&ev);
-            drained = true;
-        }
-        while let Ok(ev) = self.stream_rx.try_recv() {
-            app.push_stream_event(ev);
-            drained = true;
-        }
+        let drained = self.drain_pending_events(app);
         let task_changed =
             Self::apply_task_result(app, handle.await.map_err(|join_err| join_err.to_string()));
         drained || task_changed
@@ -244,12 +249,7 @@ impl EngineController {
 
         match timed {
             Ok(join_res) => {
-                while let Ok(ev) = self.engine_rx.try_recv() {
-                    app.apply_engine_event(&ev);
-                }
-                while let Ok(ev) = self.stream_rx.try_recv() {
-                    app.push_stream_event(ev);
-                }
+                let _ = self.drain_pending_events(app);
                 let _ =
                     Self::apply_task_result(app, join_res.map_err(|join_err| join_err.to_string()));
             }
@@ -381,7 +381,7 @@ impl EngineController {
             )
             .await;
 
-            let res = res.map_err(|err| engine.redact(&err.to_string()));
+            let res = res.map_err(|err| engine.redact(&orrery_core::render_error(&err)));
             if let Err(ref text) = res {
                 let _ = stream_tx.try_send(StreamEvent {
                     kind: StreamEventKind::Error,
@@ -409,6 +409,14 @@ impl EngineController {
         Ok(())
     }
 
+    fn restore_config_from_disk(&self, app: &mut App) {
+        if let Ok(original) = self.store.load_project() {
+            app.config = original;
+        }
+        clamp_stage_selection(app);
+        app.refresh_warnings();
+    }
+
     fn apply_operator_decision(&mut self, decision: OperatorDecision, app: &mut App) -> Result<()> {
         if self.has_running_task() {
             if let Some(tx) = &self.operator_tx {
@@ -426,15 +434,20 @@ impl EngineController {
                 }
             }
         } else {
+            let config = self.store.load_project()?;
+            let plan_path = self.store.resolve_safe_path(&config.plan_path)?;
+            let plan = orrery_core::phase::load_run_plan(
+                &plan_path,
+                &config.step_marker,
+                &self.store.orrery_dir(),
+            )?;
             let _ = reload_app_from_disk(&self.store, app);
             let checkpoints = CheckpointManager::new(self.store.orrery_dir().join("checkpoints"));
             let Some(mut cp) = checkpoints.load_state()? else {
                 app.status_message = Some("no step awaiting operator".into());
                 return Ok(());
             };
-            if let Some(ref plan) = app.plan {
-                cp.reconcile(plan)?;
-            }
+            cp.reconcile(&plan)?;
             if cp.step_statuses.get(cp.current_step_index) != Some(&StepStatus::AwaitingOperator) {
                 app.status_message = Some("no step awaiting operator".into());
                 return Ok(());
@@ -455,6 +468,7 @@ impl EngineController {
             | AppAction::AssignAgent { .. }
             | AppAction::UnassignAgent { .. } => {
                 if self.has_running_task() {
+                    self.restore_config_from_disk(app);
                     app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
                     return Ok(());
                 }
@@ -462,6 +476,7 @@ impl EngineController {
             }
             AppAction::IngestPlan(path) => {
                 if self.has_running_task() {
+                    self.restore_config_from_disk(app);
                     app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
                     return Ok(());
                 }
@@ -756,11 +771,23 @@ fn load_step_statuses(
     }
 }
 
-/// Modified times (None when missing) of the files a reload reads:
-/// project.toml, phase.toml, the checkpoint and the plan, in that order.
+fn push_dir_stamps(out: &mut Vec<Option<SystemTime>>, dir: &Path) {
+    out.push(std::fs::metadata(dir).and_then(|m| m.modified()).ok());
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        paths.sort();
+        for path in paths {
+            out.push(std::fs::metadata(&path).and_then(|m| m.modified()).ok());
+        }
+    }
+}
+
+/// Modified times (None when missing) of the files and catalog directories a
+/// reload reads: project.toml, phase.toml, the checkpoint, the plan, and the
+/// roles/agents/mcp directories in `.orrery/` and the global config dir.
 fn disk_stamp(store: &ConfigStore, plan_path: &Path) -> Vec<Option<SystemTime>> {
     let orrery = store.orrery_dir();
-    [
+    let mut stamps: Vec<Option<SystemTime>> = [
         orrery.join("project.toml"),
         orrery.join(orrery_core::phase::PHASE_FILE),
         orrery.join("checkpoints").join("workflow_state.toml"),
@@ -768,7 +795,17 @@ fn disk_stamp(store: &ConfigStore, plan_path: &Path) -> Vec<Option<SystemTime>> 
     ]
     .iter()
     .map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
-    .collect()
+    .collect();
+
+    for sub in ["roles", "agents", "mcp"] {
+        push_dir_stamps(&mut stamps, &orrery.join(sub));
+    }
+    if let Some(global) = store.global_dir() {
+        for sub in ["roles", "agents", "mcp"] {
+            push_dir_stamps(&mut stamps, &global.join(sub));
+        }
+    }
+    stamps
 }
 
 fn clamp_stage_selection(app: &mut App) {
@@ -835,7 +872,10 @@ fn load_initial_app(store: &ConfigStore, project_root: &Path) -> Result<App> {
             app.plan = Some(plan);
         }
         Err(e) => {
-            app.status_message = Some(format!("plan not loaded: {e}"));
+            app.status_message = Some(format!(
+                "plan not loaded: {}",
+                orrery_core::render_error(&e)
+            ));
         }
     }
 
@@ -905,6 +945,129 @@ pub async fn run_tui(project_root: PathBuf) -> Result<()> {
     run_tui_with_config_home(project_root, None).await
 }
 
+async fn run_event_loop<B, S, F, M>(
+    terminal: &mut Terminal<B>,
+    app: &mut App,
+    controller: &mut EngineController,
+    event_stream: &mut S,
+    shutdown_signal: &mut F,
+    mut on_mouse_capture: M,
+) -> Result<()>
+where
+    B: ratatui::backend::Backend,
+    B::Error: std::error::Error + Send + Sync + 'static,
+    S: futures_util::Stream<Item = std::io::Result<Event>> + Unpin,
+    F: std::future::Future<Output = ()> + Unpin,
+    M: FnMut(bool) -> Result<()>,
+{
+    let mut tick_interval = tokio::time::interval(Duration::from_millis(TICK_INTERVAL_MS));
+    let mut needs_redraw = true;
+
+    let size = terminal.size().map_err(|source| Error::Io {
+        path: PathBuf::from("<terminal>"),
+        source: std::io::Error::other(source),
+    })?;
+    let mut area = Rect::new(0, 0, size.width, size.height);
+    let mut regions = compute_regions_with_selection(area, app);
+    let mut stamp = disk_stamp(&controller.store, &app.config.plan_path);
+    let mut last_poll = Instant::now();
+
+    let loop_result: Result<()> = async {
+        loop {
+            if needs_redraw {
+                regions = compute_regions_with_selection(area, app);
+                terminal
+                    .draw(|frame| render(frame, app, &regions))
+                    .map_err(|source| Error::Io {
+                        path: PathBuf::from("<terminal>"),
+                        source: std::io::Error::other(source),
+                    })?;
+                needs_redraw = false;
+            }
+
+            if app.should_quit {
+                break;
+            }
+
+            let input = match wait_for_next_event(
+                event_stream,
+                controller,
+                &mut tick_interval,
+                shutdown_signal,
+            )
+            .await?
+            {
+                LoopWait::Input(BridgeInput::Resize(w, h)) => {
+                    area = Rect::new(0, 0, w, h);
+                    BridgeInput::Resize(w, h)
+                }
+                LoopWait::Input(input) => input,
+                LoopWait::Ignore => continue,
+                LoopWait::Exit => break,
+            };
+
+            let effects = step(app, &regions, input);
+            let drained = controller.drain_channels(app, &regions);
+            if effects.redraw || drained {
+                needs_redraw = true;
+            }
+
+            for action in &effects.actions {
+                if let AppAction::SetMouseCapture(enable) = action {
+                    on_mouse_capture(*enable)?;
+                }
+                if *action == AppAction::Refresh {
+                    terminal.clear().map_err(|source| Error::Io {
+                        path: PathBuf::from("<terminal>"),
+                        source: std::io::Error::other(source),
+                    })?;
+                }
+                if let Err(err) = controller.handle(action, app).await {
+                    app.status_message = Some(orrery_core::render_error(&err));
+                    needs_redraw = true;
+                } else if matches!(
+                    action,
+                    AppAction::SetMode(_)
+                        | AppAction::SetCycles(_)
+                        | AppAction::SetStageCount(_)
+                        | AppAction::SetStageRole { .. }
+                        | AppAction::AssignAgent { .. }
+                        | AppAction::UnassignAgent { .. }
+                        | AppAction::IngestPlan(_)
+                        | AppAction::Refresh
+                ) {
+                    stamp = disk_stamp(&controller.store, &app.config.plan_path);
+                }
+            }
+
+            if controller.poll_finished(app).await {
+                needs_redraw = true;
+            }
+
+            if !controller.has_running_task() && last_poll.elapsed() >= DISK_POLL_INTERVAL {
+                last_poll = Instant::now();
+                let now = disk_stamp(&controller.store, &app.config.plan_path);
+                if now != stamp {
+                    stamp = now;
+                    if let Some(msg) = reload_app_from_disk(&controller.store, app) {
+                        app.status_message = Some(msg);
+                    }
+                    needs_redraw = true;
+                }
+            }
+
+            if effects.quit || app.should_quit {
+                break;
+            }
+        }
+        Ok(())
+    }
+    .await;
+
+    controller.shutdown(app).await;
+    loop_result
+}
+
 pub async fn run_tui_with_config_home(
     project_root: PathBuf,
     config_home: Option<PathBuf>,
@@ -947,100 +1110,15 @@ pub async fn run_tui_with_config_home(
     })?;
 
     let mut event_stream = EventStream::new();
-    let mut tick_interval = tokio::time::interval(Duration::from_millis(TICK_INTERVAL_MS));
-    let mut needs_redraw = true;
-
-    let size = terminal.size().map_err(|source| Error::Io {
-        path: PathBuf::from("<terminal>"),
-        source,
-    })?;
-    let mut area = Rect::new(0, 0, size.width, size.height);
-    let mut regions = compute_regions_with_selection(area, &mut app);
-    let mut stamp = disk_stamp(&controller.store, &app.config.plan_path);
-    let mut last_poll = Instant::now();
-
-    let loop_result: Result<()> = async {
-        loop {
-            if needs_redraw {
-                regions = compute_regions_with_selection(area, &mut app);
-                terminal
-                    .draw(|frame| render(frame, &app, &regions))
-                    .map_err(|source| Error::Io {
-                        path: PathBuf::from("<terminal>"),
-                        source,
-                    })?;
-                needs_redraw = false;
-            }
-
-            if app.should_quit {
-                break;
-            }
-
-            let input = match wait_for_next_event(
-                &mut event_stream,
-                &mut controller,
-                &mut tick_interval,
-                &mut shutdown_signal,
-            )
-            .await?
-            {
-                LoopWait::Input(BridgeInput::Resize(w, h)) => {
-                    area = Rect::new(0, 0, w, h);
-                    BridgeInput::Resize(w, h)
-                }
-                LoopWait::Input(input) => input,
-                LoopWait::Ignore => continue,
-                LoopWait::Exit => break,
-            };
-
-            let effects = step(&mut app, &regions, input);
-            let drained = controller.drain_channels(&mut app, &regions);
-            if effects.redraw || drained {
-                needs_redraw = true;
-            }
-
-            for action in &effects.actions {
-                if let AppAction::SetMouseCapture(enable) = action {
-                    guard.set_mouse_capture(*enable)?;
-                }
-                if *action == AppAction::Refresh {
-                    terminal.clear().map_err(|source| Error::Io {
-                        path: PathBuf::from("<terminal>"),
-                        source,
-                    })?;
-                }
-                if let Err(err) = controller.handle(action, &mut app).await {
-                    app.status_message = Some(orrery_core::render_error(&err));
-                    needs_redraw = true;
-                }
-            }
-
-            if controller.poll_finished(&mut app).await {
-                needs_redraw = true;
-            }
-
-            if !controller.has_running_task() && last_poll.elapsed() >= DISK_POLL_INTERVAL {
-                last_poll = Instant::now();
-                let now = disk_stamp(&controller.store, &app.config.plan_path);
-                if now != stamp {
-                    stamp = now;
-                    if let Some(msg) = reload_app_from_disk(&controller.store, &mut app) {
-                        app.status_message = Some(msg);
-                    }
-                    needs_redraw = true;
-                }
-            }
-
-            if effects.quit || app.should_quit {
-                break;
-            }
-        }
-        Ok(())
-    }
-    .await;
-
-    controller.shutdown(&mut app).await;
-    loop_result
+    run_event_loop(
+        &mut terminal,
+        &mut app,
+        &mut controller,
+        &mut event_stream,
+        &mut shutdown_signal,
+        |enable| guard.set_mouse_capture(enable),
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -2690,7 +2768,7 @@ mod tests {
         store.save_project(&cfg).expect("save project");
 
         let before = disk_stamp(&store, Path::new("PLAN.md"));
-        assert_eq!(before.len(), 4);
+        assert!(before.len() >= 4);
         assert!(before[1].is_none());
 
         std::fs::write(
@@ -3238,18 +3316,20 @@ mod tests {
             .await
             .expect("engine did not start");
 
+        app.config.execution_mode = ExecutionMode::Loop;
         controller
             .handle(&AppAction::SetMode(ExecutionMode::Loop), &mut app)
             .await
             .expect("blocked edit returns Ok(())");
 
+        assert_eq!(app.config.execution_mode, ExecutionMode::Run);
         assert_eq!(
             store.load_project().expect("load project").execution_mode,
             ExecutionMode::Run
         );
         assert_eq!(
             app.status_message.as_deref(),
-            Some("cannot edit configuration while a run is in progress")
+            Some(EDIT_BLOCKED_WHILE_RUNNING)
         );
 
         controller.shutdown(&mut app).await;
@@ -3359,5 +3439,243 @@ max_context_tokens = 4096
             "expected app.agents to contain custom-global, got: {:?}",
             app.agents
         );
+    }
+
+    #[tokio::test]
+    async fn controller_blocks_edits_while_running_rolls_back_config() {
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        let driver = Arc::new(MockAgentDriver::new());
+        let mut controller = EngineController::new(
+            store.clone(),
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver) as _))),
+        );
+        controller.task = Some(tokio::spawn(std::future::pending::<
+            std::result::Result<RunOutcome, String>,
+        >()));
+
+        app.config.execution_mode = ExecutionMode::Loop;
+        app.config.cycle_count = 9;
+        app.config.stages.truncate(1);
+        app.stage_selected = 2;
+
+        controller
+            .handle(&AppAction::SetCycles(9), &mut app)
+            .await
+            .expect("blocked edit returns Ok(())");
+
+        let disk = store.load_project().expect("load project");
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some(EDIT_BLOCKED_WHILE_RUNNING)
+        );
+        assert_eq!(app.config.execution_mode, disk.execution_mode);
+        assert_eq!(app.config.cycle_count, disk.cycle_count);
+        assert_eq!(app.config.stages.len(), disk.stages.len());
+
+        app.config.plan_path = PathBuf::from("OTHER.md");
+        controller
+            .handle(&AppAction::IngestPlan(PathBuf::from("OTHER.md")), &mut app)
+            .await
+            .expect("blocked ingest returns Ok(())");
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some(EDIT_BLOCKED_WHILE_RUNNING)
+        );
+        assert_eq!(app.config.plan_path, disk.plan_path);
+
+        if let Some(t) = controller.task.take() {
+            t.abort();
+        }
+    }
+
+    #[tokio::test]
+    async fn offline_operator_decision_fails_without_saving_when_plan_missing() {
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        let plan_path = store
+            .resolve_safe_path(&app.config.plan_path)
+            .expect("plan path");
+        let plan =
+            ImplementationPlan::from_file(&plan_path, &app.config.step_marker).expect("parse plan");
+        let mut cp = WorkflowCheckpoint::new(&plan);
+        cp.step_statuses[0] = StepStatus::AwaitingOperator;
+        cp.phase = EnginePhase::AwaitingOperator;
+        cp.awaiting_reason = Some("escalated".into());
+        let checkpoints = CheckpointManager::new(store.orrery_dir().join("checkpoints"));
+        checkpoints.save_state(&cp).expect("save checkpoint");
+
+        std::fs::remove_file(&plan_path).expect("delete plan file");
+
+        let driver = Arc::new(MockAgentDriver::new());
+        let mut controller = EngineController::new(
+            store,
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver) as _))),
+        );
+
+        let err = controller
+            .apply_operator_decision(OperatorDecision::Approve, &mut app)
+            .expect_err("missing plan must fail offline operator decision");
+        assert!(
+            matches!(err, Error::Io { .. }),
+            "expected Error::Io for missing plan, got: {err:?}"
+        );
+        assert!(!controller.has_running_task());
+        let reloaded = checkpoints
+            .load_state()
+            .expect("load checkpoint")
+            .expect("checkpoint exists");
+        assert_eq!(reloaded.operator_decision, None);
+    }
+
+    #[test]
+    fn apply_task_result_exits_awaiting_operator_on_interrupted() {
+        let tmp = TempDir::new().expect("tempdir");
+        let mut app = sample_app(tmp.path());
+        app.status = RunStatus::AwaitingOperator;
+        app.awaiting_operator = true;
+
+        let changed =
+            EngineController::apply_task_result(&mut app, Ok(Ok(RunOutcome::Interrupted)));
+        assert!(changed);
+        assert_eq!(app.status, RunStatus::Idle);
+        assert!(!app.awaiting_operator);
+    }
+
+    #[tokio::test]
+    async fn drain_remaining_forwards_lagged_stream_and_engine_events() {
+        let (stream_btx, mut stream_sub) = tokio::sync::broadcast::channel::<StreamEvent>(2);
+        let (eng_btx, mut eng_sub) = tokio::sync::broadcast::channel::<EngineEvent>(4);
+        let (stream_tx, mut stream_rx) = mpsc::channel::<StreamEvent>(16);
+        let (eng_tx, mut eng_rx) = mpsc::channel::<EngineEvent>(16);
+
+        for i in 1..=5 {
+            let _ = stream_btx.send(StreamEvent::notice(format!("msg-{i}")));
+        }
+        let expected_engine = EngineEvent::RunFinished(RunOutcome::Completed { steps_passed: 1 });
+        let _ = eng_btx.send(expected_engine.clone());
+
+        let mut dropped = 0;
+        drain_remaining(
+            &mut stream_sub,
+            &mut eng_sub,
+            &stream_tx,
+            &eng_tx,
+            &mut dropped,
+        )
+        .await;
+
+        assert_eq!(dropped, 0);
+        let mut received_stream = Vec::new();
+        while let Ok(sev) = stream_rx.try_recv() {
+            received_stream.push(sev);
+        }
+        assert!(
+            received_stream
+                .iter()
+                .any(|e| e.text.contains("3 stream events dropped")),
+            "expected dropped-events notice, got: {received_stream:?}"
+        );
+        assert!(
+            received_stream.iter().any(|e| e.text == "msg-4")
+                && received_stream.iter().any(|e| e.text == "msg-5"),
+            "expected remaining stream events msg-4 and msg-5, got: {received_stream:?}"
+        );
+        assert_eq!(
+            eng_rx.try_recv().expect("engine event forwarded"),
+            expected_engine
+        );
+    }
+
+    #[tokio::test]
+    async fn tui_event_loop_handles_resize_keys_and_shutdown_signal() {
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        let driver = Arc::new(MockAgentDriver::new());
+        let mut controller = EngineController::new(
+            store,
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver) as _))),
+        );
+
+        let backend = ratatui::backend::TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).expect("test terminal");
+
+        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+        let shutdown_signal = async move {
+            let _ = shutdown_rx.await;
+        };
+        tokio::pin!(shutdown_signal);
+
+        let events = vec![
+            Ok(Event::Resize(90, 30)),
+            Ok(Event::Key(KeyEvent::new(
+                KeyCode::Char('?'),
+                KeyModifiers::NONE,
+            ))),
+        ];
+        let event_stream = futures_util::stream::unfold(
+            (events.into_iter(), Some(shutdown_tx)),
+            |(mut iter, mut tx)| async move {
+                if let Some(ev) = iter.next() {
+                    Some((ev, (iter, tx)))
+                } else {
+                    if let Some(sender) = tx.take() {
+                        let _ = sender.send(());
+                    }
+                    std::future::pending().await
+                }
+            },
+        );
+        tokio::pin!(event_stream);
+
+        let mut mouse_toggles = Vec::new();
+        let res = tokio::time::timeout(
+            Duration::from_secs(5),
+            run_event_loop(
+                &mut terminal,
+                &mut app,
+                &mut controller,
+                &mut event_stream,
+                &mut shutdown_signal,
+                |enable| {
+                    mouse_toggles.push(enable);
+                    Ok(())
+                },
+            ),
+        )
+        .await
+        .expect("event loop timed out");
+
+        assert!(res.is_ok(), "event loop returned error: {res:?}");
+        assert_eq!(app.modal, crate::app::Modal::Help);
+        assert!(!controller.has_running_task());
+    }
+
+    #[test]
+    fn disk_stamp_detects_catalog_edits() {
+        let (_tmp, store, _app) = setup_project_dir(ValidationMode::Auto);
+        let before = disk_stamp(&store, Path::new("PLAN.md"));
+
+        let extra_agent = AgentConfig {
+            agent_id: "new_agent".into(),
+            display_name: "New Agent".into(),
+            backend: AgentBackend::LocalModel {
+                inference_id: "inf".into(),
+                model: "m".into(),
+                temperature: 0.0,
+                max_context_tokens: 4096,
+            },
+        };
+        store.save_agent(&extra_agent).expect("save extra agent");
+
+        let after = disk_stamp(&store, Path::new("PLAN.md"));
+        assert_ne!(after, before);
+    }
+
+    #[test]
+    fn terminal_guard_set_mouse_capture_noop_when_unchanged() {
+        let mut guard = TerminalGuard {
+            mouse_capture: true,
+        };
+        assert!(guard.set_mouse_capture(true).is_ok());
+        assert!(guard.mouse_capture);
+        std::mem::forget(guard);
     }
 }
