@@ -831,7 +831,7 @@ created_at = "2026-12-01T13:49:04Z"
 [[items.tasks]]
 id = "TASK-0147"
 title = "Persist pending_notes/reset_last_stage_run until round commit (BUG-0055) and fix parallel stage error priority & history reconstruction (BUG-0058)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-01T13:49:04Z"
 
