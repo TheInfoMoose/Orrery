@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0143"
 type = "task"
 title = "Fix CLI flag conflicts, AddCloud options, secret ID validation, mark/reset/operator reconcile, logs checks, Lagged drain, and dispatch_run MCP shutdown (BUG-0054, BUG-0065)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_cli"
 created_at = "2026-12-01T12:08:34Z"
-updated_at = "2026-12-01T12:08:34Z"
+updated_at = "2026-12-01T12:34:11Z"
 source_ref = "STEP 212"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 7
 iteration_count = 1
+last_timer_session = "TASK-0143@2026-12-01T12:26:59Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-01"
+commit = "71c2aa4"
+summary = "STEP 212: CLI Flag Conflicts, `AddCloud` Args, Secret Validation, Reconcile, `logs` & Startup MCP Shutdown (`BUG-0054`, `BUG-0065`) (phased check PASS)"
