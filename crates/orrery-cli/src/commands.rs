@@ -16,7 +16,7 @@ use orrery_core::engine::{Backends, RunOptions, RunOutcome, build_engine};
 use orrery_core::mcp::McpConnector;
 use orrery_core::phase::load_run_plan;
 use orrery_core::plan::{ImplementationPlan, StepKind};
-use orrery_core::security::{KeyringBackend, SecretStore, SecretValue};
+use orrery_core::security::{KeyringBackend, SecretRedactor, SecretStore, SecretValue};
 use orrery_core::stream_log::{LogFollower, StreamEvent, tail_log};
 use orrery_core::{Error, Result};
 use tokio_util::sync::CancellationToken;
@@ -932,10 +932,59 @@ fn format_stream_event(ev: &StreamEvent) -> String {
     format!("[{:?}] {agent}: {}", ev.kind, ev.text)
 }
 
+async fn wait_for_shutdown_signal() {
+    #[cfg(unix)]
+    {
+        let mut sigterm =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+        let ctrl_c = async {
+            if tokio::signal::ctrl_c().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        };
+        let term = async {
+            match sigterm.as_mut() {
+                Some(stream) => {
+                    let _ = stream.recv().await;
+                }
+                None => std::future::pending::<()>().await,
+            }
+        };
+        tokio::select! {
+            () = ctrl_c => {}
+            () = term => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+fn write_redacted_pre_engine_error(ctx: &mut CliContext, err: &Error) -> Result<u8> {
+    let text = SecretRedactor::new().redact(&render_error(err))?;
+    writeln!(ctx.err, "{text}").map_err(|source| Error::Io {
+        path: PathBuf::from("<stderr>"),
+        source,
+    })?;
+    Ok(exit_code_for(err))
+}
+
 async fn dispatch_run(opts: RunOptions, project: &Path, ctx: &mut CliContext) -> Result<u8> {
-    let store = ConfigStore::new(project, ctx.config_home.clone())?;
-    let backends = (ctx.make_backends)(project, ctx.config_home.as_deref())?;
-    let engine = build_engine(&store, backends).await?;
+    let store = match ConfigStore::new(project, ctx.config_home.clone()) {
+        Ok(store) => store,
+        Err(err) => return write_redacted_pre_engine_error(ctx, &err),
+    };
+    let backends = match (ctx.make_backends)(project, ctx.config_home.as_deref()) {
+        Ok(backends) => backends,
+        Err(err) => return write_redacted_pre_engine_error(ctx, &err),
+    };
+    let engine = match build_engine(&store, backends).await {
+        Ok(engine) => engine,
+        Err(err) => return write_redacted_pre_engine_error(ctx, &err),
+    };
     let mut stream_rx = engine.subscribe_stream();
     for ev in engine.recent_stream(usize::MAX)? {
         write_stdout_line(ctx, &format_stream_event(&ev))?;
@@ -944,27 +993,37 @@ async fn dispatch_run(opts: RunOptions, project: &Path, ctx: &mut CliContext) ->
 
     let signal_cancel = cancel.clone();
     let signal_task = tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
-            signal_cancel.cancel();
-        }
+        wait_for_shutdown_signal().await;
+        signal_cancel.cancel();
     });
 
-    let run_fut = engine.run(opts, cancel);
+    let run_fut = engine.run(opts, cancel.clone());
     tokio::pin!(run_fut);
 
+    let mut write_error: Option<Error> = None;
     let outcome_res = loop {
         tokio::select! {
             biased;
             recv = stream_rx.recv() => {
                 match recv {
                     Ok(ev) => {
-                        write_stdout_line(ctx, &format_stream_event(&ev))?;
+                        if let Err(write_err) = write_stdout_line(ctx, &format_stream_event(&ev)) {
+                            cancel.cancel();
+                            let _ = run_fut.as_mut().await;
+                            write_error = Some(write_err);
+                            break Ok(RunOutcome::Interrupted);
+                        }
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                        write_stdout_line(
+                        if let Err(write_err) = write_stdout_line(
                             ctx,
                             &format!("[SystemNotice] -: {n} stream events dropped"),
-                        )?;
+                        ) {
+                            cancel.cancel();
+                            let _ = run_fut.as_mut().await;
+                            write_error = Some(write_err);
+                            break Ok(RunOutcome::Interrupted);
+                        }
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => {
                         break run_fut.as_mut().await;
@@ -978,6 +1037,9 @@ async fn dispatch_run(opts: RunOptions, project: &Path, ctx: &mut CliContext) ->
     };
 
     signal_task.abort();
+    if let Some(write_err) = write_error {
+        return Err(write_err);
+    }
     while let Ok(ev) = stream_rx.try_recv() {
         write_stdout_line(ctx, &format_stream_event(&ev))?;
     }
@@ -1243,6 +1305,31 @@ fn dispatch_status(json: bool, project: &Path, ctx: &mut CliContext) -> Result<u
     Ok(0)
 }
 
+async fn follow_logs_until<F>(
+    follower: &mut LogFollower,
+    ctx: &mut CliContext,
+    poll_interval: Duration,
+    shutdown: F,
+) -> Result<u8>
+where
+    F: std::future::Future<Output = ()>,
+{
+    tokio::pin!(shutdown);
+    loop {
+        tokio::select! {
+            biased;
+            () = &mut shutdown => {
+                return Ok(130);
+            }
+            () = tokio::time::sleep(poll_interval) => {
+                for line in follower.poll()? {
+                    write_stdout_line(ctx, &line)?;
+                }
+            }
+        }
+    }
+}
+
 async fn dispatch_logs(
     tail: Option<usize>,
     follow: bool,
@@ -1258,20 +1345,13 @@ async fn dispatch_logs(
     }
     if follow {
         let mut follower = LogFollower::new(&log_dir)?;
-        let ctrl_c = tokio::signal::ctrl_c();
-        tokio::pin!(ctrl_c);
-        loop {
-            tokio::select! {
-                _ = &mut ctrl_c => {
-                    return Ok(130);
-                }
-                () = tokio::time::sleep(Duration::from_millis(500)) => {
-                    for line in follower.poll()? {
-                        write_stdout_line(ctx, &line)?;
-                    }
-                }
-            }
-        }
+        return follow_logs_until(
+            &mut follower,
+            ctx,
+            Duration::from_millis(500),
+            wait_for_shutdown_signal(),
+        )
+        .await;
     }
     Ok(0)
 }
@@ -5434,5 +5514,249 @@ mod tests {
             .clone()
             .expect("make_backends should have been called");
         assert_eq!(seen, Some(custom_home));
+    }
+
+    #[tokio::test]
+    async fn logs_follow_exits_130_on_shutdown_signal() {
+        let dir = TempDir::new().expect("tempdir");
+        let (mut ctx, out, _err) = test_ctx();
+        let mut follower = LogFollower::new(dir.path()).expect("follower");
+
+        let log_path = dir.path().join(orrery_core::stream_log::LOG_FILE);
+        std::fs::write(&log_path, "followed-line-from-test\n").expect("write log line");
+
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let out_watch = out.clone();
+        let trigger = tokio::spawn(async move {
+            for _ in 0..200 {
+                if out_watch.as_string().contains("followed-line-from-test") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            let _ = tx.send(());
+        });
+
+        let code = follow_logs_until(&mut follower, &mut ctx, Duration::from_millis(10), async {
+            let _ = rx.await;
+        })
+        .await
+        .expect("follow_logs_until");
+        trigger.await.expect("trigger task");
+
+        assert_eq!(code, 130);
+        assert!(
+            out.as_string().contains("followed-line-from-test"),
+            "stdout: {}",
+            out.as_string()
+        );
+    }
+
+    #[tokio::test]
+    async fn dispatch_run_stdout_write_error_cancels_and_cleans_up() {
+        struct BrokenPipeWriter;
+
+        impl Write for BrokenPipeWriter {
+            fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+                Err(io::Error::new(io::ErrorKind::BrokenPipe, "broken pipe"))
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        struct RecordingShutdownTransport {
+            shutdown_calls: Arc<AtomicUsize>,
+        }
+
+        impl McpTransport for RecordingShutdownTransport {
+            fn list_tools<'life0, 'async_trait>(
+                &'life0 self,
+            ) -> std::pin::Pin<
+                Box<
+                    dyn std::future::Future<Output = Result<Vec<orrery_core::mcp::McpToolSchema>>>
+                        + Send
+                        + 'async_trait,
+                >,
+            >
+            where
+                'life0: 'async_trait,
+                Self: 'async_trait,
+            {
+                Box::pin(async { Ok(Vec::new()) })
+            }
+
+            fn call_tool<'life0, 'life1, 'async_trait>(
+                &'life0 self,
+                _name: &'life1 str,
+                _args: serde_json::Value,
+            ) -> std::pin::Pin<
+                Box<
+                    dyn std::future::Future<Output = Result<serde_json::Value>>
+                        + Send
+                        + 'async_trait,
+                >,
+            >
+            where
+                'life0: 'async_trait,
+                'life1: 'async_trait,
+                Self: 'async_trait,
+            {
+                Box::pin(async { Ok(serde_json::json!({})) })
+            }
+
+            fn shutdown<'life0, 'async_trait>(
+                &'life0 self,
+            ) -> std::pin::Pin<
+                Box<dyn std::future::Future<Output = Result<()>> + Send + 'async_trait>,
+            >
+            where
+                'life0: 'async_trait,
+                Self: 'async_trait,
+            {
+                let shutdown_calls = Arc::clone(&self.shutdown_calls);
+                Box::pin(async move {
+                    shutdown_calls.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                })
+            }
+        }
+
+        struct WaitingDriver;
+
+        impl AgentDriver for WaitingDriver {
+            fn run_turn<'life0, 'life1, 'life2, 'life3, 'async_trait>(
+                &'life0 self,
+                _inv: &'life1 orrery_core::llm::AgentInvocation,
+                _mcp: &'life2 orrery_core::mcp::McpGatekeeper,
+                stream: &'life3 orrery_core::stream_log::LiveStreamHub,
+            ) -> std::pin::Pin<
+                Box<dyn std::future::Future<Output = Result<AgentReport>> + Send + 'async_trait>,
+            >
+            where
+                'life0: 'async_trait,
+                'life1: 'async_trait,
+                'life2: 'async_trait,
+                'life3: 'async_trait,
+                Self: 'async_trait,
+            {
+                let _ = stream.emit(StreamEvent::notice("streaming line before broken pipe"));
+                Box::pin(std::future::pending())
+            }
+        }
+
+        let dir = TempDir::new().expect("tempdir");
+        let secrets = Arc::new(InMemorySecretStore::new());
+        let (mut ctx, _out, _err) = setup_runnable_project(
+            dir.path(),
+            "## Step 1: First\nb1\n",
+            Arc::new(MockAgentDriver::new()),
+            Arc::clone(&secrets),
+        )
+        .await;
+
+        let store = ConfigStore::new(dir.path(), Some(test_config_home())).expect("store");
+        store
+            .save_mcp_server(&McpServerConfig {
+                server_id: "test-mcp".to_string(),
+                transport: McpTransportConfig::Stdio {
+                    command: "mock-mcp".to_string(),
+                    args: Vec::new(),
+                },
+                write_tools: Vec::new(),
+            })
+            .expect("save mcp server");
+        let mut role = store
+            .load_roles()
+            .expect("load roles")
+            .into_iter()
+            .find(|r| r.role_id == "orchestrator")
+            .expect("orchestrator role");
+        role.allowed_mcp_tools.push("test-mcp:ping".to_string());
+        let rules = store.load_role_rules("orchestrator").expect("load rules");
+        store.save_role(&role, &rules).expect("save role");
+
+        let shutdown_calls = Arc::new(AtomicUsize::new(0));
+        let shutdown_calls_for_backends = Arc::clone(&shutdown_calls);
+        let secrets_for_backends = Arc::clone(&secrets);
+        ctx.make_backends = Box::new(move |_root: &Path, _config_home: Option<&Path>| {
+            let mut transports: HashMap<String, Arc<dyn McpTransport>> = HashMap::new();
+            transports.insert(
+                "test-mcp".to_string(),
+                Arc::new(RecordingShutdownTransport {
+                    shutdown_calls: Arc::clone(&shutdown_calls_for_backends),
+                }),
+            );
+            Ok(Backends {
+                secrets: secrets_for_backends.clone(),
+                containers: Arc::new(MockContainerBackend::new()),
+                inference_control: Arc::new(MockInferenceControl::new()),
+                connector: Arc::new(MockMcpConnector { transports }),
+                drivers: DriverSet {
+                    chat: Arc::new(WaitingDriver),
+                    cli: Arc::new(MockAgentDriver::new()),
+                },
+            })
+        });
+        ctx.out = Box::new(BrokenPipeWriter);
+
+        let err = dispatch(
+            Command::Run {
+                r#loop: false,
+                cycles: None,
+                step: None,
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect_err("stdout broken pipe should return Err");
+
+        match err {
+            Error::Io { source, .. } => assert_eq!(source.kind(), io::ErrorKind::BrokenPipe),
+            other => panic!("expected Error::Io(BrokenPipe), got {other:?}"),
+        }
+        assert_eq!(
+            shutdown_calls.load(Ordering::SeqCst),
+            1,
+            "MCP transport shutdown() must run before dispatch_run returns on stdout write error"
+        );
+    }
+
+    #[tokio::test]
+    async fn dispatch_run_redacts_pre_engine_errors() {
+        let dir = TempDir::new().expect("tempdir");
+        let (mut ctx, _out, err) = test_ctx();
+        ctx.make_backends = Box::new(|_root: &Path, _config_home: Option<&Path>| {
+            Err(Error::Agent {
+                agent_id: "setup".into(),
+                message: "failed with sk-preengine-secret-999 and xoxb-1234567890-abcdef".into(),
+            })
+        });
+
+        let code = dispatch(
+            Command::Run {
+                r#loop: false,
+                cycles: None,
+                step: None,
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("pre-engine error should return Ok(exit_code)");
+
+        assert_eq!(code, 1);
+        let stderr = err.as_string();
+        assert!(stderr.contains("[REDACTED]"), "stderr: {stderr}");
+        assert!(
+            !stderr.contains("sk-preengine-secret-999"),
+            "stderr leaked sk- secret: {stderr}"
+        );
+        assert!(
+            !stderr.contains("xoxb-1234567890-abcdef"),
+            "stderr leaked xoxb- secret: {stderr}"
+        );
     }
 }
