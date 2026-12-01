@@ -266,6 +266,12 @@ fn dispatch_workflow(command: WorkflowCmd, project: &Path, ctx: &mut CliContext)
         }
         WorkflowCmd::Mode { mode, cycles } => {
             let exec_mode = ExecutionMode::from(mode);
+            if exec_mode == ExecutionMode::Run && cycles.is_some() {
+                return Err(Error::Validation {
+                    field: "cycles".into(),
+                    message: "--cycles is only valid with mode 'loop'".into(),
+                });
+            }
             edit_project(&store, |cfg| {
                 cfg.execution_mode = exec_mode;
                 if let Some(c) = cycles {
@@ -561,6 +567,8 @@ fn dispatch_agent(command: AgentCmd, project: &Path, ctx: &mut CliContext) -> Re
             name,
             endpoint,
             model,
+            temperature,
+            max_context_tokens,
             keychain_service,
             keychain_account,
         } => {
@@ -570,8 +578,8 @@ fn dispatch_agent(command: AgentCmd, project: &Path, ctx: &mut CliContext) -> Re
                 backend: AgentBackend::CloudApi {
                     endpoint_url: endpoint,
                     model,
-                    temperature: 0.0,
-                    max_context_tokens: 65536,
+                    temperature,
+                    max_context_tokens,
                     keychain_service,
                     keychain_account,
                 },
@@ -892,9 +900,26 @@ async fn dispatch_mcp(command: McpCmd, project: &Path, ctx: &mut CliContext) -> 
     }
 }
 
+fn validate_secret_id(service: &str, account: &str) -> Result<()> {
+    if service.trim().is_empty() {
+        return Err(Error::Validation {
+            field: "service".into(),
+            message: "service must not be empty".into(),
+        });
+    }
+    if account.trim().is_empty() {
+        return Err(Error::Validation {
+            field: "account".into(),
+            message: "account must not be empty".into(),
+        });
+    }
+    Ok(())
+}
+
 fn dispatch_secret(command: SecretCmd, ctx: &mut CliContext) -> Result<u8> {
     match command {
         SecretCmd::Set { service, account } => {
+            validate_secret_id(&service, &account)?;
             let raw = (ctx.read_secret)()?;
             if raw.is_empty() {
                 return Err(Error::Validation {
@@ -917,6 +942,7 @@ fn dispatch_secret(command: SecretCmd, ctx: &mut CliContext) -> Result<u8> {
             Ok(0)
         }
         SecretCmd::Delete { service, account } => {
+            validate_secret_id(&service, &account)?;
             ctx.secrets.delete(&service, &account)?;
             write_stdout_line(
                 ctx,
@@ -986,8 +1012,18 @@ async fn dispatch_run(opts: RunOptions, project: &Path, ctx: &mut CliContext) ->
         Err(err) => return write_redacted_pre_engine_error(ctx, &err),
     };
     let mut stream_rx = engine.subscribe_stream();
-    for ev in engine.recent_stream(usize::MAX)? {
-        write_stdout_line(ctx, &format_stream_event(&ev))?;
+    let recent = match engine.recent_stream(usize::MAX) {
+        Ok(events) => events,
+        Err(err) => {
+            engine.shutdown().await;
+            return Err(err);
+        }
+    };
+    for ev in recent {
+        if let Err(write_err) = write_stdout_line(ctx, &format_stream_event(&ev)) {
+            engine.shutdown().await;
+            return Err(write_err);
+        }
     }
     let cancel = CancellationToken::new();
 
@@ -1040,8 +1076,17 @@ async fn dispatch_run(opts: RunOptions, project: &Path, ctx: &mut CliContext) ->
     if let Some(write_err) = write_error {
         return Err(write_err);
     }
-    while let Ok(ev) = stream_rx.try_recv() {
-        write_stdout_line(ctx, &format_stream_event(&ev))?;
+    loop {
+        match stream_rx.try_recv() {
+            Ok(ev) => write_stdout_line(ctx, &format_stream_event(&ev))?,
+            Err(tokio::sync::broadcast::error::TryRecvError::Lagged(n)) => {
+                write_stdout_line(ctx, &format!("[SystemNotice] -: {n} stream events dropped"))?;
+            }
+            Err(
+                tokio::sync::broadcast::error::TryRecvError::Empty
+                | tokio::sync::broadcast::error::TryRecvError::Closed,
+            ) => break,
+        }
     }
 
     let outcome = match outcome_res {
@@ -1115,13 +1160,12 @@ fn dispatch_operator_decision(
     }
     state.operator_decision = Some(decision);
     checkpoints.save_state(&state)?;
-    write_stdout_line(
-        ctx,
-        &format!(
-            "Recorded operator decision for step {}",
-            state.current_step_index + 1
-        ),
-    )?;
+    let id = state
+        .step_ids
+        .get(state.current_step_index)
+        .cloned()
+        .unwrap_or_else(|| (state.current_step_index + 1).to_string());
+    write_stdout_line(ctx, &format!("Recorded operator decision for step {id}"))?;
     Ok(0)
 }
 
@@ -1148,13 +1192,14 @@ fn resolve_checkpoint_step(state: &WorkflowCheckpoint, arg: &str) -> Result<usiz
 fn dispatch_reset(step: String, project: &Path, ctx: &mut CliContext) -> Result<u8> {
     let store = ConfigStore::new(project, ctx.config_home.clone())?;
     let checkpoints = CheckpointManager::new(store.orrery_dir().join("checkpoints"));
+    let cfg = store.load_project()?;
+    let plan = load_cli_plan(&store, &cfg)?;
     let mut state = match checkpoints.load_state()? {
-        Some(cp) => cp,
-        None => {
-            let cfg = store.load_project()?;
-            let plan = load_cli_plan(&store, &cfg)?;
-            WorkflowCheckpoint::new(&plan)
+        Some(mut cp) => {
+            cp.reconcile(&plan)?;
+            cp
         }
+        None => WorkflowCheckpoint::new(&plan),
     };
     let index = resolve_checkpoint_step(&state, &step)?;
     state.reset_from(index + 1)?;
@@ -1171,13 +1216,14 @@ fn dispatch_reset(step: String, project: &Path, ctx: &mut CliContext) -> Result<
 fn dispatch_mark(step: String, note: String, project: &Path, ctx: &mut CliContext) -> Result<u8> {
     let store = ConfigStore::new(project, ctx.config_home.clone())?;
     let checkpoints = CheckpointManager::new(store.orrery_dir().join("checkpoints"));
+    let cfg = store.load_project()?;
+    let plan = load_cli_plan(&store, &cfg)?;
     let mut state = match checkpoints.load_state()? {
-        Some(cp) => cp,
-        None => {
-            let cfg = store.load_project()?;
-            let plan = load_cli_plan(&store, &cfg)?;
-            WorkflowCheckpoint::new(&plan)
+        Some(mut cp) => {
+            cp.reconcile(&plan)?;
+            cp
         }
+        None => WorkflowCheckpoint::new(&plan),
     };
     let index = resolve_checkpoint_step(&state, &step)?;
     state.mark_passed(index, note)?;
@@ -1337,16 +1383,21 @@ async fn dispatch_logs(
     ctx: &mut CliContext,
 ) -> Result<u8> {
     let store = ConfigStore::new(project, ctx.config_home.clone())?;
+    let _ = store.load_project()?;
     let log_dir = store.orrery_dir().join("logs");
     let limit = tail.unwrap_or(usize::MAX);
     let lines = tail_log(&log_dir, limit)?;
+    let mut follower = if follow {
+        Some(LogFollower::new(&log_dir)?)
+    } else {
+        None
+    };
     for line in &lines {
         write_stdout_line(ctx, line)?;
     }
-    if follow {
-        let mut follower = LogFollower::new(&log_dir)?;
+    if let Some(ref mut follower) = follower {
         return follow_logs_until(
-            &mut follower,
+            follower,
             ctx,
             Duration::from_millis(500),
             wait_for_shutdown_signal(),
@@ -2369,6 +2420,8 @@ mod tests {
                     name: "Cloud Validator".to_string(),
                     endpoint: "https://api.example.com/v1/chat/completions".to_string(),
                     model: "example-model".to_string(),
+                    temperature: 0.0,
+                    max_context_tokens: 65536,
                     keychain_service: "orrery.cloud".to_string(),
                     keychain_account: "testuser".to_string(),
                 },
@@ -3991,6 +4044,8 @@ mod tests {
                     name: "Cloud Helper".to_string(),
                     endpoint: "https://api.example.com/v1/chat/completions".to_string(),
                     model: "example-model".to_string(),
+                    temperature: 0.0,
+                    max_context_tokens: 65536,
                     keychain_service: "orrery.cloud".to_string(),
                     keychain_account: "testuser".to_string(),
                 },
@@ -5758,5 +5813,412 @@ mod tests {
             !stderr.contains("xoxb-1234567890-abcdef"),
             "stderr leaked xoxb- secret: {stderr}"
         );
+    }
+
+    #[tokio::test]
+    async fn dispatch_run_shuts_down_mcp_on_recent_stream_write_error() {
+        struct BrokenPipeWriter;
+
+        impl Write for BrokenPipeWriter {
+            fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+                Err(io::Error::new(io::ErrorKind::BrokenPipe, "broken pipe"))
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        struct RecordingShutdownTransport {
+            shutdown_calls: Arc<AtomicUsize>,
+        }
+
+        impl McpTransport for RecordingShutdownTransport {
+            fn list_tools<'life0, 'async_trait>(
+                &'life0 self,
+            ) -> std::pin::Pin<
+                Box<
+                    dyn std::future::Future<Output = Result<Vec<orrery_core::mcp::McpToolSchema>>>
+                        + Send
+                        + 'async_trait,
+                >,
+            >
+            where
+                'life0: 'async_trait,
+                Self: 'async_trait,
+            {
+                Box::pin(async { Ok(Vec::new()) })
+            }
+
+            fn call_tool<'life0, 'life1, 'async_trait>(
+                &'life0 self,
+                _name: &'life1 str,
+                _args: serde_json::Value,
+            ) -> std::pin::Pin<
+                Box<
+                    dyn std::future::Future<Output = Result<serde_json::Value>>
+                        + Send
+                        + 'async_trait,
+                >,
+            >
+            where
+                'life0: 'async_trait,
+                'life1: 'async_trait,
+                Self: 'async_trait,
+            {
+                Box::pin(async { Ok(serde_json::json!({})) })
+            }
+
+            fn shutdown<'life0, 'async_trait>(
+                &'life0 self,
+            ) -> std::pin::Pin<
+                Box<dyn std::future::Future<Output = Result<()>> + Send + 'async_trait>,
+            >
+            where
+                'life0: 'async_trait,
+                Self: 'async_trait,
+            {
+                let shutdown_calls = Arc::clone(&self.shutdown_calls);
+                Box::pin(async move {
+                    shutdown_calls.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                })
+            }
+        }
+
+        let dir = TempDir::new().expect("tempdir");
+        let secrets = Arc::new(InMemorySecretStore::new());
+        let (mut ctx, _out, _err) = setup_runnable_project(
+            dir.path(),
+            "## Step 1: First\nb1\n",
+            Arc::new(MockAgentDriver::new()),
+            Arc::clone(&secrets),
+        )
+        .await;
+
+        let store = ConfigStore::new(dir.path(), Some(test_config_home())).expect("store");
+        store
+            .save_mcp_server(&McpServerConfig {
+                server_id: "test-mcp".to_string(),
+                transport: McpTransportConfig::Stdio {
+                    command: "mock-mcp".to_string(),
+                    args: Vec::new(),
+                },
+                write_tools: Vec::new(),
+            })
+            .expect("save used mcp server");
+        store
+            .save_mcp_server(&McpServerConfig {
+                server_id: "unused-notice".to_string(),
+                transport: McpTransportConfig::Stdio {
+                    command: "unused-mcp".to_string(),
+                    args: Vec::new(),
+                },
+                write_tools: Vec::new(),
+            })
+            .expect("save unused mcp server to emit startup notice");
+        let mut role = store
+            .load_roles()
+            .expect("load roles")
+            .into_iter()
+            .find(|r| r.role_id == "orchestrator")
+            .expect("orchestrator role");
+        role.allowed_mcp_tools.push("test-mcp:ping".to_string());
+        let rules = store.load_role_rules("orchestrator").expect("load rules");
+        store.save_role(&role, &rules).expect("save role");
+
+        let shutdown_calls = Arc::new(AtomicUsize::new(0));
+        let shutdown_calls_for_backends = Arc::clone(&shutdown_calls);
+        let secrets_for_backends = Arc::clone(&secrets);
+        ctx.make_backends = Box::new(move |_root: &Path, _config_home: Option<&Path>| {
+            let mut transports: HashMap<String, Arc<dyn McpTransport>> = HashMap::new();
+            transports.insert(
+                "test-mcp".to_string(),
+                Arc::new(RecordingShutdownTransport {
+                    shutdown_calls: Arc::clone(&shutdown_calls_for_backends),
+                }),
+            );
+            Ok(Backends {
+                secrets: secrets_for_backends.clone(),
+                containers: Arc::new(MockContainerBackend::new()),
+                inference_control: Arc::new(MockInferenceControl::new()),
+                connector: Arc::new(MockMcpConnector { transports }),
+                drivers: DriverSet {
+                    chat: Arc::new(MockAgentDriver::new()),
+                    cli: Arc::new(MockAgentDriver::new()),
+                },
+            })
+        });
+        ctx.out = Box::new(BrokenPipeWriter);
+
+        let err = dispatch(
+            Command::Run {
+                r#loop: false,
+                cycles: None,
+                step: None,
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect_err("recent_stream stdout broken pipe should return Err");
+
+        match err {
+            Error::Io { source, .. } => assert_eq!(source.kind(), io::ErrorKind::BrokenPipe),
+            other => panic!("expected Error::Io(BrokenPipe), got {other:?}"),
+        }
+        assert_eq!(
+            shutdown_calls.load(Ordering::SeqCst),
+            1,
+            "MCP transport shutdown() must run when recent_stream flush fails before engine.run()"
+        );
+    }
+
+    #[tokio::test]
+    async fn agent_add_cloud_applies_temperature_and_context_tokens() {
+        let dir = TempDir::new().expect("tempdir");
+        let (mut ctx, _out, _err) = test_ctx();
+        dispatch(
+            Command::Init {
+                path: None,
+                name: Some("cloud-demo".to_string()),
+                profile: None,
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("init");
+
+        let code = dispatch(
+            Command::Agent {
+                command: AgentCmd::AddCloud {
+                    id: "cloud-custom".to_string(),
+                    name: "Cloud Custom".to_string(),
+                    endpoint: "https://api.example.com/v1/chat/completions".to_string(),
+                    model: "example-model".to_string(),
+                    temperature: 0.4,
+                    max_context_tokens: 32768,
+                    keychain_service: "orrery.cloud".to_string(),
+                    keychain_account: "testuser".to_string(),
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("add-cloud");
+        assert_eq!(code, 0);
+
+        let store = ConfigStore::new(dir.path(), Some(test_config_home())).expect("store");
+        let agent = store
+            .load_agents()
+            .expect("load_agents")
+            .into_iter()
+            .find(|a| a.agent_id == "cloud-custom")
+            .expect("saved cloud-custom agent");
+        match agent.backend {
+            AgentBackend::CloudApi {
+                temperature,
+                max_context_tokens,
+                ..
+            } => {
+                assert_eq!(temperature, 0.4);
+                assert_eq!(max_context_tokens, 32768);
+            }
+            other => panic!("expected CloudApi backend, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn secret_cmd_rejects_empty_service_or_account() {
+        let dir = TempDir::new().expect("tempdir");
+        let (mut ctx, _out, _err) = test_ctx();
+        let read_calls = Arc::new(AtomicUsize::new(0));
+        let read_calls_clone = Arc::clone(&read_calls);
+        ctx.read_secret = Box::new(move || {
+            read_calls_clone.fetch_add(1, Ordering::SeqCst);
+            Ok("should-not-be-read".to_string())
+        });
+        ctx.secrets
+            .set(
+                "orrery.existing",
+                "testuser",
+                &SecretValue::new("existing-secret-value"),
+            )
+            .expect("seed secret");
+
+        let invalid_pairs = [
+            ("", "testuser"),
+            ("   ", "testuser"),
+            ("orrery.svc", ""),
+            ("orrery.svc", " \t "),
+        ];
+
+        for (service, account) in invalid_pairs {
+            let err = dispatch(
+                Command::Secret {
+                    command: SecretCmd::Set {
+                        service: service.to_string(),
+                        account: account.to_string(),
+                    },
+                },
+                dir.path(),
+                &mut ctx,
+            )
+            .await
+            .expect_err("empty/whitespace service or account should fail Set");
+            assert!(
+                matches!(err, Error::Validation { .. }),
+                "expected Validation error for Set({service:?}, {account:?}), got {err:?}"
+            );
+
+            let err = dispatch(
+                Command::Secret {
+                    command: SecretCmd::Delete {
+                        service: service.to_string(),
+                        account: account.to_string(),
+                    },
+                },
+                dir.path(),
+                &mut ctx,
+            )
+            .await
+            .expect_err("empty/whitespace service or account should fail Delete");
+            assert!(
+                matches!(err, Error::Validation { .. }),
+                "expected Validation error for Delete({service:?}, {account:?}), got {err:?}"
+            );
+        }
+
+        assert_eq!(
+            read_calls.load(Ordering::SeqCst),
+            0,
+            "read_secret must not be invoked when service/account validation fails"
+        );
+        assert!(
+            ctx.secrets.get("orrery.existing", "testuser").is_ok(),
+            "existing secret must remain untouched"
+        );
+        for (service, account) in invalid_pairs {
+            assert!(
+                ctx.secrets.get(service, account).is_err(),
+                "invalid secret ({service:?}, {account:?}) must not have been stored"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn mark_and_reset_reconcile_edited_plan_and_operator_prints_step_id() {
+        let dir = TempDir::new().expect("tempdir");
+        let (mut ctx, out, _err) = test_ctx();
+        dispatch(
+            Command::Init {
+                path: None,
+                name: Some("reconcile-demo".to_string()),
+                profile: None,
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("init");
+
+        let plan_path = dir.path().join("plan.md");
+        std::fs::write(&plan_path, "## Step 1: First\nbody 1\n").expect("write initial plan");
+        dispatch(
+            Command::Ingest {
+                md_file: PathBuf::from("plan.md"),
+                marker: Some("## Step ".to_string()),
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("ingest");
+
+        let store = ConfigStore::new(dir.path(), Some(test_config_home())).expect("store");
+        let cfg = store.load_project().expect("load project");
+        let initial_plan = load_cli_plan(&store, &cfg).expect("load initial plan");
+        let checkpoints = CheckpointManager::new(store.orrery_dir().join("checkpoints"));
+        checkpoints
+            .save_state(&WorkflowCheckpoint::new(&initial_plan))
+            .expect("save initial checkpoint");
+
+        // Edit the plan to add a lettered step ID after the checkpoint was created.
+        std::fs::write(
+            &plan_path,
+            "## Step 1: First\nbody 1\n## Step 12A: Lettered\nbody 12A\n",
+        )
+        .expect("write edited plan");
+
+        let code = dispatch(
+            Command::Mark {
+                step: "12A".to_string(),
+                note: "verified".to_string(),
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("mark 12A after plan edit");
+        assert_eq!(code, 0);
+        let cp = checkpoints
+            .load_state()
+            .expect("load after mark")
+            .expect("checkpoint");
+        assert_eq!(cp.step_ids, vec!["1".to_string(), "12A".to_string()]);
+        assert_eq!(cp.step_statuses[1], StepStatus::Passed);
+
+        let code = dispatch(
+            Command::Reset {
+                step: "12A".to_string(),
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("reset 12A after plan edit");
+        assert_eq!(code, 0);
+        let mut cp = checkpoints
+            .load_state()
+            .expect("load after reset")
+            .expect("checkpoint");
+        assert_eq!(cp.step_statuses[1], StepStatus::Pending);
+
+        // Set step 12A to AwaitingOperator and verify operator decision prints step ID "12A".
+        cp.current_step_index = 1;
+        cp.step_statuses[1] = StepStatus::AwaitingOperator;
+        checkpoints
+            .save_state(&cp)
+            .expect("save awaiting checkpoint");
+
+        out.clear();
+        let code = dispatch(Command::Approve, dir.path(), &mut ctx)
+            .await
+            .expect("approve 12A");
+        assert_eq!(code, 0);
+        let stdout = out.as_string();
+        assert!(
+            stdout.contains("Recorded operator decision for step 12A"),
+            "expected step ID 12A in stdout, got: {stdout}"
+        );
+    }
+
+    #[tokio::test]
+    async fn dispatch_logs_fails_on_uninitialized_project() {
+        let dir = TempDir::new().expect("tempdir");
+        let (mut ctx, _out, _err) = test_ctx();
+        let err = dispatch(
+            Command::Logs {
+                tail: None,
+                follow: false,
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect_err("logs must fail on uninitialized project");
+        assert_ne!(exit_code_for(&err), 0);
     }
 }

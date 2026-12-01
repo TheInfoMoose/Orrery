@@ -405,6 +405,20 @@ impl WorkflowEngine {
             .unwrap_or_else(|_| "[error text withheld: redactor unavailable]".to_string())
     }
 
+    pub async fn shutdown(&self) {
+        if let Err(err) = self.ctx.resources.shutdown().await {
+            let _ = self.ctx.stream.emit(StreamEvent::notice(format!(
+                "inference shutdown failed: {err}"
+            )));
+        }
+        if let Err(err) = self.ctx.gatekeeper.shutdown().await {
+            let _ = self
+                .ctx
+                .stream
+                .emit(StreamEvent::notice(format!("MCP shutdown failed: {err}")));
+        }
+    }
+
     pub async fn run(&self, opts: RunOptions, cancel: CancellationToken) -> Result<RunOutcome> {
         let result = self.run_with_deferrals(opts, cancel).await;
         if let Ok(outcome @ (RunOutcome::Deferred { .. } | RunOutcome::DeferLimitReached { .. })) =

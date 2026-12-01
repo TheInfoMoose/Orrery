@@ -23,6 +23,46 @@ impl Cli {
                 "a PATH argument cannot be combined with a subcommand; use --project <PATH>",
             ));
         }
+        let non_default_project = self.project != std::path::Path::new(".");
+        if non_default_project && self.path.is_some() {
+            return Err(<Cli as clap::CommandFactory>::command().error(
+                clap::error::ErrorKind::ArgumentConflict,
+                "--project cannot be combined with a positional PATH argument",
+            ));
+        }
+        if let Some(cmd) = &self.command {
+            match cmd {
+                Command::Init { path: Some(_), .. } if non_default_project => {
+                    return Err(<Cli as clap::CommandFactory>::command().error(
+                        clap::error::ErrorKind::ArgumentConflict,
+                        "--project cannot be combined with a positional PATH argument",
+                    ));
+                }
+                Command::Run {
+                    r#loop: false,
+                    cycles: Some(_),
+                    ..
+                } => {
+                    return Err(<Cli as clap::CommandFactory>::command().error(
+                        clap::error::ErrorKind::ArgumentConflict,
+                        "--cycles requires --loop",
+                    ));
+                }
+                Command::Workflow {
+                    command:
+                        WorkflowCmd::Mode {
+                            mode: ModeArg::Run,
+                            cycles: Some(_),
+                        },
+                } => {
+                    return Err(<Cli as clap::CommandFactory>::command().error(
+                        clap::error::ErrorKind::ArgumentConflict,
+                        "--cycles is only valid with mode 'loop'",
+                    ));
+                }
+                _ => {}
+            }
+        }
         Ok(())
     }
 
@@ -244,6 +284,10 @@ pub enum AgentCmd {
         endpoint: String,
         #[arg(long)]
         model: String,
+        #[arg(long, default_value_t = 0.0)]
+        temperature: f64,
+        #[arg(long, default_value_t = 65536)]
+        max_context_tokens: usize,
         #[arg(long)]
         keychain_service: String,
         #[arg(long)]
@@ -1032,5 +1076,27 @@ mod tests {
                 }
             }
         );
+    }
+
+    #[test]
+    fn cli_validate_rejects_flag_conflicts() {
+        let cases: &[&[&str]] = &[
+            &["orrery", "--project", "/tmp/a", "/tmp/b"],
+            &["orrery", "--project", "/tmp/a", "init", "/tmp/b"],
+            &["orrery", "run", "--cycles", "3"],
+            &["orrery", "workflow", "mode", "run", "--cycles", "3"],
+        ];
+        for argv in cases {
+            let cli = Cli::try_parse_from(*argv)
+                .unwrap_or_else(|e| panic!("expected parse ok for {argv:?}: {e}"));
+            let err = cli
+                .validate()
+                .expect_err(&format!("expected validate error for {argv:?}"));
+            assert_eq!(
+                err.kind(),
+                clap::error::ErrorKind::ArgumentConflict,
+                "unexpected error kind for {argv:?}: {err}"
+            );
+        }
     }
 }
