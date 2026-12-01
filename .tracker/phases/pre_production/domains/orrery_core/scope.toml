@@ -768,7 +768,7 @@ created_at = "2026-12-01T04:37:15Z"
 [[items.tasks]]
 id = "TASK-0136"
 title = "Surface LiveStreamHub emit errors from CLI container output (TASK-0003) and add PATHEXT helper for stdio MCP resolution (TASK-0001)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-01T04:37:15Z"
 
