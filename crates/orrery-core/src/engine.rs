@@ -28,7 +28,7 @@ use crate::mcp::{
     McpConnector, McpGatekeeper, RmcpConnector, WriteScope, tool_result_is_error, tool_result_text,
 };
 use crate::plan::{ImplementationPlan, PlanStep, StepKind};
-use crate::security::{OsKeyringStore, SecretRedactor, SecretStore};
+use crate::security::{LazySecretStore, SecretRedactor, SecretStore};
 use crate::stream_log::{LiveStreamConfig, LiveStreamHub, StreamEvent, StreamEventKind};
 use crate::{Error, Result};
 
@@ -2323,10 +2323,17 @@ pub struct Backends {
 
 impl Backends {
     pub fn real(project_root: &Path) -> Result<Self> {
-        let store = ConfigStore::new(project_root, None)?;
+        Self::real_with_config_home(project_root, None, Arc::new(LazySecretStore::os_keyring()))
+    }
+
+    pub fn real_with_config_home(
+        project_root: &Path,
+        config_home: Option<PathBuf>,
+        secrets: Arc<dyn SecretStore>,
+    ) -> Result<Self> {
+        let store = ConfigStore::new(project_root, config_home)?;
         let limits = store.load_project()?.limits;
         let inference = store.load_inference()?;
-        let secrets: Arc<dyn SecretStore> = Arc::new(OsKeyringStore::new()?);
         let containers: Arc<dyn ContainerBackend> = Arc::new(BollardContainerBackend::connect()?);
         let inference_control: Arc<dyn InferenceControl> = Arc::new(DockerInferenceControl::new(
             Arc::clone(&containers),
@@ -8665,5 +8672,38 @@ mod tests {
             .unwrap();
         assert_eq!(outcome, RunOutcome::Completed { steps_passed: 1 });
         assert_eq!(shutdown_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn backends_real_with_config_home_uses_custom_config_home() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use crate::security::LazySecretStore;
+
+        let dir = tempfile::tempdir().unwrap();
+        let custom_config_home = dir.path().join("custom-config-home");
+        let store = ConfigStore::new(dir.path(), Some(custom_config_home.clone())).unwrap();
+        store.init_project("test").unwrap();
+
+        let global_orrery = custom_config_home.join("orrery");
+        std::fs::create_dir_all(&global_orrery).unwrap();
+        std::fs::write(global_orrery.join("inference.toml"), "not valid toml = [").unwrap();
+
+        let init_calls = Arc::new(AtomicUsize::new(0));
+        let init_calls_clone = Arc::clone(&init_calls);
+        let lazy_secrets: Arc<dyn SecretStore> = Arc::new(LazySecretStore::new(move || {
+            init_calls_clone.fetch_add(1, Ordering::SeqCst);
+            Ok(Arc::new(InMemorySecretStore::new()))
+        }));
+
+        let err =
+            Backends::real_with_config_home(dir.path(), Some(custom_config_home), lazy_secrets)
+                .err()
+                .expect("invalid global inference.toml should fail");
+        assert!(
+            matches!(err, Error::TomlDe { .. }),
+            "expected Error::TomlDe, got: {err:?}"
+        );
+        assert_eq!(init_calls.load(Ordering::SeqCst), 0);
     }
 }

@@ -116,6 +116,63 @@ impl SecretStore for OsKeyringStore {
     }
 }
 
+type SecretStoreInit = Box<dyn Fn() -> Result<Arc<dyn SecretStore>> + Send + Sync>;
+
+pub struct LazySecretStore {
+    init: SecretStoreInit,
+    inner: Mutex<Option<Arc<dyn SecretStore>>>,
+}
+
+impl LazySecretStore {
+    pub fn new(init: impl Fn() -> Result<Arc<dyn SecretStore>> + Send + Sync + 'static) -> Self {
+        Self {
+            init: Box::new(init),
+            inner: Mutex::new(None),
+        }
+    }
+
+    pub fn os_keyring() -> Self {
+        Self::new(|| Ok(Arc::new(OsKeyringStore::new()?)))
+    }
+
+    fn get_or_init(&self) -> Result<Arc<dyn SecretStore>> {
+        let mut guard = self.inner.lock().map_err(|_| Error::Security {
+            message: "LazySecretStore lock poisoned".into(),
+        })?;
+        if let Some(store) = guard.as_ref() {
+            return Ok(Arc::clone(store));
+        }
+        let store = (self.init)()?;
+        *guard = Some(Arc::clone(&store));
+        Ok(store)
+    }
+}
+
+impl SecretStore for LazySecretStore {
+    fn set(&self, service: &str, account: &str, secret: &SecretValue) -> Result<()> {
+        let store = self.get_or_init()?;
+        store.set(service, account, secret)
+    }
+
+    fn get(&self, service: &str, account: &str) -> Result<SecretValue> {
+        let store = self.get_or_init()?;
+        store.get(service, account)
+    }
+
+    fn delete(&self, service: &str, account: &str) -> Result<()> {
+        let store = self.get_or_init()?;
+        store.delete(service, account)
+    }
+
+    fn keyring_backend(&self) -> Option<KeyringBackend> {
+        let store = {
+            let guard = self.inner.lock().ok()?;
+            guard.as_ref().map(Arc::clone)?
+        };
+        store.keyring_backend()
+    }
+}
+
 #[derive(Default)]
 pub struct InMemorySecretStore {
     entries: Mutex<HashMap<(String, String), SecretValue>>,
@@ -558,5 +615,55 @@ mod tests {
             .redact("s3cr3t-value-xyz")
             .expect("redact should succeed");
         assert_eq!(redacted, REDACTED);
+    }
+
+    #[test]
+    fn lazy_secret_store_defers_init_and_caches_store() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_for_init = Arc::clone(&calls);
+        let store = LazySecretStore::new(move || {
+            calls_for_init.fetch_add(1, Ordering::SeqCst);
+            Ok(Arc::new(InMemorySecretStore::new()))
+        });
+
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(store.keyring_backend(), None);
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+        store
+            .set("svc", "acct", &SecretValue::new("secret-val"))
+            .expect("set should succeed");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        let got = store.get("svc", "acct").expect("get should succeed");
+        assert_eq!(got.expose(), "secret-val");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        store.delete("svc", "acct").expect("delete should succeed");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert!(matches!(
+            store.get("svc", "acct"),
+            Err(Error::Keychain(keyring_core::Error::NoEntry))
+        ));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        let fail_calls = Arc::new(AtomicUsize::new(0));
+        let fail_calls_for_init = Arc::clone(&fail_calls);
+        let failing = LazySecretStore::new(move || {
+            fail_calls_for_init.fetch_add(1, Ordering::SeqCst);
+            Err(Error::Security {
+                message: "init failed".into(),
+            })
+        });
+        assert_eq!(fail_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(failing.keyring_backend(), None);
+        assert!(matches!(
+            failing.get("svc", "acct"),
+            Err(Error::Security { .. })
+        ));
+        assert_eq!(fail_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(failing.keyring_backend(), None);
     }
 }

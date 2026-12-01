@@ -16,6 +16,7 @@ use orrery_core::checkpoint::{
 use orrery_core::config::{ConfigStore, ProjectConfig};
 use orrery_core::engine::{Backends, EngineEvent, RunOptions, RunOutcome, build_engine};
 use orrery_core::plan::ImplementationPlan;
+use orrery_core::security::{LazySecretStore, SecretStore};
 use orrery_core::stream_log::{StreamEvent, StreamEventKind};
 use orrery_core::{Error, Result};
 use ratatui::Terminal;
@@ -878,12 +879,37 @@ where
     }
 }
 
-pub async fn run_tui(project_root: PathBuf) -> Result<()> {
-    let store = ConfigStore::new(&project_root, None)?;
-    let mut app = load_initial_app(&store, store.project_root())?;
+fn build_tui_controller(
+    project_root: &Path,
+    config_home: Option<PathBuf>,
+) -> Result<(App, EngineController)> {
+    let store = ConfigStore::new(project_root, config_home.clone())?;
+    let app = load_initial_app(&store, store.project_root())?;
     let root_for_backends = store.project_root().to_path_buf();
-    let mut controller =
-        EngineController::new(store, Box::new(move || Backends::real(&root_for_backends)));
+    let config_home_for_backends = config_home;
+    let secrets: Arc<dyn SecretStore> = Arc::new(LazySecretStore::os_keyring());
+    let controller = EngineController::new(
+        store,
+        Box::new(move || {
+            Backends::real_with_config_home(
+                &root_for_backends,
+                config_home_for_backends.clone(),
+                Arc::clone(&secrets),
+            )
+        }),
+    );
+    Ok((app, controller))
+}
+
+pub async fn run_tui(project_root: PathBuf) -> Result<()> {
+    run_tui_with_config_home(project_root, None).await
+}
+
+pub async fn run_tui_with_config_home(
+    project_root: PathBuf,
+    config_home: Option<PathBuf>,
+) -> Result<()> {
+    let (mut app, mut controller) = build_tui_controller(&project_root, config_home)?;
 
     #[cfg(unix)]
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
@@ -3299,5 +3325,39 @@ mod tests {
 
         assert!(res.is_err(), "expected disk save to fail on read-only dir");
         assert_eq!(app.config.execution_mode, ExecutionMode::Run);
+    }
+
+    #[test]
+    fn build_tui_controller_propagates_config_home() {
+        let dir = TempDir::new().expect("tempdir");
+        let custom_config_home = dir.path().join("custom-config-home");
+        let store =
+            ConfigStore::new(dir.path(), Some(custom_config_home.clone())).expect("config store");
+        store.init_project("demo").expect("init project");
+
+        let agents_dir = custom_config_home.join("orrery").join("agents");
+        std::fs::create_dir_all(&agents_dir).expect("create global agents dir");
+        std::fs::write(
+            agents_dir.join("custom-global.toml"),
+            r#"agent_id = "custom-global"
+display_name = "Custom Global"
+
+[backend]
+type = "LocalModel"
+inference_id = "inf"
+model = "m"
+temperature = 0.0
+max_context_tokens = 4096
+"#,
+        )
+        .expect("write custom-global agent");
+
+        let (app, _controller) = build_tui_controller(dir.path(), Some(custom_config_home))
+            .expect("build_tui_controller should succeed");
+        assert!(
+            app.agents.iter().any(|a| a.agent_id == "custom-global"),
+            "expected app.agents to contain custom-global, got: {:?}",
+            app.agents
+        );
     }
 }
