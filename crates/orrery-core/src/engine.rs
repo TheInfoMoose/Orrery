@@ -1929,6 +1929,7 @@ impl WorkflowEngine {
             .is_some_and(|r| r.stage_index == 0 && r.report.status == ReportStatus::StepPassed);
         let mut history: Vec<StageTurnRecord> = Vec::new();
         let mut current_group: Option<(usize, StageTurnRecord)> = None;
+        let mut dispatched_agents: HashMap<(usize, usize), Vec<String>> = HashMap::new();
 
         let is_complete_stage_turn = |record: &StageTurnRecord| {
             record.expected_agents.iter().all(|expected| {
@@ -1941,6 +1942,20 @@ impl WorkflowEngine {
 
         for stamped in reports {
             if stamped.stage_index == 0 {
+                if stamped.report.status == ReportStatus::Dispatch
+                    && let Some(target_stage) = stamped.report.target_stage
+                    && !stamped.report.allocations.is_empty()
+                {
+                    dispatched_agents.insert(
+                        (stamped.round, target_stage),
+                        stamped
+                            .report
+                            .allocations
+                            .iter()
+                            .map(|alloc| alloc.target_agent_id.clone())
+                            .collect(),
+                    );
+                }
                 continue;
             }
             let same_group = current_group.as_ref().is_some_and(|(r, rec)| {
@@ -1956,12 +1971,20 @@ impl WorkflowEngine {
                     continue;
                 };
                 let role = self.find_role(&stage_cfg.role_id)?;
+                let expected_agents = if role.kind == RoleKind::Validator {
+                    stage_cfg.agent_ids.clone()
+                } else {
+                    dispatched_agents
+                        .get(&(stamped.round, stamped.stage_index))
+                        .cloned()
+                        .unwrap_or_else(|| stage_cfg.agent_ids.clone())
+                };
                 current_group = Some((
                     stamped.round,
                     StageTurnRecord {
                         stage_index: stamped.stage_index,
                         kind: role.kind,
-                        expected_agents: stage_cfg.agent_ids.clone(),
+                        expected_agents,
                         statuses: vec![(stamped.agent_id, stamped.report.status)],
                     },
                 ));
@@ -9341,6 +9364,363 @@ mod tests {
                 .iter()
                 .any(|r| r.round == 1 && r.stage_index == 1 && r.agent_id == "imp-1"),
             "expected imp-1 round-1 report to remain on disk: {final_reports:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn reconstruct_step_history_preserves_subset_allocated_implementer_on_resume() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        // (a) Subset-allocated Implementer run after Validator is preserved on resume so
+        // `agents_pass_rule` rejects `StepPassed` until a new Validator turn confirms.
+        struct ImpValImpThenCancelDriver {
+            orch_calls: AtomicUsize,
+            cancel_orch_started: Arc<tokio::sync::Notify>,
+        }
+
+        #[async_trait::async_trait]
+        impl AgentDriver for ImpValImpThenCancelDriver {
+            async fn run_turn(
+                &self,
+                inv: &AgentInvocation,
+                _mcp: &McpGatekeeper,
+                _stream: &LiveStreamHub,
+            ) -> crate::Result<AgentReport> {
+                match inv.agent.agent_id.as_str() {
+                    "orch" => match self.orch_calls.fetch_add(1, Ordering::SeqCst) {
+                        0 => Ok(dispatch_report(1, "imp-1", "Implement step 1")),
+                        1 => Ok(dispatch_report(2, "val", "Validate step 1")),
+                        2 => Ok(dispatch_report(1, "imp-1", "Follow-up implement step 1")),
+                        _ => {
+                            self.cancel_orch_started.notify_one();
+                            std::future::pending::<()>().await;
+                            unreachable!()
+                        }
+                    },
+                    "imp-1" => Ok(complete_report()),
+                    "val" => Ok(confirmed_report()),
+                    other => panic!("unexpected agent {other}"),
+                }
+            }
+        }
+
+        let dir_a = tempfile::tempdir().unwrap();
+        let make_ctx_a = || {
+            let mut ctx = test_context(
+                dir_a.path(),
+                &[
+                    (RoleKind::Orchestrator, &["orch"]),
+                    (RoleKind::Implementer, &["imp-1", "imp-2"]),
+                    (RoleKind::Validator, &["val"]),
+                ],
+            );
+            ctx.project.max_step_retries = 1;
+            ctx
+        };
+
+        let mut ctx_a1 = make_ctx_a();
+        let cancel_ready_a = Arc::new(tokio::sync::Notify::new());
+        let driver_a1: Arc<dyn AgentDriver> = Arc::new(ImpValImpThenCancelDriver {
+            orch_calls: AtomicUsize::new(0),
+            cancel_orch_started: Arc::clone(&cancel_ready_a),
+        });
+        ctx_a1.drivers = DriverSet {
+            chat: Arc::clone(&driver_a1),
+            cli: driver_a1,
+        };
+
+        let engine_a1 = WorkflowEngine::new(ctx_a1).unwrap();
+        let cancel_a = CancellationToken::new();
+        let cancel_a_trigger = cancel_a.clone();
+        tokio::spawn(async move {
+            cancel_ready_a.notified().await;
+            cancel_a_trigger.cancel();
+        });
+        let outcome_a1 = engine_a1
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                cancel_a,
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome_a1, RunOutcome::Interrupted);
+
+        let mut ctx_a2 = make_ctx_a();
+        let mock_a2 = attach_mock_driver(&mut ctx_a2);
+        mock_a2.push("orch", Ok(step_passed_report()));
+        mock_a2.push("orch", Ok(dispatch_report(2, "val", "Re-validate step 1")));
+        mock_a2.push("val", Ok(confirmed_report()));
+        mock_a2.push("orch", Ok(step_passed_report()));
+
+        let engine_a2 = WorkflowEngine::new(ctx_a2).unwrap();
+        let outcome_a2 = engine_a2
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome_a2, RunOutcome::Completed { steps_passed: 1 });
+
+        let orch_invocations_a2: Vec<_> = mock_a2
+            .invocations()
+            .into_iter()
+            .filter(|inv| inv.agent.agent_id == "orch")
+            .collect();
+        assert_eq!(orch_invocations_a2.len(), 3);
+        assert!(
+            orch_invocations_a2[1]
+                .user_prompt
+                .contains("an implementer stage ran after the last validator stage"),
+            "expected agents_pass_rule rejection in prompt, got: {}",
+            orch_invocations_a2[1].user_prompt
+        );
+
+        // (b) Subset-allocated Implementer run is preserved in `last_stage_run` on resume so
+        // re-dispatching stage 1 is classified as Retry and exhausts `max_step_retries = 0`.
+        struct SingleSubsetImpThenCancelDriver {
+            orch_calls: AtomicUsize,
+            cancel_orch_started: Arc<tokio::sync::Notify>,
+        }
+
+        #[async_trait::async_trait]
+        impl AgentDriver for SingleSubsetImpThenCancelDriver {
+            async fn run_turn(
+                &self,
+                inv: &AgentInvocation,
+                _mcp: &McpGatekeeper,
+                _stream: &LiveStreamHub,
+            ) -> crate::Result<AgentReport> {
+                match inv.agent.agent_id.as_str() {
+                    "orch" => {
+                        if self.orch_calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                            Ok(dispatch_report(1, "imp-1", "Implement step 1"))
+                        } else {
+                            self.cancel_orch_started.notify_one();
+                            std::future::pending::<()>().await;
+                            unreachable!()
+                        }
+                    }
+                    "imp-1" => Ok(complete_report()),
+                    other => panic!("unexpected agent {other}"),
+                }
+            }
+        }
+
+        let dir_b = tempfile::tempdir().unwrap();
+        let make_ctx_b = || {
+            let mut ctx = test_context(
+                dir_b.path(),
+                &[
+                    (RoleKind::Orchestrator, &["orch"]),
+                    (RoleKind::Implementer, &["imp-1", "imp-2"]),
+                    (RoleKind::Validator, &["val"]),
+                ],
+            );
+            ctx.project.max_step_retries = 0;
+            ctx
+        };
+
+        let mut ctx_b1 = make_ctx_b();
+        let cancel_ready_b = Arc::new(tokio::sync::Notify::new());
+        let driver_b1: Arc<dyn AgentDriver> = Arc::new(SingleSubsetImpThenCancelDriver {
+            orch_calls: AtomicUsize::new(0),
+            cancel_orch_started: Arc::clone(&cancel_ready_b),
+        });
+        ctx_b1.drivers = DriverSet {
+            chat: Arc::clone(&driver_b1),
+            cli: driver_b1,
+        };
+
+        let engine_b1 = WorkflowEngine::new(ctx_b1).unwrap();
+        let cancel_b = CancellationToken::new();
+        let cancel_b_trigger = cancel_b.clone();
+        tokio::spawn(async move {
+            cancel_ready_b.notified().await;
+            cancel_b_trigger.cancel();
+        });
+        let outcome_b1 = engine_b1
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                cancel_b,
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome_b1, RunOutcome::Interrupted);
+
+        let mut ctx_b2 = make_ctx_b();
+        let mock_b2 = attach_mock_driver(&mut ctx_b2);
+        mock_b2.push("orch", Ok(dispatch_report(1, "imp-1", "Retry step 1")));
+
+        let engine_b2 = WorkflowEngine::new(ctx_b2).unwrap();
+        let outcome_b2 = engine_b2
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        match outcome_b2 {
+            RunOutcome::AwaitingOperator { reason, .. } => {
+                assert!(
+                    reason.contains("max step retries (0) exhausted"),
+                    "expected max step retries (0) exhausted, got: {reason}"
+                );
+            }
+            other => panic!("expected AwaitingOperator, got {other:?}"),
+        }
+        assert_eq!(
+            mock_b2.invocations().len(),
+            1,
+            "exhausted retry must halt before invoking imp-1 again"
+        );
+    }
+
+    #[tokio::test]
+    async fn reconstruct_step_history_excludes_partial_validator_fanout_on_resume() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct PartialValidatorFanoutThenCancelDriver {
+            orch_calls: AtomicUsize,
+            cancel_orch_started: Arc<tokio::sync::Notify>,
+        }
+
+        #[async_trait::async_trait]
+        impl AgentDriver for PartialValidatorFanoutThenCancelDriver {
+            async fn run_turn(
+                &self,
+                inv: &AgentInvocation,
+                _mcp: &McpGatekeeper,
+                _stream: &LiveStreamHub,
+            ) -> crate::Result<AgentReport> {
+                match inv.agent.agent_id.as_str() {
+                    "orch" => match self.orch_calls.fetch_add(1, Ordering::SeqCst) {
+                        0 => Ok(dispatch_report(1, "imp", "Implement step 1")),
+                        1 => Ok(dispatch_report(2, "val-1", "Validate step 1")),
+                        _ => {
+                            self.cancel_orch_started.notify_one();
+                            std::future::pending::<()>().await;
+                            unreachable!()
+                        }
+                    },
+                    "imp" => Ok(complete_report()),
+                    "val-1" => Ok(confirmed_report()),
+                    "val-2" => Err(Error::Report {
+                        message: "val-2 returned malformed report".to_string(),
+                    }),
+                    other => panic!("unexpected agent {other}"),
+                }
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let make_ctx = || {
+            let mut ctx = test_context(
+                dir.path(),
+                &[
+                    (RoleKind::Orchestrator, &["orch"]),
+                    (RoleKind::Implementer, &["imp"]),
+                    (RoleKind::Validator, &["val-1", "val-2"]),
+                ],
+            );
+            set_max_concurrency(&mut ctx, 2);
+            ctx
+        };
+
+        let mut ctx1 = make_ctx();
+        let step_id = ctx1.plan.steps[0].id.clone();
+        let checkpoints = ctx1.checkpoints.clone();
+        let cancel_ready = Arc::new(tokio::sync::Notify::new());
+        let driver1: Arc<dyn AgentDriver> = Arc::new(PartialValidatorFanoutThenCancelDriver {
+            orch_calls: AtomicUsize::new(0),
+            cancel_orch_started: Arc::clone(&cancel_ready),
+        });
+        ctx1.drivers = DriverSet {
+            chat: Arc::clone(&driver1),
+            cli: driver1,
+        };
+
+        let engine1 = WorkflowEngine::new(ctx1).unwrap();
+        let cancel = CancellationToken::new();
+        let cancel_trigger = cancel.clone();
+        tokio::spawn(async move {
+            cancel_ready.notified().await;
+            cancel_trigger.cancel();
+        });
+        let outcome1 = engine1
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                cancel,
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome1, RunOutcome::Interrupted);
+
+        // val-1's round-2 report must be persisted on disk.
+        let reports_after_cancel = checkpoints.load_reports_for_id(&step_id, None).unwrap();
+        assert!(
+            reports_after_cancel
+                .iter()
+                .any(|r| r.round == 2 && r.stage_index == 2 && r.agent_id == "val-1"),
+            "expected val-1 round-2 report on disk: {reports_after_cancel:?}"
+        );
+
+        // Resume: StepPassed must be rejected because partial validator fanout is excluded,
+        // and re-dispatching Validator with both val-1 and val-2 confirming completes with retry_count == 0.
+        let mut ctx2 = make_ctx();
+        let mock2 = attach_mock_driver(&mut ctx2);
+        mock2.push("orch", Ok(step_passed_report()));
+        mock2.push("orch", Ok(dispatch_report(2, "val-1", "Validate step 1")));
+        mock2.push("val-1", Ok(confirmed_report()));
+        mock2.push("val-2", Ok(confirmed_report()));
+        mock2.push("orch", Ok(step_passed_report()));
+
+        let engine2 = WorkflowEngine::new(ctx2).unwrap();
+        let outcome2 = engine2
+            .run(
+                RunOptions {
+                    wait_for_operator: false,
+                    ..Default::default()
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome2, RunOutcome::Completed { steps_passed: 1 });
+
+        let orch_invocations: Vec<_> = mock2
+            .invocations()
+            .into_iter()
+            .filter(|inv| inv.agent.agent_id == "orch")
+            .collect();
+        assert_eq!(orch_invocations.len(), 3);
+        assert!(
+            orch_invocations[1]
+                .user_prompt
+                .contains("no validator stage has run in this step"),
+            "expected agents_pass_rule rejection in prompt, got: {}",
+            orch_invocations[1].user_prompt
+        );
+
+        let final_state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(
+            final_state.retry_count, 0,
+            "resumed validator dispatch after partial validator fanout must be Forward"
         );
     }
 }
