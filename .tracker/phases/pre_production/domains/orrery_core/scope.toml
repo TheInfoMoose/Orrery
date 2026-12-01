@@ -775,6 +775,6 @@ created_at = "2026-12-01T04:37:15Z"
 [[items.tasks]]
 id = "TASK-0137"
 title = "Fix P2 core edge cases in plan.rs, stream_log.rs, and config.rs (BUG-0052)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-01T04:37:16Z"
