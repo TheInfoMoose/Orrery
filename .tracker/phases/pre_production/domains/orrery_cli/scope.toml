@@ -256,3 +256,10 @@ title = "Zeroize SecretValue::new source buffer, redact main.rs fallback errors 
 status = "closed"
 severity = "medium"
 created_at = "2026-12-01T12:08:34Z"
+
+[[items.tasks]]
+id = "TASK-0150"
+title = "Reconcile checkpoint against current plan in CLI dispatch_operator_decision (BUG-0071)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-01T13:49:04Z"

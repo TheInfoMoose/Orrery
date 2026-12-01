@@ -18,7 +18,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`, `Orrery_Initial.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (214). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (219). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Hydrogen (`project-plan` / `phase-plan` / `phase-review`, fresh session per role):** plans the roadmap (`project-plan`), writes one phase at a time as behavior/interface/test contract steps with real-dependency `PRE_GATE`s (`phase-plan`, never pre-writing function bodies), and runs an independent code-first review at phase end (`phase-review`).
@@ -27,7 +27,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose `PRE_GATE` then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase AG):** Clear every remaining TUI and CLI P2 edge case, formatting defect, test coverage gap, and Phase AD/AE review follow-up: TUI layout/scroll/sync/Help/placeholder/duplication and event-loop tests (`BUG-0053`), TUI edit-block rollback (`BUG-0062`), strict offline operator reconcile (`BUG-0063`), `AwaitingOperator` task-finish fallback (`BUG-0064`), CLI flag/dispatch/secret/formatting/coverage fixes (`BUG-0054`, `TASK-0006`), `dispatch_run` startup MCP shutdown (`BUG-0065`), and `main.rs` fallback error redaction (`BUG-0067`).
+**Phase goal (Phase AG2):** Resolve all six pending medium-severity review follow-up bugs before Phase AH: round-commit durability of `pending_notes` / `reset_last_stage_run` (`BUG-0055`), parallel stage fatal error priority and `reconstruct_step_history` consistency (`BUG-0058`), `handle_cancel` preservation of interrupted/halted `on_step_pass` hooks (`BUG-0056`), Windows `PATHEXT` precedence and degenerate entry filtering in `resolve_stdio_command_with_pathext` (`BUG-0068`), `LogFollower::poll` rotation-gap duplication (`BUG-0069`), and CLI `dispatch_operator_decision` plan reconciliation (`BUG-0071`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -37,12 +37,11 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 209** | `/goal` | Step-heading count for Phase AG | `crates/orrery-core/src/plan.rs` | — |
-| 2 | **STEP 210** | `/goal` | Fix TUI width-aware stream wrap, top-menu width, scroll clamping on grow, Help/Selector keys, empty placeholders, and `inner_rect` dedup (`BUG-0053`) | `crates/orrery-tui/src/layout.rs`, `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` | STEP 209 |
-| 3 | **STEP 211** | `/boost` | Fix TUI edit-block rollback (`BUG-0062`), strict offline operator reconcile (`BUG-0063`), `AwaitingOperator` fallback (`BUG-0064`), bridge sync/dedup, and event-loop/guard/drain tests (`BUG-0053`) | `crates/orrery-tui/src/bridge.rs` | STEP 209 |
-| 4 | **STEP 212** | `/boost` | Fix CLI flag conflicts, `AddCloud` options, secret ID validation, `mark`/`reset`/operator reconcile, `logs` checks, `Lagged` drain, and `dispatch_run` MCP shutdown (`BUG-0054`, `BUG-0065`) | `crates/orrery-core/src/engine.rs`, `crates/orrery-cli/src/args.rs`, `crates/orrery-cli/src/commands.rs` | STEP 209 |
-| 5 | **STEP 213** | `/goal` | Replace plain-text `{:?}` formatting in CLI output (`BUG-0054`) and add `logs --follow`, `run --step`, exit-130, and `reset` unit tests (`TASK-0006`) | `crates/orrery-cli/src/commands.rs` | STEP 212 |
-| 6 | **STEP 214** | `/goal` | Zeroize `SecretValue::new` source buffer, redact `main.rs` fallback errors (`BUG-0067`), and expand `main.rs` and `cli_smoke.rs` coverage (`BUG-0054`) | `crates/orrery-core/src/security.rs`, `crates/orrery-cli/src/main.rs`, `crates/orrery-cli/tests/cli_smoke.rs` | STEP 212 |
+| 1 | **STEP 215** | `/goal` | Step-heading count for Phase AG2 | `crates/orrery-core/src/plan.rs` | — |
+| 2 | **STEP 216** | `/boost` | Persist `pending_notes`/`reset_last_stage_run` until round commit (`BUG-0055`) and fix parallel stage error priority & history reconstruction (`BUG-0058`) | `crates/orrery-core/src/engine.rs` | STEP 215 |
+| 3 | **STEP 217** | `/boost` | Transition interrupted or halted `on_step_pass` hooks to `AwaitingOperator` on cancel so hooks are not skipped on resume (`BUG-0056`) | `crates/orrery-core/src/engine.rs` | STEP 216 |
+| 4 | **STEP 218** | `/goal` | Fix `PATHEXT` precedence and entry filtering (`BUG-0068`) and `LogFollower::poll` rotation-gap duplication (`BUG-0069`) | `crates/orrery-core/src/mcp.rs`, `crates/orrery-core/src/stream_log.rs` | STEP 215 |
+| 5 | **STEP 219** | `/goal` | Reconcile checkpoint against current plan in CLI `dispatch_operator_decision` (`BUG-0071`) | `crates/orrery-cli/src/commands.rs` | STEP 215 |
 
 ### Completed
 
@@ -260,6 +259,12 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 206** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `2a8e355`; phase review PASS with follow-up `BUG-0069`) | `/goal` | Emit live-stream writer errors from the writer thread (`BUG-0009`) and close the `LogFollower` rotation gap (`BUG-0010`) | `crates/orrery-core/src/stream_log.rs` |
 | **STEP 207** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `9dcbfc0`; phase review PASS with follow-ups `BUG-0068`, `BUG-0070`) | `/boost` | Surface `LiveStreamHub` emit errors from CLI container output (`TASK-0003`) and add `PATHEXT` helper for stdio MCP resolution (`TASK-0001`) | `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/llm.rs`, `crates/orrery-core/src/mcp.rs`, `crates/orrery-core/tests/live_docker.rs` |
 | **STEP 208** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `4853ff3`; phase review PASS) | `/goal` | Fix P2 core edge cases in `plan.rs`, `stream_log.rs`, and `config.rs` (`BUG-0052`) | `crates/orrery-core/src/plan.rs`, `crates/orrery-core/src/stream_log.rs`, `crates/orrery-core/src/config.rs` |
+| **STEP 209** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `5094261`; phase review PASS) | `/goal` | Step-heading count for Phase AG | `crates/orrery-core/src/plan.rs` |
+| **STEP 210** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `85bc3e4`; phase review PASS) | `/goal` | Fix TUI width-aware stream wrap, top-menu width, scroll clamping on grow, Help/Selector keys, empty placeholders, and `inner_rect` dedup (`BUG-0053`) | `crates/orrery-tui/src/layout.rs`, `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` |
+| **STEP 211** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `425864b`; phase review PASS with follow-up `BUG-0073`) | `/boost` | Fix TUI edit-block rollback (`BUG-0062`), strict offline operator reconcile (`BUG-0063`), `AwaitingOperator` fallback (`BUG-0064`), bridge sync/dedup, and event-loop/guard/drain tests (`BUG-0053`) | `crates/orrery-tui/src/bridge.rs` |
+| **STEP 212** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `71c2aa4`; phase review PASS with follow-ups `BUG-0071`, `BUG-0072`) | `/boost` | Fix CLI flag conflicts, `AddCloud` options, secret ID validation, `mark`/`reset`/operator reconcile, `logs` checks, `Lagged` drain, and `dispatch_run` MCP shutdown (`BUG-0054`, `BUG-0065`) | `crates/orrery-core/src/engine.rs`, `crates/orrery-cli/src/args.rs`, `crates/orrery-cli/src/commands.rs` |
+| **STEP 213** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `81f79ab`; phase review PASS) | `/goal` | Replace plain-text `{:?}` formatting in CLI output (`BUG-0054`) and add `logs --follow`, `run --step`, exit-130, and `reset` unit tests (`TASK-0006`) | `crates/orrery-cli/src/commands.rs` |
+| **STEP 214** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `f697f8c`; phase review PASS) | `/goal` | Zeroize `SecretValue::new` source buffer, redact `main.rs` fallback errors (`BUG-0067`), and expand `main.rs` and `cli_smoke.rs` coverage (`BUG-0054`) | `crates/orrery-core/src/security.rs`, `crates/orrery-cli/src/main.rs`, `crates/orrery-cli/tests/cli_smoke.rs` |
 
 ### Future phases
 
@@ -12479,6 +12484,257 @@ Tests:
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn secret_value_new_accepts_over_allocated_string' crates/orrery-core/src/security.rs && grep -q 'fn read_secret_from_reader_trims_crlf_and_lf' crates/orrery-cli/src/main.rs && grep -q 'fn run_cli_redacts_secret_in_fallback_error_and_sets_exit_code' crates/orrery-cli/src/main.rs && grep -q 'fn smoke_flag_conflicts_and_redacted_errors' crates/orrery-cli/tests/cli_smoke.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 215: Step-Heading Count for Phase AG2
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 215: Update `acceptance_fixture_counts_plan_steps` in `crates/orrery-core/src/plan.rs` to expect 219 `### STEP ` headings for Phase AG2.
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/plan.rs:527-541 (acceptance_fixture_counts_plan_steps)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not modify `STEPPED_IMPLEMENTATION_PLAN.md` or parser production logic.
+
+[PRE_GATE]
+true
+
+[MUTATION_SPEC]
+Goal: Keep the plan step-heading acceptance test green after appending Phase AG2 Steps 215–219.
+
+Contract & Behavior:
+  1. `crates/orrery-core/src/plan.rs`: Update `acceptance_fixture_counts_plan_steps` to assert `plan.steps.len() == 219` and `numbers == (1..=219).collect::<Vec<_>>()`.
+
+Must still work:
+  - All other `plan.rs` unit tests and existing assertions inside `acceptance_fixture_counts_plan_steps`.
+
+Drops: none
+
+Tests:
+  - `acceptance_fixture_counts_plan_steps`: parses `STEPPED_IMPLEMENTATION_PLAN.md` with `"### STEP "` -> asserts 219 sequential steps `1..=219`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'assert_eq!(plan.steps.len(), 219);' crates/orrery-core/src/plan.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 216: Round-Commit Durability of `pending_notes`/`reset_last_stage_run` & Parallel Stage Failure Consistency (`BUG-0055`, `BUG-0058`)
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 216: Clear `pending_notes` and `reset_last_stage_run` only when a round commits (`BUG-0055`), prioritize fatal errors over `Error::Report` in parallel stages, and exclude incomplete parallel stage groups from `reconstruct_step_history` (`BUG-0058`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/engine.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/engine.rs:673-712 (InProgress resume path)
+  - crates/orrery-core/src/engine.rs:794-1245 (round loop, run_orchestrator_turn, record_violation, run_gates)
+  - crates/orrery-core/src/engine.rs:1912-1960 (reconstruct_step_history)
+  - crates/orrery-core/src/engine.rs:2228-2294 (run_stage_turn parallel error handling and report persistence)
+  - crates/orrery-core/src/engine.rs:8350-8455 (existing PassCheck rejection persistence tests)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not remove disk persistence of `Ok` reports from partial parallel stage failures (`BUG-0051`).
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 219);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Prevent interruption mid-round from losing `pending_notes`/`reset_last_stage_run`, prevent stale `pending_notes` after orchestrator `Error::Report`, ensure fatal parallel-stage errors are never masked by `Error::Report`, and ensure `reconstruct_step_history` ignores incomplete parallel stage turns so resumed dispatches match in-memory `Forward`/`Retry` semantics.
+
+Contract & Behavior:
+  1. Round-commit durability (`BUG-0055`, `crates/orrery-core/src/engine.rs`):
+     - Do not clear `state.pending_notes` or `state.reset_last_stage_run` immediately when `run_orchestrator_turn` returns `Ok(report)`.
+     - Clear `state.pending_notes` and `state.reset_last_stage_run` when a stage turn commits (`StageTurnOutcome::Completed`), when a step passes (`complete_step_pass`), or when a step defers (`defer_step`).
+     - When `enter_awaiting_operator` commits `AwaitingOperator` state (including `Escalate`, `PassCheck`, `retries_exhausted`, `StepRetry` halt, or 2nd violation), clear `state.pending_notes` and `state.reset_last_stage_run` before saving (while keeping `turn_notes` available for `retries_exhausted_reason` before entering `AwaitingOperator`).
+     - When a non-escalating `record_violation` (including `Err(Error::Report)` from `run_orchestrator_turn`, invalid `Dispatch`, or stage `ProtocolViolation`) or a failed gate (`!gate_ok`) appends a note and continues to the next round, synchronize `state.pending_notes` with `step_state.notes` so consumed `turn_notes` are not left stale in `state.pending_notes`; keep `state.reset_last_stage_run` intact until a stage turn commits or the step exits the round loop.
+  2. Parallel stage fatal error priority (`BUG-0058` part A, `crates/orrery-core/src/engine.rs`):
+     - In `run_stage_turn`, when aggregating `turn_results` (both driver `Err` and `stamp_and_save_report` `Err`), any non-`Error::Report` fatal error (such as `Error::Io`, `Error::Mcp`, `Error::Driver`, `Error::Engine`) takes priority over `Error::Report`. Keep the first fatal error if multiple occur; return `StageTurnOutcome::ProtocolViolation` only when no fatal error occurred and at least one `Error::Report` occurred.
+  3. History reconstruction consistency (`BUG-0058` part B, `crates/orrery-core/src/engine.rs`):
+     - Continue persisting `Ok` agent reports to disk on partial parallel stage failure (preserving `BUG-0051`).
+     - In `reconstruct_step_history`, exclude any `(round, stage_index)` group that does not contain a report for every agent in `stage_cfg.agent_ids` from `history` and from `last_stage_run`, so an interrupted-and-resumed run after a partial parallel stage failure computes the same `history` and `last_stage_run` as in-memory execution (`DispatchKind::Forward` rather than `DispatchKind::Retry`).
+
+Must still work:
+  - `pass_check_reject_resets_last_stage_run_and_persists_across_restart` and all existing retry/escalation/PassCheck/partial-parallel report persistence tests in `engine.rs`.
+  - Single-agent stage turns and completed multi-agent parallel stage turns continue to populate `history` and `last_stage_run` identically.
+
+Drops: none
+
+Tests:
+  - `cancel_during_stage_after_reject_preserves_pending_notes_and_reset_flag`: rejects at `PassCheck`, resumes and cancels during the subsequent `run_stage_turn` -> saved checkpoint retains the rejection note in `pending_notes` and `reset_last_stage_run == true`; resuming again dispatches the stage as `Forward` (not `Retry`) with the rejection note in the orchestrator prompt.
+  - `orchestrator_report_error_syncs_pending_notes_without_stale_entries`: starts a round with a persisted `pending_notes` entry, returns `Err(Error::Report)` from the orchestrator -> `state.pending_notes` contains only the new protocol violation note (not the stale pre-turn note).
+  - `parallel_stage_fatal_error_beats_report_error`: runs a 2-agent parallel stage where agent 1 returns `Err(Error::Report)` and agent 2 returns a fatal non-`Report` error (e.g. `Error::Io` or `Error::Driver`) -> `run_stage_turn` / `engine.run` returns `Err` (fatal) rather than treating it as `ProtocolViolation`.
+  - `reconstruct_step_history_ignores_incomplete_parallel_stage_on_resume`: runs a 2-agent parallel stage where agent 1 returns `Ok` (persisted on disk) and agent 2 returns `Err(Error::Report)`, interrupts on the next round, and resumes -> `reconstruct_step_history` excludes the incomplete round so the next dispatch of that stage is `Forward` (`retry_count == 0`), while agent 1's report file remains on disk.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn cancel_during_stage_after_reject_preserves_pending_notes_and_reset_flag' crates/orrery-core/src/engine.rs && grep -q 'fn orchestrator_report_error_syncs_pending_notes_without_stale_entries' crates/orrery-core/src/engine.rs && grep -q 'fn parallel_stage_fatal_error_beats_report_error' crates/orrery-core/src/engine.rs && grep -q 'fn reconstruct_step_history_ignores_incomplete_parallel_stage_on_resume' crates/orrery-core/src/engine.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 217: Preserve Interrupted or Halted `on_step_pass` Hooks on Cancel (`BUG-0056`)
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 217: Prevent `handle_cancel` from leaving `StepStatus::Passed` when cancelled during `HookEvent::StepPass` or a post-`StepPass` `on_halt` hook so the hook is never silently skipped on resume (`BUG-0056`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/engine.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/engine.rs:583-672 (AwaitingOperator resume path and StepPassHook context)
+  - crates/orrery-core/src/engine.rs:1250-1314 (handle_cancel)
+  - crates/orrery-core/src/engine.rs:1409-1455 (enter_awaiting_operator)
+  - crates/orrery-core/src/engine.rs:1606-1675 (complete_step_pass)
+  - crates/orrery-core/src/engine.rs:8129-8245 (existing cancel during step_pass / halt hook tests)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change `AwaitingContext::StepPassHook` resume behavior when the operator approves, rejects, or defers.
+
+[PRE_GATE]
+grep -q 'fn parallel_stage_fatal_error_beats_report_error' crates/orrery-core/src/engine.rs
+
+[MUTATION_SPEC]
+Goal: Ensure cancelling during `HookEvent::StepPass` or during `on_halt` after `on_step_pass` returned `HookOutcome::Halt` leaves the step in `StepStatus::AwaitingOperator` with `STEP_PASS_HOOK_AWAITING_REASON` so the operator can approve (re-running `on_step_pass`), reject, or defer on resume, rather than silently marking the step `Passed` and skipping the hook permanently.
+
+Contract & Behavior:
+  1. `complete_step_pass` (`crates/orrery-core/src/engine.rs`):
+     - Do not set `state.step_statuses[step_idx] = StepStatus::Passed` or emit `StepStatusChanged { status: StepStatus::Passed }` until `self.run_hook(state, step, HookEvent::StepPass)` returns without halting (`HookOutcome::Completed` or `HookOutcome::Skipped`).
+     - Before invoking `self.run_hook(state, step, HookEvent::StepPass)`, record `STEP_PASS_HOOK_AWAITING_REASON` as the in-flight `awaiting_reason` (without prematurely setting `StepStatus::AwaitingOperator`, so `enter_awaiting_operator` still executes `on_halt` if `on_step_pass` returns `HookOutcome::Halt`).
+     - Once `HookEvent::StepPass` succeeds (`Completed` or `Skipped`), set `state.step_statuses[step_idx] = StepStatus::Passed`, clear `active_stage_index`, `awaiting_reason`, `pending_notes`, and `reset_last_stage_run`, emit `StepStatusChanged { status: StepStatus::Passed }`, increment `steps_passed_this_run`, and save state.
+  2. `enter_awaiting_operator` (`crates/orrery-core/src/engine.rs`):
+     - Determine `should_run_halt = step.kind == StepKind::Agent && state.step_statuses[step_state.step_idx] != StepStatus::AwaitingOperator` before mutating `state`.
+     - Set `state.phase = EnginePhase::AwaitingOperator`, `state.step_statuses[step_state.step_idx] = StepStatus::AwaitingOperator`, `state.active_stage_index = None`, `state.awaiting_reason = Some(reason.clone())`, and persist `save_state(state)?` before calling `self.run_halt_hook(state, step).await?` (when `should_run_halt` is true), so a cancel during `run_halt_hook` always sees `StepStatus::AwaitingOperator` and preserves `awaiting_reason`.
+  3. `handle_cancel` (`crates/orrery-core/src/engine.rs`):
+     - If `state.step_statuses[step_idx] == StepStatus::AwaitingOperator` or `state.awaiting_reason.as_deref() == Some(STEP_PASS_HOOK_AWAITING_REASON)`, persist `state.step_statuses[step_idx] = StepStatus::AwaitingOperator`, `state.phase = EnginePhase::AwaitingOperator`, `state.active_stage_index = None`, save state, emit `RunFinished(RunOutcome::Interrupted)`, and return `Ok(RunOutcome::Interrupted)`.
+     - Update the two Phase AB tests `cancel_during_step_pass_hook_preserves_passed_status` and `cancel_during_halt_hook_after_step_pass_failure_preserves_passed_status` (replacing or renaming them to the new tests below) to assert the corrected `AwaitingOperator` behavior and verify that approving on resume re-runs `on_step_pass` and completes the step.
+
+Must still work:
+  - Normal `on_step_pass` success (and no `on_step_pass` configured) still marks the step `Passed`, emits `StepStatusChanged { status: StepStatus::Passed }`, increments `steps_passed_this_run`, and persists `EnginePhase::Done` when stopping.
+  - Normal `on_step_pass` `HookOutcome::Halt` still invokes `on_halt`, enters `AwaitingOperator`, and re-runs `on_step_pass` when approved.
+  - Cancelling during normal agent/stage execution still resets to `StepStatus::InProgress` / `EnginePhase::OrchestratorTurn` and runs `on_halt`.
+
+Drops:
+  - Replaces the Phase AB (`BUG-0035`) behavior tested by `cancel_during_step_pass_hook_preserves_passed_status` and `cancel_during_halt_hook_after_step_pass_failure_preserves_passed_status` where cancelling during an in-flight or halted `on_step_pass` hook left `StepStatus::Passed` and `EnginePhase::Idle` (which permanently skipped the hook on resume); cancelling during those windows now transitions to `StepStatus::AwaitingOperator` (`EnginePhase::AwaitingOperator`, `awaiting_reason = Some("hook step_pass failed")`) so the operator can approve to re-run `on_step_pass`, reject, or defer.
+
+Tests:
+  - `cancel_during_step_pass_hook_awaits_operator_and_reruns_on_approve`: cancels while `on_step_pass` (`git:commit`) is blocked -> returns `RunOutcome::Interrupted`, checkpoint has `StepStatus::AwaitingOperator`, `EnginePhase::AwaitingOperator`, `awaiting_reason == Some("hook step_pass failed")`; recording `OperatorDecision::Approve` and resuming re-invokes `git:commit` and marks the step `StepStatus::Passed`.
+  - `cancel_during_halt_hook_after_step_pass_failure_awaits_operator_and_reruns_on_approve`: `on_step_pass` returns `isError: true` (`HookOutcome::Halt`), cancels while `on_halt` (`notify:halt`) is blocked -> returns `RunOutcome::Interrupted`, checkpoint has `StepStatus::AwaitingOperator`, `EnginePhase::AwaitingOperator`, `awaiting_reason == Some("hook step_pass failed")`; recording `OperatorDecision::Approve` with a succeeding `git:commit` and resuming completes the step as `StepStatus::Passed`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn cancel_during_step_pass_hook_awaits_operator_and_reruns_on_approve' crates/orrery-core/src/engine.rs && grep -q 'fn cancel_during_halt_hook_after_step_pass_failure_awaits_operator_and_reruns_on_approve' crates/orrery-core/src/engine.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 218: Fix `PATHEXT` Precedence/Filtering & `LogFollower` Rotation-Gap Duplication (`BUG-0068`, `BUG-0069`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 218: Fix Windows `PATHEXT` precedence and degenerate entry filtering in `resolve_stdio_command_with_pathext` (`BUG-0068`) and clear stale handle state after draining rotated logs in `LogFollower::poll` (`BUG-0069`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/mcp.rs
+  - crates/orrery-core/src/stream_log.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/mcp.rs:484-555 (resolve_stdio_command_with_pathext)
+  - crates/orrery-core/src/mcp.rs:1971-2017 (existing PATHEXT test)
+  - crates/orrery-core/src/stream_log.rs:535-680 (LogFollower::new, drain_current_file, poll)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change `resolve_stdio_command` signature or Unix `pathext: None` resolution behavior.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 219);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Ensure extensionless commands with `PATHEXT` prefer `PATHEXT` executables over extensionless POSIX shims and ignore malformed `PATHEXT` entries (`BUG-0068`), and ensure `LogFollower::poll` never duplicates intermediate rotated log files if opening or reading the new active log fails mid-rotation (`BUG-0069`).
+
+Contract & Behavior:
+  1. `resolve_stdio_command_with_pathext` (`crates/orrery-core/src/mcp.rs`, `BUG-0068`):
+     - Filter `pathext` entries so only entries that start with `'.'`, have length > 1, have non-whitespace content after `'.'`, and contain neither `'/'` nor `'\\'` are kept (rejecting `"."`, `". "`, `".exe/bad"`, `".exe\\bad"`).
+     - When `extensions` is non-empty:
+       - If `command` already ends with one of the accepted `extensions` (ASCII case-insensitive), check the exact `entry.join(command)` candidate first.
+       - Otherwise, check `PATHEXT` candidates `entry.join(format!("{command}{ext}"))` in `PATHEXT` order BEFORE checking the exact extensionless `entry.join(command)` candidate, so Windows shims like `npx.CMD` are never shadowed by extensionless POSIX shims like `npx`.
+     - When `extensions` is empty (`pathext: None` or no valid entries), check exact `entry.join(command)` as before.
+  2. `LogFollower::poll` (`crates/orrery-core/src/stream_log.rs`, `BUG-0069`):
+     - When `rotated == true`, after draining the old `self.file` and appending any intermediate rotated files (`1..k` or `1..10`) into `self.partial`, immediately clear `self.file = None; self.offset = 0; self.ino = 0;` BEFORE attempting `File::open(&self.path)` and `read_to_end`.
+     - Consequently, if `File::open(&self.path)` returns `NotFound` or another I/O error (or `read_to_end` fails) mid-rotation, the next `poll()` sees `self.file.is_none()` (`rotated == false`) and opens the new active file from offset 0 without re-reading or duplicating the already-drained rotated files.
+
+Must still work:
+  - All existing `resolve_stdio_command` and `resolve_stdio_command_with_pathext` tests, including workspace boundary checks (`Error::Security`) and `PATHEXT` ordering.
+  - All existing `LogFollower` tests (`poll` across single and multiple rotations, truncation, and missing initial file).
+
+Drops: none
+
+Tests:
+  - `resolve_stdio_command_with_pathext_prefers_pathext_over_extensionless_and_ignores_degenerate_entries` (`crates/orrery-core/src/mcp.rs`): creates both extensionless `npx` and `npx.CMD` in a temp bin dir, calls `resolve_stdio_command_with_pathext("npx", ..., Some(".;.BAD/EXT;.BAD\\EXT;.COM;.EXE;.CMD"))` -> resolves `npx.CMD` (not bare `npx`); also verifies calling with explicit `"npx.CMD"` resolves `npx.CMD`, and calling with `pathext: None` resolves bare `npx`.
+  - `log_follower_does_not_duplicate_rotated_files_when_new_file_open_or_read_fails` (`crates/orrery-core/src/stream_log.rs`): initializes `LogFollower` on `orrery.log`, appends `"tail-old\n"`, renames `orrery.log` -> `orrery.log.2`, writes `"mid-1\n"` to `orrery.log.1`, creates a directory at `orrery.log` so `fs::metadata` sees a new inode while reading `orrery.log` returns `Err`; asserts `poll()` returns `Err(_)`; removes the directory and writes a regular `orrery.log` with `"new-active\n"`; asserts the next `poll()` returns `["tail-old", "mid-1", "new-active"]` with zero duplication.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn resolve_stdio_command_with_pathext_prefers_pathext_over_extensionless_and_ignores_degenerate_entries' crates/orrery-core/src/mcp.rs && grep -q 'fn log_follower_does_not_duplicate_rotated_files_when_new_file_open_or_read_fails' crates/orrery-core/src/stream_log.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 219: Reconcile Checkpoint Against Current Plan in CLI `dispatch_operator_decision` (`BUG-0071`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 219: Load the project config and current plan and call `state.reconcile(&plan)?` in `dispatch_operator_decision` (`approve`, `reject`, `defer`) before validating or saving the operator decision (`BUG-0071`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-cli/src/commands.rs
+READ_ONLY_REFS:
+  - crates/orrery-cli/src/commands.rs:1324-1418 (dispatch_operator_decision, load_cli_plan, dispatch_reset, dispatch_mark)
+  - crates/orrery-cli/src/commands.rs:3840-4037 (existing approve/reject/defer tests)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change CLI argument parsing or exit codes for valid operator decisions.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 219);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Align CLI `orrery approve`, `orrery reject`, and `orrery defer` with `dispatch_reset`, `dispatch_mark`, and TUI offline `apply_operator_decision` so operator decisions are validated and persisted against the reconciled current plan rather than a stale checkpoint.
+
+Contract & Behavior:
+  1. `dispatch_operator_decision` (`crates/orrery-cli/src/commands.rs`, `BUG-0071`):
+     - Load `let cfg = store.load_project()?;` and `let plan = load_cli_plan(&store, &cfg)?;` before loading/validating the checkpoint (returning an error if project config or plan file is missing/invalid).
+     - After loading `let mut state = checkpoints.load_state()?.ok_or_else(...)?;`, call `state.reconcile(&plan)?;` before checking `state.step_statuses.get(state.current_step_index) != Some(&StepStatus::AwaitingOperator)`.
+     - Persist `state.operator_decision = Some(decision);` and save the reconciled `state`, then print `Recorded operator decision for step {id}` using the reconciled step ID at `state.current_step_index`.
+
+Must still work:
+  - All existing `approve`, `reject`, and `defer` tests in `crates/orrery-cli/src/commands.rs` (including `approve_without_awaiting_step_exits_1`, `defer_records_reason_and_resume_defers_step`, and `reject_records_feedback`).
+
+Drops: none
+
+Tests:
+  - `operator_decision_reconciles_plan_before_recording`: runs a project to `AwaitingOperator` on step 1, then (a) inserts a new step before it in the plan file -> `Command::Approve` succeeds, records `operator_decision` on the reconciled checkpoint, and prints the awaiting step's reconciled ID; (b) modifies the awaiting step's body in the plan file (invalidating its hash so reconcile resets it to `Pending`) -> `Command::Approve` fails with `"no step awaiting operator"`; (c) removes the plan file -> `Command::Approve` fails instead of recording a stale decision.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn operator_decision_reconciles_plan_before_recording' crates/orrery-cli/src/commands.rs
 
 [HALT_INVARIANT]
 Halt immediately after POST_GATE exits 0 and report verification status.

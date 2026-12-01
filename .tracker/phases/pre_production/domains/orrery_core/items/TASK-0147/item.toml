@@ -1,0 +1,20 @@
+schema_version = 2
+
+[item]
+id = "TASK-0147"
+type = "task"
+title = "Persist pending_notes/reset_last_stage_run until round commit (BUG-0055) and fix parallel stage error priority & history reconstruction (BUG-0058)"
+status = "open"
+severity = "medium"
+scope_ref = "orrery_core"
+created_at = "2026-12-01T13:49:04Z"
+updated_at = "2026-12-01T13:49:04Z"
+source_ref = "STEP 216"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

@@ -820,3 +820,31 @@ title = "Step-heading count for Phase AG"
 status = "closed"
 severity = "medium"
 created_at = "2026-12-01T12:08:33Z"
+
+[[items.tasks]]
+id = "TASK-0146"
+title = "Step-heading count for Phase AG2"
+status = "open"
+severity = "medium"
+created_at = "2026-12-01T13:49:04Z"
+
+[[items.tasks]]
+id = "TASK-0147"
+title = "Persist pending_notes/reset_last_stage_run until round commit (BUG-0055) and fix parallel stage error priority & history reconstruction (BUG-0058)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-01T13:49:04Z"
+
+[[items.tasks]]
+id = "TASK-0148"
+title = "Transition interrupted or halted on_step_pass hooks to AwaitingOperator on cancel so hooks are not skipped on resume (BUG-0056)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-01T13:49:04Z"
+
+[[items.tasks]]
+id = "TASK-0149"
+title = "Fix PATHEXT precedence and entry filtering (BUG-0068) and LogFollower::poll rotation-gap duplication (BUG-0069)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-01T13:49:04Z"
