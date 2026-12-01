@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0148"
 type = "task"
 title = "Transition interrupted or halted on_step_pass hooks to AwaitingOperator on cancel so hooks are not skipped on resume (BUG-0056)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-01T13:49:04Z"
-updated_at = "2026-12-01T13:49:04Z"
+updated_at = "2026-12-01T14:05:09Z"
 source_ref = "STEP 217"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 5
 iteration_count = 1
+last_timer_session = "TASK-0148@2026-12-01T13:59:20Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-01"
+commit = "781dd4d"
+summary = "STEP 217: Preserve Interrupted or Halted `on_step_pass` Hooks on Cancel (`BUG-0056`) (phased check PASS)"
