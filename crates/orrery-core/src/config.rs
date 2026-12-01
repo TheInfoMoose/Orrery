@@ -2810,20 +2810,21 @@ impl ConfigStore {
             (CatalogKind::McpServer, global_mcp, project_mcp),
             (CatalogKind::Inference, global_inf, project_inf),
         ] {
-            let mut by_id: BTreeMap<String, (bool, bool)> = BTreeMap::new();
+            let mut by_id: BTreeMap<String, CatalogSource> = BTreeMap::new();
             for id in globals {
-                by_id.entry(id).or_insert((false, false)).0 = true;
+                by_id.insert(id, CatalogSource::Global);
             }
             for id in projects {
-                by_id.entry(id).or_insert((false, false)).1 = true;
+                by_id
+                    .entry(id)
+                    .and_modify(|source| {
+                        if *source == CatalogSource::Global {
+                            *source = CatalogSource::ProjectOverridesGlobal;
+                        }
+                    })
+                    .or_insert(CatalogSource::Project);
             }
-            for (id, (in_global, in_project)) in by_id {
-                let source = match (in_global, in_project) {
-                    (true, true) => CatalogSource::ProjectOverridesGlobal,
-                    (true, false) => CatalogSource::Global,
-                    (false, true) => CatalogSource::Project,
-                    (false, false) => unreachable!(),
-                };
+            for (id, source) in by_id {
                 entries.push(CatalogEntry { kind, id, source });
             }
         }
@@ -6450,5 +6451,59 @@ max_context_tokens = 1024
             http_secret.validate(),
             Err(Error::Security { .. })
         ));
+    }
+
+    #[test]
+    fn catalog_entries_classifies_global_project_and_override() {
+        let project = tempfile::TempDir::new().unwrap();
+        let global = tempfile::TempDir::new().unwrap();
+        let store = ConfigStore::new(project.path(), Some(global.path().to_path_buf())).unwrap();
+        store.init_project("t").unwrap();
+
+        let global_agents = global.path().join("orrery").join("agents");
+        let project_agents = project.path().join(".orrery").join("agents");
+        fs::create_dir_all(&global_agents).unwrap();
+        fs::create_dir_all(&project_agents).unwrap();
+
+        let agent_toml = |id: &str| {
+            format!(
+                "agent_id = \"{id}\"\ndisplay_name = \"{id}\"\n[backend]\ntype = \"LocalModel\"\ninference_id = \"inf\"\nmodel = \"m\"\ntemperature = 0.0\nmax_context_tokens = 1024\n"
+            )
+        };
+        fs::write(
+            global_agents.join("global-only.toml"),
+            agent_toml("global-only"),
+        )
+        .unwrap();
+        fs::write(
+            project_agents.join("project-only.toml"),
+            agent_toml("project-only"),
+        )
+        .unwrap();
+        fs::write(
+            global_agents.join("overridden.toml"),
+            agent_toml("overridden"),
+        )
+        .unwrap();
+        fs::write(
+            project_agents.join("overridden.toml"),
+            agent_toml("overridden"),
+        )
+        .unwrap();
+
+        let entries = store.catalog_entries().unwrap();
+        let find_agent = |id: &str| {
+            entries
+                .iter()
+                .find(|e| e.kind == CatalogKind::Agent && e.id == id)
+                .map(|e| e.source)
+        };
+
+        assert_eq!(find_agent("global-only"), Some(CatalogSource::Global));
+        assert_eq!(find_agent("project-only"), Some(CatalogSource::Project));
+        assert_eq!(
+            find_agent("overridden"),
+            Some(CatalogSource::ProjectOverridesGlobal)
+        );
     }
 }

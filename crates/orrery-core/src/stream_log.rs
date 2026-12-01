@@ -82,6 +82,8 @@ struct LogWriter {
     current_size: u64,
     file: Option<File>,
     raw_sizes: HashMap<PathBuf, u64>,
+    raw_run_seq: HashMap<PathBuf, u64>,
+    next_raw_seq: u64,
     kept_error: Option<String>,
     error_broadcasted: bool,
     ring: Arc<Mutex<VecDeque<StreamEvent>>>,
@@ -124,7 +126,7 @@ impl LogWriter {
 
     fn write_line(&mut self, line: &str) {
         let line_len = line.len() as u64;
-        if self.current_size + line_len > self.max_file_bytes {
+        if self.current_size.saturating_add(line_len) > self.max_file_bytes {
             self.file = None;
             if let Err((path, err)) = rotate_files(&self.log_dir, self.max_files) {
                 self.record_error(&path, &err);
@@ -150,7 +152,7 @@ impl LogWriter {
                 self.record_error(&log_path, &err);
                 return;
             }
-            self.current_size += line_len;
+            self.current_size = self.current_size.saturating_add(line_len);
         }
     }
 
@@ -162,6 +164,9 @@ impl LogWriter {
                 self.record_error(parent, &err);
                 return;
             }
+            self.next_raw_seq = self.next_raw_seq.saturating_add(1);
+            self.raw_run_seq
+                .insert(parent.to_path_buf(), self.next_raw_seq);
             self.prune_raw_runs();
         }
 
@@ -210,7 +215,8 @@ impl LogWriter {
             self.record_error(path, &err);
             return;
         }
-        self.raw_sizes.insert(path.to_path_buf(), size + write_len);
+        self.raw_sizes
+            .insert(path.to_path_buf(), size.saturating_add(write_len));
     }
 
     fn prune_raw_runs(&mut self) {
@@ -244,16 +250,22 @@ impl LogWriter {
                 continue;
             }
             let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-            dirs.push((modified, entry.file_name(), entry_path));
+            let seq = self.raw_run_seq.get(&entry_path).copied().unwrap_or(0);
+            dirs.push((modified, seq, entry.file_name(), entry_path));
         }
 
-        dirs.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+        dirs.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| b.1.cmp(&a.1))
+                .then_with(|| b.2.cmp(&a.2))
+        });
 
-        for (_, _, old_dir) in dirs.into_iter().skip(RAW_RUNS_KEPT) {
+        for (_, _, _, old_dir) in dirs.into_iter().skip(RAW_RUNS_KEPT) {
             if let Err(err) = fs::remove_dir_all(&old_dir) {
                 self.record_error(&old_dir, &err);
             } else {
                 self.raw_sizes.retain(|p, _| !p.starts_with(&old_dir));
+                self.raw_run_seq.remove(&old_dir);
             }
         }
     }
@@ -314,6 +326,8 @@ impl LiveStreamHub {
                     current_size,
                     file: None,
                     raw_sizes: HashMap::new(),
+                    raw_run_seq: HashMap::new(),
+                    next_raw_seq: 0,
                     kept_error: None,
                     error_broadcasted: false,
                     ring: writer_ring,
@@ -1513,5 +1527,37 @@ mod tests {
             .emit_raw(&Uuid::from_u128(1), "agy-a", "raw line")
             .expect_err("emit_raw should fail after writer closed");
         assert!(matches!(raw_err, crate::Error::Security { .. }));
+    }
+
+    #[test]
+    fn prune_raw_runs_keeps_newest_by_seq_on_equal_mtime() {
+        let dir = TempDir::new().expect("tempdir");
+        let hub = make_hub(&dir);
+
+        let earliest = [
+            Uuid::from_u128(0xffff_ffff_0000_0000_0000_0000_0000_0000),
+            Uuid::from_u128(0xffff_fffe_0000_0000_0000_0000_0000_0000),
+        ];
+        let newest: Vec<Uuid> = (1u128..=5).map(|i| Uuid::from_u128(i << 96)).collect();
+
+        for run_id in earliest.iter().chain(newest.iter()) {
+            hub.emit_raw(run_id, "agy-a", "line")
+                .expect("emit_raw for run");
+        }
+        hub.flush().expect("flush raw runs");
+
+        let raw_root = dir.path().join(RAW_DIR);
+        for run_id in &earliest {
+            assert!(
+                !raw_root.join(run_id.to_string()).exists(),
+                "earliest run {run_id} should have been pruned"
+            );
+        }
+        for run_id in &newest {
+            assert!(
+                raw_root.join(run_id.to_string()).exists(),
+                "newest run {run_id} should have been kept"
+            );
+        }
     }
 }

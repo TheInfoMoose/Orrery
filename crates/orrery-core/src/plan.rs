@@ -50,11 +50,13 @@ fn parse_fence_open(line: &str) -> Option<(u8, usize)> {
         return None;
     }
     let run_len = rest.iter().take_while(|&&b| b == ch).count();
-    if run_len >= 3 {
-        Some((ch, run_len))
-    } else {
-        None
+    if run_len < 3 {
+        return None;
     }
+    if ch == b'`' && rest[run_len..].contains(&b'`') {
+        return None;
+    }
+    Some((ch, run_len))
 }
 
 fn is_fence_close(line: &str, fence_char: u8, open_len: usize) -> bool {
@@ -536,5 +538,23 @@ mod tests {
         assert!(plan.steps[5].title.starts_with("6: "));
         assert!(plan.completed_ids.contains("1"));
         assert!(plan.completed_ids.contains("110"));
+    }
+
+    #[test]
+    fn inline_triple_backticks_at_line_start_not_a_fence() {
+        let input = [
+            "# Plan",
+            "### STEP 1: first",
+            "```inline```",
+            "more text",
+            "### STEP 2: second",
+            "second body",
+        ]
+        .join("\n");
+        let plan = ImplementationPlan::parse(&input, "### STEP ").unwrap();
+        assert_eq!(plan.steps.len(), 2);
+        assert!(plan.steps[0].body.contains("```inline```"));
+        assert!(plan.steps[0].body.contains("more text"));
+        assert_eq!(plan.steps[1].body, "second body");
     }
 }
