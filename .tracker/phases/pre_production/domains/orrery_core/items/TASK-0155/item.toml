@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0155"
 type = "task"
 title = "Stage rotated and active log reads into local buffers before mutating self.partial in LogFollower (BUG-0077)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-01T21:36:05Z"
-updated_at = "2026-12-01T21:36:05Z"
+updated_at = "2026-12-01T21:49:56Z"
 source_ref = "STEP 223"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 2
 iteration_count = 1
+last_timer_session = "TASK-0155@2026-12-01T21:47:37Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-01"
+commit = "b2c97d6"
+summary = "STEP 223: Stage `LogFollower` Reads in Local Buffers Before Mutating `self.partial` (`BUG-0077`) (phased check PASS)"

@@ -901,6 +901,6 @@ created_at = "2026-12-01T21:36:05Z"
 [[items.tasks]]
 id = "TASK-0155"
 title = "Stage rotated and active log reads into local buffers before mutating self.partial in LogFollower (BUG-0077)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-01T21:36:05Z"
