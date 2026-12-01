@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0141"
 type = "task"
 title = "Fix TUI width-aware stream wrap, top-menu width, scroll clamping on grow, Help/Selector keys, empty placeholders, and inner_rect dedup (BUG-0053)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-12-01T12:08:33Z"
-updated_at = "2026-12-01T12:08:33Z"
+updated_at = "2026-12-01T12:19:57Z"
 source_ref = "STEP 210"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 8
 iteration_count = 1
+last_timer_session = "TASK-0141@2026-12-01T12:11:53Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-01"
+commit = "85bc3e4"
+summary = "STEP 210: TUI Layout, Width-Aware Wrap, Scroll Clamping, Help/Selector Keys & Empty Placeholders (`BUG-0053`) (phased check PASS)"
