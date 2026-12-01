@@ -18,7 +18,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`, `Orrery_Initial.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (198). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (202). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Hydrogen (`project-plan` / `phase-plan` / `phase-review`, fresh session per role):** plans the roadmap (`project-plan`), writes one phase at a time as behavior/interface/test contract steps with real-dependency `PRE_GATE`s (`phase-plan`, never pre-writing function bodies), and runs an independent code-first review at phase end (`phase-review`).
@@ -27,7 +27,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose `PRE_GATE` then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase AD):** Fix TUI Settings `step_defer` hook display (`BUG-0028`) and Ingest modal wrapping/focused-field scroll (`BUG-0029`), eliminate the unconditional 4 Hz idle redraw loop (`BUG-0042`) and stage-shrink index out-of-bounds (`BUG-0043`), handle `SIGTERM` gracefully in `run_tui` (`BUG-0044`), sanitize ANSI/C0/C1 control sequences in rendered TUI strings (`BUG-0045`), surface `recent_stream` notices / handle `Ok(Ok(outcome))` / fix `run_passed` / make `build_engine` cancellable (`BUG-0046`), and block config/stage/ingest edits while running, reconcile offline operator decisions, and roll back failed disk saves (`BUG-0047`).
+**Phase goal (Phase AE):** Decouple headless CLI commands from eager keyring/Docker initialization, propagate `CliContext.config_home` to `Backends::real` and `run_tui` (`BUG-0048`), handle `SIGTERM` in `dispatch_run` and `logs --follow`, clean up cleanly on stdout write errors, and redact pre-engine `dispatch_run` errors (`BUG-0049`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -37,13 +37,10 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 192** | `/goal` | Step-heading count for Phase AD | `crates/orrery-core/src/plan.rs` | — |
-| 2 | **STEP 193** | `/goal` | Settings lists `step_defer` hook (`BUG-0028`) and Ingest modal wraps/follows focused field (`BUG-0029`) | `crates/orrery-tui/src/widgets.rs` | STEP 192 |
-| 3 | **STEP 194** | `/goal` | Fix 4 Hz idle redraw loop (`BUG-0042`) and clamp stage/slot indices on reload shrink (`BUG-0043`) | `crates/orrery-tui/src/bridge.rs` | STEP 192 |
-| 4 | **STEP 195** | `/goal` | Handle `SIGTERM` gracefully in `run_tui` to restore terminal and shut down containers (`BUG-0044`) | `crates/orrery-tui/src/bridge.rs` | STEP 194 |
-| 5 | **STEP 196** | `/goal` | Sanitize ANSI escape and C0/C1 control sequences in rendered TUI strings (`BUG-0045`) | `crates/orrery-tui/src/widgets.rs` | STEP 193 |
-| 6 | **STEP 197** | `/boost` | Surface `recent_stream`, handle `Ok(Ok(outcome))`, fix `run_passed`, and make `build_engine` cancellable (`BUG-0046`) | `crates/orrery-tui/src/bridge.rs`, `crates/orrery-tui/src/app.rs` | STEP 195 |
-| 7 | **STEP 198** | `/boost` | Block edits while running, reconcile offline operator decisions, and roll back failed disk saves (`BUG-0047`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` | STEP 197 |
+| 1 | **STEP 199** | `/goal` | Step-heading count for Phase AE | `crates/orrery-core/src/plan.rs` | — |
+| 2 | **STEP 200** | `/goal` | Add `LazySecretStore`, `Backends::real_with_config_home`, and `run_tui_with_config_home` (`BUG-0048`) | `crates/orrery-core/src/security.rs`, `crates/orrery-core/src/engine.rs`, `crates/orrery-tui/src/bridge.rs` | STEP 199 |
+| 3 | **STEP 201** | `/goal` | Wire lazy keyring, decouple `orrery mcp` from Docker/`project.toml`, and propagate `CliContext.config_home` (`BUG-0048`) | `crates/orrery-cli/src/main.rs`, `crates/orrery-cli/src/commands.rs` | STEP 200 |
+| 4 | **STEP 202** | `/boost` | Handle `SIGTERM` in `dispatch_run` and `logs --follow`, clean up on stdout write error, and redact pre-engine errors (`BUG-0049`) | `crates/orrery-cli/src/commands.rs` | STEP 201 |
 
 ### Completed
 
@@ -244,6 +241,13 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 189** | **COMPLETED** (2026-11-28, phased via Orrery: host `check` PASS, commit `848164a`; phase review PASS) | `/goal` | Add unload HTTP timeout, best-effort `end_stage`/`shutdown` cleanup, and `Created` container cleanup (`BUG-0037`) | `crates/orrery-core/src/docker.rs` |
 | **STEP 190** | **COMPLETED** (2026-11-28, phased via Orrery: host `check` PASS, commit `39d964b`; phase review PASS with follow-up `BUG-0059`) | `/boost` | Fix `HttpChatDriver` reprompt alternation, SSE error payloads, non-2xx bodies/retries, and MCP `isError` handling (`BUG-0040`) | `crates/orrery-core/src/llm.rs` |
 | **STEP 191** | **COMPLETED** (2026-11-28, phased via Orrery: host `check` PASS, commit `921ed0a`; phase review PASS with follow-ups `BUG-0060`, `BUG-0061`) | `/goal` | Pass active `SecretRedactor` to `DockerComposeCli` and add explicit shutdown/handle tracking to `RmcpTransport` (`BUG-0041`) | `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/mcp.rs`, `crates/orrery-core/src/engine.rs` |
+| **STEP 192** | **COMPLETED** (2026-11-29, phased via Orrery: host `check` PASS, commit `f4a14bd`; phase review PASS) | `/goal` | Step-heading count for Phase AD | `crates/orrery-core/src/plan.rs` |
+| **STEP 193** | **COMPLETED** (2026-11-29, phased via Orrery: host `check` PASS, commit `6558bff`; phase review PASS) | `/goal` | Settings lists `step_defer` hook (`BUG-0028`) and Ingest modal wraps/follows focused field (`BUG-0029`) | `crates/orrery-tui/src/widgets.rs` |
+| **STEP 194** | **COMPLETED** (2026-11-29, phased via Orrery, restaged: host `check` PASS, commit `51c697c`; phase review PASS) | `/goal` | Fix 4 Hz idle redraw loop (`BUG-0042`) and clamp stage/slot indices on reload shrink (`BUG-0043`) | `crates/orrery-tui/src/bridge.rs` |
+| **STEP 195** | **COMPLETED** (2026-11-29, phased via Orrery, restaged: host `check` PASS, commit `7006ddc`; phase review PASS) | `/goal` | Handle `SIGTERM` gracefully in `run_tui` to restore terminal and shut down containers (`BUG-0044`) | `crates/orrery-tui/src/bridge.rs` |
+| **STEP 196** | **COMPLETED** (2026-11-29, phased via Orrery: host `check` PASS, commit `463da49`; phase review PASS) | `/goal` | Sanitize ANSI escape and C0/C1 control sequences in rendered TUI strings (`BUG-0045`) | `crates/orrery-tui/src/widgets.rs` |
+| **STEP 197** | **COMPLETED** (2026-11-29, phased via Orrery, restaged: host `check` PASS, commit `dda5ae4`; phase review PASS with follow-up `BUG-0064`) | `/boost` | Surface `recent_stream`, handle `Ok(Ok(outcome))`, fix `run_passed`, and make `build_engine` cancellable (`BUG-0046`) | `crates/orrery-tui/src/bridge.rs`, `crates/orrery-tui/src/app.rs` |
+| **STEP 198** | **COMPLETED** (2026-11-29, phased via Orrery, restaged: host `check` PASS, commit `233548c`; phase review PASS with follow-ups `BUG-0062`, `BUG-0063`) | `/boost` | Block edits while running, reconcile offline operator decisions, and roll back failed disk saves (`BUG-0047`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` |
 
 ### Future phases
 
@@ -11531,6 +11535,222 @@ Tests:
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn edits_blocked_while_running' crates/orrery-tui/src/app.rs && grep -q 'fn controller_blocks_edits_while_running' crates/orrery-tui/src/bridge.rs && grep -q 'fn offline_operator_decision_reconciles_edited_plan' crates/orrery-tui/src/bridge.rs && grep -q 'fn failed_disk_save_rolls_back_app_config' crates/orrery-tui/src/bridge.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+---
+
+## Phase AE — CLI Decoupling, Signals & Lifecycle Safety
+
+### STEP 199: Step-heading count for Phase AE
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 199: Update `acceptance_fixture_counts_plan_steps` for Phase AE's 4 new step headings (`198 -> 202`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/plan.rs:520-540 (acceptance_fixture_counts_plan_steps)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change parser logic or other tests.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 198);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Keep the plan-step acceptance test in sync with the 202 `### STEP ` headings now in `STEPPED_IMPLEMENTATION_PLAN.md`.
+
+Contract & Behavior:
+  1. `crates/orrery-core/src/plan.rs` (`acceptance_fixture_counts_plan_steps`):
+     - Update the expected step count from `198` to `202` and the expected step number sequence from `1..=198` to `1..=202`.
+
+Must still work:
+  - All `orrery-core`, `orrery-tui`, and `orrery-cli` tests pass with the updated heading count.
+
+Drops: none
+
+Tests:
+  - `acceptance_fixture_counts_plan_steps`: parses `STEPPED_IMPLEMENTATION_PLAN.md` -> `plan.steps.len() == 202` and step numbers equal `1..=202`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'assert_eq!(plan.steps.len(), 202);' crates/orrery-core/src/plan.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 200: Add `LazySecretStore`, `Backends::real_with_config_home`, and `run_tui_with_config_home` (`BUG-0048`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 200: Add `LazySecretStore` in `security.rs`, `Backends::real_with_config_home` in `engine.rs`, and `run_tui_with_config_home` in `bridge.rs` (`BUG-0048`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/security.rs
+  - crates/orrery-core/src/engine.rs
+  - crates/orrery-tui/src/bridge.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/security.rs:44-140 (SecretStore, OsKeyringStore, InMemorySecretStore)
+  - crates/orrery-core/src/engine.rs:2316-2361 (Backends::real)
+  - crates/orrery-tui/src/bridge.rs:815-905 (load_initial_app, run_tui)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not remove or break `Backends::real(&Path)` or `run_tui(PathBuf)`.
+
+[PRE_GATE]
+grep -q 'assert_eq!(plan.steps.len(), 202);' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Provide a thread-safe lazy `SecretStore` wrapper so OS keyring initialization only occurs on first secret operation, and allow `Backends` and `orrery_tui` to receive explicit `config_home` and a shared `Arc<dyn SecretStore>`.
+
+Contract & Behavior:
+  1. `LazySecretStore` (`crates/orrery-core/src/security.rs`):
+     - Export `pub struct LazySecretStore` implementing `SecretStore`.
+     - Constructors:
+       - `pub fn new(init: impl Fn() -> Result<Arc<dyn SecretStore>> + Send + Sync + 'static) -> Self`
+       - `pub fn os_keyring() -> Self` (defers `OsKeyringStore::new()` until first use).
+     - Neither `new` nor `os_keyring` invokes the initializer during construction.
+     - On `set`, `get`, or `delete`: initialize once on first call via `init()`, cache the `Arc<dyn SecretStore>` on `Ok` so subsequent calls reuse it without re-invoking `init()`, and release any internal lock before delegating to the inner store. On `Err`, propagate the error without caching a failed state. Map a poisoned mutex to `Error::Security`.
+     - `keyring_backend(&self) -> Option<KeyringBackend>`: if already initialized, return the inner store's `keyring_backend()`; if not yet initialized, return `None` without invoking `init()`.
+  2. `Backends::real_with_config_home` (`crates/orrery-core/src/engine.rs`):
+     - Add `pub fn real_with_config_home(project_root: &Path, config_home: Option<PathBuf>, secrets: Arc<dyn SecretStore>) -> Result<Self>`.
+     - Construct `ConfigStore::new(project_root, config_home)?` and reuse the passed `secrets` across `Backends.secrets`, `RmcpConnector`, `HttpChatDriver`, and `CliContainerDriver` (never calling `OsKeyringStore::new()` inside `real_with_config_home`).
+     - Keep `pub fn real(project_root: &Path) -> Result<Self>` delegating to `Self::real_with_config_home(project_root, None, Arc::new(LazySecretStore::os_keyring()))`.
+  3. `run_tui_with_config_home` (`crates/orrery-tui/src/bridge.rs`):
+     - Add `pub async fn run_tui_with_config_home(project_root: PathBuf, config_home: Option<PathBuf>) -> Result<()>`.
+     - Extract a helper `fn build_tui_controller(project_root: &Path, config_home: Option<PathBuf>) -> Result<(App, EngineController)>` used by `run_tui_with_config_home` that constructs `ConfigStore::new(project_root, config_home.clone())?`, loads the initial `App`, creates one shared `Arc<dyn SecretStore>` via `LazySecretStore::os_keyring()`, and wires `EngineController` to call `Backends::real_with_config_home(&root_for_backends, config_home_for_backends.clone(), Arc::clone(&secrets))`.
+     - Keep `pub async fn run_tui(project_root: PathBuf) -> Result<()>` delegating to `run_tui_with_config_home(project_root, None).await`.
+
+Must still work:
+  - All existing `security.rs`, `engine.rs`, `bridge.rs`, and `tests/live_engine.rs` callers (`Backends::real`, `run_tui`, `OsKeyringStore`).
+
+Drops: none
+
+Tests:
+  - `lazy_secret_store_defers_init_and_caches_store` (`crates/orrery-core/src/security.rs`): constructs `LazySecretStore::new(...)` with an `AtomicUsize` counter wrapping `InMemorySecretStore` -> counter is `0` after construction and after `keyring_backend()`; after `set`, `get`, and `delete`, counter is `1` and values round-trip; also verifies an initializer returning `Err(Error::Security { .. })` does not fail on construction, returns `Err` on `get`, and keeps `keyring_backend() == None`.
+  - `backends_real_with_config_home_uses_custom_config_home` (`crates/orrery-core/src/engine.rs`): initializes a project in `TempDir`, writes invalid TOML to `<custom_config_home>/orrery/inference.toml`, and calls `Backends::real_with_config_home(dir.path(), Some(custom_config_home), lazy_secrets)` -> returns `Err(Error::TomlDe { .. })` from loading the custom global `inference.toml` (before touching Docker) and `lazy_secrets` init counter stays `0`.
+  - `build_tui_controller_propagates_config_home` (`crates/orrery-tui/src/bridge.rs`): initializes a project in `TempDir`, writes a valid agent config to `<custom_config_home>/orrery/agents/custom-global.toml`, and calls `build_tui_controller(dir.path(), Some(custom_config_home))` -> returns `Ok((app, _controller))` where `app.agents` contains `"custom-global"`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'pub struct LazySecretStore' crates/orrery-core/src/security.rs && grep -q 'pub fn real_with_config_home' crates/orrery-core/src/engine.rs && grep -q 'pub async fn run_tui_with_config_home' crates/orrery-tui/src/bridge.rs && grep -q 'fn lazy_secret_store_defers_init_and_caches_store' crates/orrery-core/src/security.rs && grep -q 'fn backends_real_with_config_home_uses_custom_config_home' crates/orrery-core/src/engine.rs && grep -q 'fn build_tui_controller_propagates_config_home' crates/orrery-tui/src/bridge.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 201: Wire lazy keyring, decouple `orrery mcp`, and propagate `CliContext.config_home` (`BUG-0048`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 201: Lazily initialize keyring in `main.rs`, decouple `orrery mcp` from Docker/`project.toml`, and propagate `CliContext.config_home` (`BUG-0048`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-cli/src/main.rs
+  - crates/orrery-cli/src/commands.rs
+READ_ONLY_REFS:
+  - crates/orrery-cli/src/main.rs:46-80 (main)
+  - crates/orrery-cli/src/commands.rs:28-72 (CliContext, Command::Tui)
+  - crates/orrery-cli/src/commands.rs:796-887 (validate_connect_and_save_mcp, dispatch_mcp)
+  - crates/orrery-cli/src/commands.rs:929-936 (dispatch_run)
+  - crates/orrery-core/src/mcp.rs:837-855 (RmcpConnector)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not modify `orrery-core` or `orrery-tui`.
+
+[PRE_GATE]
+grep -q 'pub fn real_with_config_home' crates/orrery-core/src/engine.rs && grep -q 'pub async fn run_tui_with_config_home' crates/orrery-tui/src/bridge.rs
+
+[MUTATION_SPEC]
+Goal: Allow non-secret CLI commands and TUI launch to work on keyring-less hosts, allow `orrery mcp` to run without `.orrery/project.toml` or Docker, and propagate `CliContext.config_home` consistently to `Backends` and `run_tui`.
+
+Contract & Behavior:
+  1. Lazy keyring and shared factories (`crates/orrery-cli/src/main.rs`):
+     - Remove the eager `OsKeyringStore::new()` call from `main()`.
+     - Construct one `secrets: Arc<dyn SecretStore> = Arc::new(LazySecretStore::os_keyring())` and share clones across `CliContext.secrets`, `CliContext.make_backends`, and `CliContext.make_mcp_connector`.
+     - Wire `make_backends` to call `Backends::real_with_config_home(project, config_home.map(Path::to_path_buf), Arc::clone(&secrets_for_backends))`.
+     - Wire `make_mcp_connector` to return `Ok(Arc::new(RmcpConnector { secrets: Arc::clone(&secrets_for_mcp), project_root: project.to_path_buf(), search_path: std::env::var_os("PATH"), stream: std::sync::OnceLock::new() }) as Arc<dyn McpConnector>)`.
+  2. `CliContext`, decoupled `dispatch_mcp`, and `config_home` propagation (`crates/orrery-cli/src/commands.rs`):
+     - Change `MakeBackendsFn` to `pub type MakeBackendsFn = Box<dyn Fn(&Path, Option<&Path>) -> Result<Backends> + Send + Sync>;`.
+     - Add `pub type MakeMcpConnectorFn = Box<dyn Fn(&Path) -> Result<Arc<dyn McpConnector>> + Send + Sync>;` and field `pub make_mcp_connector: MakeMcpConnectorFn` to `CliContext`.
+     - In `Command::Tui { path }`: call `orrery_tui::bridge::run_tui_with_config_home(root, ctx.config_home.clone()).await?`.
+     - In `dispatch_run`: call `(ctx.make_backends)(project, ctx.config_home.as_deref())?`.
+     - In `validate_connect_and_save_mcp` and `McpCmd::Tools`: connect via `(ctx.make_mcp_connector)(store.project_root())?` instead of `(ctx.make_backends)(project)?`, list tools, and call `let _ = transport.shutdown().await;` after listing tools.
+     - Update `test_ctx`, `mock_backends_with_transports`, and existing test closures in `commands.rs` to match the updated `CliContext` and `MakeBackendsFn`.
+
+Must still work:
+  - All existing `orrery-cli` unit tests and `tests/cli_smoke.rs` (including `mcp_add_stdio_http_list_remove`, `mcp_add_unreachable_server_not_saved`, `mcp_tools_lists_mock_tools`, `secret_set_keyutils_prints_reboot_note`, and `tui_action_parity`).
+
+Drops: none
+
+Tests:
+  - `non_secret_commands_do_not_initialize_keyring` (`crates/orrery-cli/src/commands.rs`): builds `CliContext` with `LazySecretStore::new(...)` incrementing an `AtomicUsize` counter and runs `init`, `config show`, `mcp list`, and `workflow show` -> all return `Ok(0)` and the keyring initializer counter remains `0`.
+  - `mcp_add_and_tools_work_without_project_toml_or_backends` (`crates/orrery-cli/src/commands.rs`): in a fresh `TempDir` with no `.orrery/project.toml`, `make_backends` returning `Err` (proving Docker/`Backends` are never invoked), and `make_mcp_connector` returning a `MockMcpConnector` -> `mcp add-stdio` and `mcp tools` both return `Ok(0)` and print the mock tools.
+  - `dispatch_run_propagates_config_home_to_make_backends` (`crates/orrery-cli/src/commands.rs`): sets `ctx.config_home = Some(custom_home)`, captures the `Option<PathBuf>` passed to `make_backends`, and runs `Command::Run` -> captured `config_home` equals `Some(custom_home)`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'LazySecretStore::os_keyring' crates/orrery-cli/src/main.rs && grep -q 'pub type MakeMcpConnectorFn' crates/orrery-cli/src/commands.rs && grep -q 'run_tui_with_config_home' crates/orrery-cli/src/commands.rs && grep -q 'fn non_secret_commands_do_not_initialize_keyring' crates/orrery-cli/src/commands.rs && grep -q 'fn mcp_add_and_tools_work_without_project_toml_or_backends' crates/orrery-cli/src/commands.rs && grep -q 'fn dispatch_run_propagates_config_home_to_make_backends' crates/orrery-cli/src/commands.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 202: Handle `SIGTERM` in `dispatch_run` and `logs --follow`, clean up on stdout write error, and redact pre-engine errors (`BUG-0049`)
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 202: Handle `SIGTERM` in `dispatch_run` and `logs --follow`, run engine cleanup on stdout write errors, and redact pre-engine `dispatch_run` errors (`BUG-0049`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-cli/src/commands.rs
+READ_ONLY_REFS:
+  - crates/orrery-cli/src/commands.rs:929-1035 (dispatch_run)
+  - crates/orrery-cli/src/commands.rs:1240-1272 (dispatch_logs)
+  - crates/orrery-tui/src/bridge.rs:888-904 (Unix SIGTERM pattern)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not modify `orrery-core` or `orrery-tui`.
+
+[PRE_GATE]
+grep -q 'fn dispatch_run_propagates_config_home_to_make_backends' crates/orrery-cli/src/commands.rs
+
+[MUTATION_SPEC]
+Goal: Ensure `orrery run` and `orrery logs --follow` exit cleanly on `SIGTERM` as well as `SIGINT`, `dispatch_run` never drops an active `run_fut` or leaks `signal_task` on stdout write failure (e.g., `BrokenPipe`), and pre-engine `dispatch_run` errors never leak secret patterns to stderr.
+
+Contract & Behavior:
+  1. `SIGTERM` handling (`crates/orrery-cli/src/commands.rs`):
+     - Add a helper `async fn wait_for_shutdown_signal()` that awaits `tokio::signal::ctrl_c()` or, on `#[cfg(unix)]`, `tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())` (installing the Unix `SIGTERM` stream before awaiting so signals are not missed; on `#[cfg(not(unix))]`, awaits `ctrl_c()`).
+     - In `dispatch_run`, use `wait_for_shutdown_signal()` inside `signal_task` to cancel `signal_cancel`.
+     - In `dispatch_logs`, extract `async fn follow_logs_until<F>(follower: &mut LogFollower, ctx: &mut CliContext, poll_interval: Duration, shutdown: F) -> Result<u8> where F: std::future::Future<Output = ()>` and call it from `dispatch_logs` with `Duration::from_millis(500)` and `wait_for_shutdown_signal()`. When `shutdown` resolves, return `Ok(130)`.
+  2. Stdout write-error cleanup in `dispatch_run` (`crates/orrery-cli/src/commands.rs`):
+     - While `run_fut` is active in the `tokio::select!` loop, if `write_stdout_line` returns `Err(write_err)` (for either a `StreamEvent` or a `Lagged` notice): cancel the `CancellationToken`, await `run_fut.as_mut().await` to completion so `WorkflowEngine::run` completes its container/inference/MCP shutdown cleanup, call `signal_task.abort()`, and return `Err(write_err)`.
+     - Guarantee `signal_task.abort()` executes on every exit path after `signal_task` is spawned (including post-loop `try_recv` stdout write errors).
+  3. Pre-engine error redaction in `dispatch_run` (`crates/orrery-cli/src/commands.rs`):
+     - If `ConfigStore::new(project, ctx.config_home.clone())`, `(ctx.make_backends)(project, ctx.config_home.as_deref())`, or `build_engine(&store, backends).await` returns `Err(err)`: redact `render_error(&err)` using `SecretRedactor::new().redact(&render_error(&err))`, write the redacted text to `ctx.err` (mapping write failure to `Error::Io` on `<stderr>`), and return `Ok(exit_code_for(&err))`.
+
+Must still work:
+  - All existing `commands.rs` tests, including `run_error_is_redacted`, `awaiting_operator_run_prints_reason_and_next_steps`, `logs_tail_shows_redacted_lines`, and `tui_action_parity`.
+
+Drops: none
+
+Tests:
+  - `logs_follow_exits_130_on_shutdown_signal` (`crates/orrery-cli/src/commands.rs`): appends a log line to a temp log dir and drives `follow_logs_until` with a `tokio::sync::oneshot` shutdown future -> outputs the appended line and returns `Ok(130)`.
+  - `dispatch_run_stdout_write_error_cancels_and_cleans_up` (`crates/orrery-cli/src/commands.rs`): configures `ctx.out` with a writer returning `io::ErrorKind::BrokenPipe` on the first stream write during an active run with a mock MCP transport tracking `shutdown()` (and a driver that waits on cancellation) -> `dispatch(Command::Run { .. })` returns `Err(Error::Io { .. })` with `BrokenPipe`, and the transport's `shutdown()` was invoked before `dispatch` returned.
+  - `dispatch_run_redacts_pre_engine_errors` (`crates/orrery-cli/src/commands.rs`): sets `ctx.make_backends` to return `Err(Error::Agent { agent_id: "setup".into(), message: "failed with sk-preengine-secret-999 and xoxb-1234567890-abcdef".into() })`, calls `dispatch(Command::Run { .. })` -> returns `Ok(1)`, stderr contains `"[REDACTED]"`, and stderr contains neither `"sk-preengine-secret-999"` nor `"xoxb-1234567890-abcdef"`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'SignalKind::terminate' crates/orrery-cli/src/commands.rs && grep -q 'fn logs_follow_exits_130_on_shutdown_signal' crates/orrery-cli/src/commands.rs && grep -q 'fn dispatch_run_stdout_write_error_cancels_and_cleans_up' crates/orrery-cli/src/commands.rs && grep -q 'fn dispatch_run_redacts_pre_engine_errors' crates/orrery-cli/src/commands.rs
 
 [HALT_INVARIANT]
 Halt immediately after POST_GATE exits 0 and report verification status.

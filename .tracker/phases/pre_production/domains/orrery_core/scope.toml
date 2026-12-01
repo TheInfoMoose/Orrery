@@ -715,3 +715,17 @@ title = "Step-heading count for Phase AD"
 status = "closed"
 severity = "medium"
 created_at = "2026-11-29T02:33:28Z"
+
+[[items.tasks]]
+id = "TASK-0128"
+title = "Step-heading count for Phase AE"
+status = "open"
+severity = "medium"
+created_at = "2026-12-01T03:18:48Z"
+
+[[items.tasks]]
+id = "TASK-0129"
+title = "Add LazySecretStore, Backends::real_with_config_home, and run_tui_with_config_home (BUG-0048)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-01T03:18:49Z"

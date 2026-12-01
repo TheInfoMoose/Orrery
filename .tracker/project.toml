@@ -8,7 +8,7 @@ created_at = "2026-11-19T01:55:52Z"
 [counters]
 bug = 64
 feature = 5
-task = 127
+task = 131
 
 [[phases.registry]]
 id = "pre_production"
@@ -62,6 +62,16 @@ files = [
 ]
 
 [[components.registry]]
+id = "docs"
+name = "docs"
+relative_path = "docs"
+component_type = "custom"
+tech_stack = []
+tags = []
+flags = []
+files = ["docs/codebase-audit-report.md"]
+
+[[components.registry]]
 id = "orrery_cli"
 name = "orrery-cli"
 relative_path = "crates/orrery-cli"
@@ -88,12 +98,14 @@ flags = []
 files = [
     "crates/orrery-core/Cargo.toml",
     "crates/orrery-core/src/checkpoint.rs",
+    "crates/orrery-core/src/cli_stream.rs",
     "crates/orrery-core/src/config.rs",
     "crates/orrery-core/src/docker.rs",
     "crates/orrery-core/src/engine.rs",
     "crates/orrery-core/src/lib.rs",
     "crates/orrery-core/src/llm.rs",
     "crates/orrery-core/src/mcp.rs",
+    "crates/orrery-core/src/phase.rs",
     "crates/orrery-core/src/plan.rs",
     "crates/orrery-core/src/security.rs",
     "crates/orrery-core/src/stream_log.rs",
@@ -130,4 +142,8 @@ component_type = "build_scripts"
 tech_stack = ["shell"]
 tags = []
 flags = []
-files = ["scripts/validate-step.sh"]
+files = [
+    "scripts/neon-dispatch",
+    "scripts/phased-step.sh",
+    "scripts/validate-step.sh",
+]
