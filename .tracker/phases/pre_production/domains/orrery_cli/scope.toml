@@ -197,7 +197,7 @@ created_at = "2026-11-27T03:43:33Z"
 [[items.tasks]]
 id = "TASK-0130"
 title = "Wire lazy keyring, decouple orrery mcp from Docker/project.toml, and propagate CliContext.config_home (BUG-0048)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-01T03:18:49Z"
 
