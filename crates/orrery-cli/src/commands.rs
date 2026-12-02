@@ -18,12 +18,13 @@ use orrery_core::phase::load_run_plan;
 use orrery_core::plan::{ImplementationPlan, StepKind};
 use orrery_core::security::{KeyringBackend, SecretRedactor, SecretStore, SecretValue};
 use orrery_core::stream_log::{LogFollower, StreamEvent, StreamEventKind, tail_log};
+use orrery_core::theme::ThemeSource;
 use orrery_core::{Error, Result};
 use tokio_util::sync::CancellationToken;
 
 use crate::args::{
     AgentCmd, Command, ConfigCmd, GateCmd, HookCmd, InferenceCmd, McpCmd, ProfileCmd, RoleCmd,
-    SecretCmd, WorkflowCmd,
+    SecretCmd, ThemeCmd, WorkflowCmd,
 };
 
 pub type ReadSecretFn = Box<dyn FnMut() -> Result<String>>;
@@ -270,6 +271,7 @@ pub async fn dispatch(command: Command, project: &Path, ctx: &mut CliContext) ->
         Command::Hook { command } => dispatch_hook(command, project, ctx),
         Command::Config { command } => dispatch_config(command, project, ctx),
         Command::Profile { command } => dispatch_profile(command, project, ctx),
+        Command::Theme { command } => dispatch_theme(command, project, ctx),
         Command::Run {
             r#loop,
             cycles,
@@ -543,6 +545,9 @@ fn dispatch_config(command: ConfigCmd, project: &Path, ctx: &mut CliContext) -> 
     let store = ConfigStore::new(project, ctx.config_home.clone())?;
     match command {
         ConfigCmd::Set { key, value } => {
+            if key == "theme" {
+                store.load_theme(&value)?;
+            }
             edit_project(&store, |cfg| cfg.set_field(&key, &value))?;
             write_stdout_line(ctx, &format!("Set {key} = {value}"))?;
             Ok(0)
@@ -634,6 +639,29 @@ fn dispatch_profile(command: ProfileCmd, project: &Path, ctx: &mut CliContext) -
             } else {
                 for name in &names {
                     write_stdout_line(ctx, name)?;
+                }
+            }
+            Ok(0)
+        }
+    }
+}
+
+fn dispatch_theme(command: ThemeCmd, project: &Path, ctx: &mut CliContext) -> Result<u8> {
+    let store = ConfigStore::new(project, ctx.config_home.clone())?;
+    match command {
+        ThemeCmd::List { json } => {
+            let entries = store.list_themes()?;
+            if json {
+                let rendered = serde_json::to_string_pretty(&entries)?;
+                write_stdout_line(ctx, &rendered)?;
+            } else {
+                for entry in &entries {
+                    let source = match entry.source {
+                        ThemeSource::Builtin => "builtin",
+                        ThemeSource::Global => "global",
+                        ThemeSource::Project => "project",
+                    };
+                    write_stdout_line(ctx, &format!("{} ({source})", entry.name))?;
                 }
             }
             Ok(0)
@@ -7030,5 +7058,163 @@ mod tests {
             .await
             .expect("dispatch_run_with_cancel should return Ok(130) on interrupt");
         assert_eq!(code, 130);
+    }
+
+    #[tokio::test]
+    async fn theme_list_plain_and_json_work_without_project_toml() {
+        let project = TempDir::new().expect("project tempdir");
+        let config_home = TempDir::new().expect("config_home tempdir");
+
+        let global_themes = config_home.path().join("orrery").join("themes");
+        std::fs::create_dir_all(&global_themes).expect("create global themes dir");
+        std::fs::write(global_themes.join("alpha.ron"), "()").expect("write global alpha");
+        std::fs::write(global_themes.join("solar.ron"), "()").expect("write global solar");
+
+        let project_themes = project.path().join(".orrery").join("themes");
+        std::fs::create_dir_all(&project_themes).expect("create project themes dir");
+        std::fs::write(project_themes.join("solar.ron"), "()").expect("write project solar");
+        assert!(!project.path().join(".orrery/project.toml").exists());
+
+        let (mut ctx, out, _err) = test_ctx();
+        ctx.config_home = Some(config_home.path().to_path_buf());
+
+        let code = dispatch(
+            Command::Theme {
+                command: ThemeCmd::List { json: false },
+            },
+            project.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("theme list plain should succeed without project.toml");
+        assert_eq!(code, 0);
+        assert_eq!(
+            out.as_string(),
+            "default (builtin)\nalpha (global)\nsolar (project)\n"
+        );
+
+        out.clear();
+        let code = dispatch(
+            Command::Theme {
+                command: ThemeCmd::List { json: true },
+            },
+            project.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("theme list --json should succeed without project.toml");
+        assert_eq!(code, 0);
+
+        let parsed: serde_json::Value =
+            serde_json::from_str(&out.as_string()).expect("valid json output");
+        assert_eq!(
+            parsed,
+            serde_json::json!([
+                { "name": "default", "source": "builtin" },
+                { "name": "alpha", "source": "global" },
+                { "name": "solar", "source": "project" },
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn config_set_theme_validates_persists_and_resets_to_default() {
+        let dir = TempDir::new().expect("tempdir");
+        let (mut ctx, _out, _err) = test_ctx();
+
+        dispatch(
+            Command::Init {
+                path: None,
+                name: Some("theme-demo".to_string()),
+                profile: None,
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("init should succeed");
+
+        let themes_dir = dir.path().join(".orrery").join("themes");
+        std::fs::create_dir_all(&themes_dir).expect("create themes dir");
+        std::fs::write(themes_dir.join("broken.ron"), "not valid ron {{{").expect("write broken");
+        std::fs::write(
+            themes_dir.join("solar.ron"),
+            "(palette: (primary: (255, 176, 0)))",
+        )
+        .expect("write solar");
+
+        let project_toml_path = dir.path().join(".orrery").join("project.toml");
+        let before = std::fs::read_to_string(&project_toml_path).expect("read project.toml");
+
+        let err = dispatch(
+            Command::Config {
+                command: ConfigCmd::Set {
+                    key: "theme".to_string(),
+                    value: "missing".to_string(),
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect_err("missing theme must fail");
+        assert!(matches!(err, Error::Validation { ref field, .. } if field == "theme"));
+        assert_eq!(
+            std::fs::read_to_string(&project_toml_path).expect("read project.toml"),
+            before
+        );
+
+        let err = dispatch(
+            Command::Config {
+                command: ConfigCmd::Set {
+                    key: "theme".to_string(),
+                    value: "broken".to_string(),
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect_err("malformed theme must fail");
+        assert!(matches!(err, Error::RonDe { .. }));
+        assert_eq!(
+            std::fs::read_to_string(&project_toml_path).expect("read project.toml"),
+            before
+        );
+
+        let code = dispatch(
+            Command::Config {
+                command: ConfigCmd::Set {
+                    key: "theme".to_string(),
+                    value: "solar".to_string(),
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("valid theme should succeed");
+        assert_eq!(code, 0);
+
+        let store = ConfigStore::new(dir.path(), Some(test_config_home())).expect("store");
+        assert_eq!(
+            store.load_project().expect("load project").theme.as_deref(),
+            Some("solar")
+        );
+
+        let code = dispatch(
+            Command::Config {
+                command: ConfigCmd::Set {
+                    key: "theme".to_string(),
+                    value: "default".to_string(),
+                },
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("resetting theme to default should succeed");
+        assert_eq!(code, 0);
+        assert_eq!(store.load_project().expect("load project").theme, None);
     }
 }

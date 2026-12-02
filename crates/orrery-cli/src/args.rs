@@ -131,6 +131,10 @@ pub enum Command {
         #[command(subcommand)]
         command: ProfileCmd,
     },
+    Theme {
+        #[command(subcommand)]
+        command: ThemeCmd,
+    },
     Run {
         #[arg(long = "loop")]
         r#loop: bool,
@@ -537,6 +541,14 @@ pub enum ProfileCmd {
     Save {
         name: String,
     },
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum ThemeCmd {
     List {
         #[arg(long)]
         json: bool,
@@ -1098,5 +1110,25 @@ mod tests {
                 "unexpected error kind for {argv:?}: {err}"
             );
         }
+    }
+
+    #[test]
+    fn theme_list_command_parses() {
+        let plain = Cli::try_parse_from(["orrery", "theme", "list"]).expect("parse theme list");
+        assert_eq!(
+            plain.into_command(),
+            Command::Theme {
+                command: ThemeCmd::List { json: false }
+            }
+        );
+
+        let json = Cli::try_parse_from(["orrery", "theme", "list", "--json"])
+            .expect("parse theme list --json");
+        assert_eq!(
+            json.into_command(),
+            Command::Theme {
+                command: ThemeCmd::List { json: true }
+            }
+        );
     }
 }
