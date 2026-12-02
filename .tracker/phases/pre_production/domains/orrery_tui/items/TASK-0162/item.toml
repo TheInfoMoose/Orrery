@@ -1,0 +1,20 @@
+schema_version = 2
+
+[item]
+id = "TASK-0162"
+type = "task"
+title = "Refactor orrery-tui (theme.rs, app.rs, widgets.rs) to render palette, border style, and sanitized header/banner chrome through active Theme"
+status = "open"
+severity = "medium"
+scope_ref = "orrery_tui"
+created_at = "2026-12-02T04:59:00Z"
+updated_at = "2026-12-02T04:59:00Z"
+source_ref = "STEP 229"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

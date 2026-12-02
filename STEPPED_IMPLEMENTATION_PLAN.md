@@ -27,7 +27,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose `PRE_GATE` then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase AG4):** Eliminate phase-staging test breakage from the hardcoded step count in `acceptance_fixture_counts_plan_steps` (`TASK-0156`) and resolve all four Phase AG3 `engine.rs` follow-up bugs before Phase AH: sync in-memory `step_state.last_stage_run` and `step_state.notes` when `enter_awaiting_operator` clears `reset_last_stage_run` and `pending_notes` (`BUG-0078`), permit a persisted one-shot operator recovery retry when `max_step_retries == 0` without breaking forward-stage dispatch or `max_step_retries >= 1` retry counting (`BUG-0079`), preserve `state.awaiting_reason` across `OperatorDecision::Defer` until `defer_step` commits or halts (`BUG-0080`), and run `on_halt` on `HookEvent::StepPass` cancellation and route `HookEvent::StepDefer` `Halt` through the awaiting-operator path with `on_halt` and `wait_for_operator` support (`BUG-0081`).
+**Phase goal (Phase AH):** Support user-customizable RON theme files controlling TUI color palette, border styles, and header/banner chrome (layered from `~/.config/orrery/themes/<name>.ron` and `.orrery/themes/<name>.ron` with symlink containment and built-in amber fallback), refactor `orrery-tui` to render exclusively through the active `Theme` with ANSI/control sanitization, and wire `project.toml` (`theme`), `orrery config set theme <name>`, `orrery theme list`, and a TUI Settings theme picker with full `tui_action_parity`.
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -37,9 +37,11 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 224** | `/goal` | Replace hardcoded total step count in `acceptance_fixture_counts_plan_steps` with structural invariants and add `static_fixture_counts_exact_plan_steps` (`TASK-0156`) | `crates/orrery-core/src/plan.rs` | — |
-| 2 | **STEP 225** | `/boost` | Sync in-memory `step_state.last_stage_run`/`notes` in `enter_awaiting_operator` (`BUG-0078`) and add persisted one-shot `allow_recovery_retry` for `max_step_retries = 0` recovery (`BUG-0079`) | `crates/orrery-core/src/checkpoint.rs`, `crates/orrery-core/src/engine.rs` | STEP 224 |
-| 3 | **STEP 226** | `/boost` | Preserve `awaiting_reason` across `OperatorDecision::Defer` (`BUG-0080`), run `on_halt` on `StepPass` cancel, and route `StepDefer` `Halt` through awaiting-operator with `on_halt` and `wait_for_operator` (`BUG-0081`) | `crates/orrery-core/src/engine.rs` | STEP 225 |
+| 1 | **STEP 227** | `/goal` | Add `ron` dependency, `Error::RonDe`, and `orrery_core::theme` RON schema, parser, and validator | `Cargo.toml`, `Cargo.lock`, `crates/orrery-core/Cargo.toml`, `crates/orrery-core/src/lib.rs`, `crates/orrery-core/src/theme.rs` (NEW) | — |
+| 2 | **STEP 228** | `/goal` | Add `ProjectConfig.theme`, `ProjectProfile.theme`, `SETTABLE_KEYS` `"theme"`, and symlink-safe layered `ConfigStore` theme loader/lister | `crates/orrery-core/src/config.rs` | STEP 227 |
+| 3 | **STEP 229** | `/boost` | Refactor `orrery-tui` (`theme.rs`, `app.rs`, `widgets.rs`) to render palette, border style, and sanitized header/banner chrome through active `Theme` | `crates/orrery-tui/src/theme.rs`, `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` | STEP 228 |
+| 4 | **STEP 230** | `/goal` | Wire CLI `orrery theme list [--json]` and theme validation in `orrery config set theme <name>` | `crates/orrery-cli/src/args.rs`, `crates/orrery-cli/src/commands.rs` | STEP 228 |
+| 5 | **STEP 231** | `/boost` | Wire TUI Settings theme picker, `AppAction::SetTheme`, bridge persistence/reload/rollback/hot-reload, and `tui_action_parity` | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/bridge.rs`, `crates/orrery-cli/src/commands.rs` | STEP 229, STEP 230 |
 
 ### Completed
 
@@ -272,6 +274,9 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 221** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `c584735`; phase review PASS) | `/boost` | Track per-round `Dispatch` allocations for non-Validator stages in `reconstruct_step_history` while preserving full Validator fanout checks (`BUG-0074`) | `crates/orrery-core/src/engine.rs` |
 | **STEP 222** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `a1ef30a`; phase review PASS with follow-ups `BUG-0078`–`BUG-0081`) | `/boost` | Run `on_halt` when `on_step_pass` halts after `PassCheck`/`StepPassHook` `Approve` (`BUG-0075`) and clear `pending_notes`/`reset_last_stage_run` before pre-hook save (`BUG-0076`) | `crates/orrery-core/src/engine.rs` |
 | **STEP 223** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `b2c97d6`; phase review PASS) | `/goal` | Stage rotated and active log reads into local buffers before mutating `self.partial` in `LogFollower` (`BUG-0077`) | `crates/orrery-core/src/stream_log.rs` |
+| **STEP 224** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `09c1245`; phase review PASS) | `/goal` | Replace hardcoded total step count in `acceptance_fixture_counts_plan_steps` with structural invariants and add `static_fixture_counts_exact_plan_steps` (`TASK-0156`) | `crates/orrery-core/src/plan.rs` |
+| **STEP 225** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `1f8fb1c`; phase review PASS with pre-existing follow-ups `BUG-0082`, `BUG-0083`) | `/boost` | Sync in-memory `step_state.last_stage_run`/`notes` in `enter_awaiting_operator` (`BUG-0078`) and add persisted one-shot `allow_recovery_retry` for `max_step_retries = 0` recovery (`BUG-0079`) | `crates/orrery-core/src/checkpoint.rs`, `crates/orrery-core/src/engine.rs` |
+| **STEP 226** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `e1978d8`; phase review PASS) | `/boost` | Preserve `awaiting_reason` across `OperatorDecision::Defer` (`BUG-0080`), run `on_halt` on `StepPass` cancel, and route `StepDefer` `Halt` through awaiting-operator with `on_halt` and `wait_for_operator` (`BUG-0081`) | `crates/orrery-core/src/engine.rs` |
 
 ### Future phases
 
@@ -13113,6 +13118,354 @@ Tests:
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn cancel_during_step_defer_preserves_pass_check_and_step_pass_hook_context' crates/orrery-core/src/engine.rs && grep -q 'fn cancel_during_step_pass_hook_runs_on_halt' crates/orrery-core/src/engine.rs && grep -q 'fn step_defer_hook_halt_runs_on_halt_and_waits_for_operator' crates/orrery-core/src/engine.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+
+### STEP 227: Add `ron` Dependency & `orrery_core::theme` RON Schema, Parser, and Validator
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 227: Add the `ron` workspace dependency, `Error::RonDe`, and `crates/orrery-core/src/theme.rs` providing `ThemeConfig` RON parsing, validation, and built-in amber defaults.
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - Cargo.toml
+  - Cargo.lock
+  - crates/orrery-core/Cargo.toml
+  - crates/orrery-core/src/lib.rs
+  - crates/orrery-core/src/theme.rs (NEW)
+READ_ONLY_REFS:
+  - deny.toml:1-38 (allowed licenses, bans, sources)
+  - crates/orrery-core/src/lib.rs:1-75 (module declarations and Error enum)
+  - crates/orrery-tui/src/theme.rs:1-30 (built-in amber RGB constants, BANNER, COMPACT_HEADER)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Never hand-edit `Cargo.lock`; run `cargo fetch` once after adding `ron` to manifests. Do not add `ratatui` to `orrery-core`.
+
+[PRE_GATE]
+true
+
+[MUTATION_SPEC]
+Goal: `orrery-core` depends on `ron` (passing `cargo deny`), exposes `Error::RonDe`, and defines the validated, ratatui-free `orrery_core::theme` schema whose `ThemeConfig::default()` matches the existing built-in amber palette, plain borders, 9-row banner, and compact header.
+
+Contract & Behavior:
+  1. Dependencies (`Cargo.toml`, `crates/orrery-core/Cargo.toml`, `Cargo.lock`):
+     - Add `ron = "0.12.0"` to `[workspace.dependencies]` in alphabetical order (between `rmcp` and `rpassword`).
+     - Add `ron.workspace = true` to `[dependencies]` in `crates/orrery-core/Cargo.toml` in alphabetical order (between `rmcp` and `secrecy`).
+     - Run `cargo fetch` once so `Cargo.lock` records `ron` and its transitive dependencies cleanly. Verify `cargo deny --offline --locked check` (or `cargo deny --locked check`) exits 0.
+  2. `crates/orrery-core/src/lib.rs`:
+     - Export `pub mod theme;` in alphabetical order (after `stream_log`).
+     - Add `Error::RonDe { path: PathBuf, #[source] source: ron::error::SpannedError }` with display `"RON parse error in {path}"`, matching `Error::TomlDe`.
+  3. `crates/orrery-core/src/theme.rs` (NEW):
+     - Constants:
+       - `pub const BUILTIN_THEME_NAME: &str = "default";`
+       - `pub const MAX_THEME_FILE_BYTES: u64 = 64 * 1024;`
+       - `pub const MAX_COMPACT_HEADER_CHARS: usize = 200;`
+       - `pub const MAX_BANNER_ROWS: usize = 9;`
+       - `pub const MAX_BANNER_ROW_CHARS: usize = 120;`
+       - `pub const DEFAULT_BANNER: [&str; 9]` matching `crates/orrery-tui/src/theme.rs::BANNER` verbatim.
+       - `pub const DEFAULT_COMPACT_HEADER: &str = " -(*)--o---@----O-   O R R E R Y  //  WORKFLOW ORCHESTRATOR";`
+     - Types (all `#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]`; copy types also `Copy`):
+       - `#[serde(transparent)] pub struct RgbColor(pub (u8, u8, u8));` with `pub const fn new(r: u8, g: u8, b: u8) -> Self` and `pub const fn channels(self) -> (u8, u8, u8)`.
+       - `#[derive(Default)] pub enum BorderStyle { #[default] Plain, Rounded, Double, Thick }`.
+       - `#[serde(default, deny_unknown_fields)] pub struct ThemePalette` with fields `bg`, `panel_bg`, `primary`, `bright`, `dim`, `dark`, `alert` (all `RgbColor`). `Default` matches `(0, 0, 0)`, `(12, 8, 0)`, `(255, 176, 0)`, `(255, 216, 102)`, `(153, 99, 0)`, `(92, 58, 0)`, `(255, 85, 0)`.
+       - `#[serde(default, deny_unknown_fields)] pub struct ThemeChrome` with fields `border_style: BorderStyle`, `compact_header: String`, `banner: Vec<String>`. `Default` uses `BorderStyle::Plain`, `DEFAULT_COMPACT_HEADER.to_string()`, and `DEFAULT_BANNER.iter().map(|s| (*s).to_string()).collect()`.
+       - `#[derive(Default)] #[serde(default, deny_unknown_fields)] pub struct ThemeConfig { pub palette: ThemePalette, pub chrome: ThemeChrome }`.
+       - `#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)] #[serde(rename_all = "snake_case")] pub enum ThemeSource { Builtin, Global, Project }`.
+       - `#[derive(Debug, Clone, PartialEq, Eq, Serialize)] pub struct ThemeEntry { pub name: String, pub source: ThemeSource }`.
+     - Methods on `ThemeConfig`:
+       - `pub fn parse_ron(raw: &str, path: &Path) -> Result<Self>`: parses `raw` with `ron::from_str`, maps parse errors to `Error::RonDe { path: path.to_path_buf(), source }`, then runs `config.validate()?` and returns `Ok(config)`.
+       - `pub fn validate(&self) -> Result<()>`:
+         - `chrome.compact_header`: must not be empty/whitespace-only (`trim().is_empty()`), must not contain `'\n'` or `'\r'`, and `chars().count() <= MAX_COMPACT_HEADER_CHARS` (else `Error::Validation { field: "theme.chrome.compact_header", .. }`).
+         - `chrome.banner`: length must be `1..=MAX_BANNER_ROWS`, and every row must not contain `'\n'` or `'\r'` and must have `chars().count() <= MAX_BANNER_ROW_CHARS` (else `Error::Validation { field: "theme.chrome.banner", .. }`).
+
+Must still work:
+  - Existing `orrery-core`, `orrery-tui`, and `orrery-cli` crates compile and pass all tests and `cargo deny --offline --locked check` with zero warnings.
+
+Drops: none
+
+Tests:
+  - `default_theme_matches_amber_palette_and_banner`: `ThemeConfig::default()` -> all 7 RGB triples match existing amber values, `border_style == BorderStyle::Plain`, `compact_header == DEFAULT_COMPACT_HEADER`, `banner` has 9 rows matching `DEFAULT_BANNER`, and `validate()` returns `Ok(())`.
+  - `parse_ron_partial_override_and_border_style`: parses RON specifying only `palette: (primary: (0, 200, 120))` and `chrome: (border_style: Rounded)` -> `primary == RgbColor::new(0, 200, 120)`, `border_style == BorderStyle::Rounded`, and every omitted palette color and header/banner field inherits `ThemeConfig::default()`.
+  - `parse_ron_rejects_unknown_fields_and_invalid_chrome`: verifies (a) unknown RON field returns `Err(Error::RonDe { .. })`, (b) invalid syntax returns `Err(Error::RonDe { .. })`, (c) empty/multiline/overlong `compact_header` returns `Err(Error::Validation { .. })`, and (d) empty `banner`, 10-row `banner`, multiline row, or >120-char row returns `Err(Error::Validation { .. })`.
+  - `parse_ron_roundtrips_default_theme`: serializes `ThemeConfig::default()` with `ron::to_string` and parses back via `ThemeConfig::parse_ron` -> equals `ThemeConfig::default()`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny --offline --locked check && grep -Fq 'ron = "0.12.0"' Cargo.toml && grep -Fq 'pub mod theme;' crates/orrery-core/src/lib.rs && grep -Fq 'RonDe {' crates/orrery-core/src/lib.rs && grep -Fq 'pub struct ThemeConfig' crates/orrery-core/src/theme.rs && grep -Fq 'fn default_theme_matches_amber_palette_and_banner' crates/orrery-core/src/theme.rs && grep -Fq 'fn parse_ron_partial_override_and_border_style' crates/orrery-core/src/theme.rs && grep -Fq 'fn parse_ron_rejects_unknown_fields_and_invalid_chrome' crates/orrery-core/src/theme.rs && grep -Fq 'fn parse_ron_roundtrips_default_theme' crates/orrery-core/src/theme.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 228: Add `ProjectConfig.theme`, `ProjectProfile.theme`, and Layered Symlink-Safe `ConfigStore` Theme Loading & Listing
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 228: Add `theme` to `ProjectConfig`, `SETTABLE_KEYS`, and `ProjectProfile`, and add symlink-contained layered `ConfigStore::load_theme`, `load_theme_or_default`, and `list_themes`.
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/config.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/theme.rs (ThemeConfig, ThemeEntry, ThemeSource, BUILTIN_THEME_NAME, MAX_THEME_FILE_BYTES)
+  - crates/orrery-core/src/config.rs:266-395 (ProjectConfig, SETTABLE_KEYS, default_template, validate_staging)
+  - crates/orrery-core/src/config.rs:696-865 (set_field, ProjectProfile)
+  - crates/orrery-core/src/config.rs:1947-2035 (validate_config_file_id, base_dir_exists, resolve_safe_within_dir)
+  - crates/orrery-core/src/config.rs:2252-2365 (load_skill, load_profile, list_profiles)
+  - crates/orrery-core/src/config.rs:2904-2975 (sorted_toml_entries)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change `CatalogKind` or existing `catalog_entries` output. Do not relax symlink containment or `#[serde(deny_unknown_fields)]`.
+
+[PRE_GATE]
+grep -Fq 'pub struct ThemeConfig' crates/orrery-core/src/theme.rs && grep -Fq 'pub mod theme;' crates/orrery-core/src/lib.rs
+
+[MUTATION_SPEC]
+Goal: Projects can configure and persist `theme` in `project.toml` (and profiles), and `ConfigStore` loads and lists `.ron` themes from `.orrery/themes/` over `<global_dir>/themes/` with full symlink containment, file-type/size bounds, and safe built-in default fallback.
+
+Contract & Behavior:
+  1. `ProjectConfig` (`crates/orrery-core/src/config.rs`):
+     - Add `#[serde(default, skip_serializing_if = "Option::is_none")] pub theme: Option<String>` (initialized to `None` in `ProjectConfig::default_template`). Existing `project.toml` files without `theme` continue to deserialize cleanly and omit `theme` on serialization when `None`.
+     - Update `SETTABLE_KEYS` from `[&str; 11]` to `[&str; 12]`, adding `"theme"`. Update `set_field_known_keys` test to assert `SETTABLE_KEYS.len() == 12`.
+     - In `ProjectConfig::set_field("theme", value)`:
+       - If `value == BUILTIN_THEME_NAME` (`"default"`), set `self.theme = None`.
+       - Otherwise validate `validate_config_file_id(value, "theme")?` and set `self.theme = Some(value.to_string())`.
+       - Empty, whitespace, dot-prefixed, or path-traversing values fail without mutating `self.theme`.
+     - In `ProjectConfig::validate_staging`: if `let Some(ref theme) = self.theme`, validate `validate_config_file_id(theme, "theme")?`.
+  2. `ProjectProfile` (`crates/orrery-core/src/config.rs`):
+     - Add `#[serde(default, skip_serializing_if = "Option::is_none")] pub theme: Option<String>`.
+     - `ProjectProfile::from_project` copies `cfg.theme.clone()`.
+     - `ProjectProfile::apply` sets `cfg.theme = if v == BUILTIN_THEME_NAME { None } else { Some(v.clone()) }` when `self.theme` is `Some(v)`.
+     - Update existing test `ProjectProfile { .. }` struct literals in `config.rs` with `theme: None`.
+  3. `ConfigStore` theme API (`crates/orrery-core/src/config.rs`):
+     - `pub fn load_theme(&self, name: &str) -> Result<ThemeConfig>`:
+       - If `name == BUILTIN_THEME_NAME`, return `Ok(ThemeConfig::default())` immediately (built-in fallback cannot be broken by on-disk files).
+       - Validate `validate_config_file_id(name, "theme")?`.
+       - Relative path: `themes/<name>.ron`. Check `.orrery/themes/<name>.ron` first (when `base_dir_exists(&self.orrery_dir())?`), then `<global_dir>/themes/<name>.ron` (when `self.global_dir()` exists and `base_dir_exists(&global_dir)?`).
+       - Each lookup resolves through `resolve_safe_within_dir(base_dir, &rel, "themes")?`, rejects non-regular files (directories/FIFOs) with `Error::Validation`, enforces `MAX_THEME_FILE_BYTES` (both metadata length and bounded `Read::take(MAX_THEME_FILE_BYTES + 1)` returning `Error::Validation` if exceeded), and parses via `ThemeConfig::parse_ron`.
+       - Missing in both locations returns `Err(Error::Validation { field: "theme", message: format!("theme '{name}' not found in .orrery/themes/ or the global themes directory") })`.
+       - A broken/escaping/malformed project theme returns its error directly rather than silently falling through to global.
+     - `pub fn load_theme_or_default(&self, name: Option<&str>) -> (ThemeConfig, Option<String>)`:
+       - If `name` is `None` or `Some(BUILTIN_THEME_NAME)`, returns `(ThemeConfig::default(), None)`.
+       - Otherwise calls `self.load_theme(theme_name)`: on `Ok(cfg)` returns `(cfg, None)`; on `Err(err)` returns `(ThemeConfig::default(), Some(format!("theme '{theme_name}' failed to load; using default: {}", crate::render_error(&err))))`.
+     - `pub fn list_themes(&self) -> Result<Vec<ThemeEntry>>`:
+       - Lists `.ron` entries from `<global_dir>/themes/` and `.orrery/themes/` using symlink-contained directory scanning (generalizing `sorted_toml_entries` to accept extension `"toml"` / `"ron"` with identical containment checks).
+       - Ignores dot-prefixed entries, invalid file IDs, and `"default.ron"`.
+       - Deduplicates by `name` with `ThemeSource::Project` overriding `ThemeSource::Global`, sorted alphabetically by `name`, with `ThemeEntry { name: "default".into(), source: ThemeSource::Builtin }` always first.
+
+Must still work:
+  - All existing `config.rs` tests including `catalog_entries_report_sources`, `catalog_entries_classifies_global_project_and_override`, symlink-containment tests (`BUG-0038`), `ProjectProfile` round-trip tests, and existing `project.toml` files without `theme`.
+
+Drops: none
+
+Tests:
+  - `theme_config_field_set_and_validate`: `ProjectConfig::set_field("theme", "solar")` sets `Some("solar")`, `"default"` resets to `None`, `"../escape"` / `""` / `".hidden"` fail; `validate_staging()` rejects `theme = Some("../escape")`; `ProjectProfile::from_project` + `apply` preserves `theme`.
+  - `load_theme_layers_project_over_global_and_builtin_default`: `"default"` returns built-in even if `default.ron` exists; global-only theme loads from `<global>/themes/<name>.ron`; same-named project theme in `.orrery/themes/<name>.ron` overrides global.
+  - `load_theme_rejects_symlink_escape_and_oversized_file`: symlink in `.orrery/themes/escape.ron` pointing outside `.orrery/` returns `Err(Error::PathTraversal { .. })`; symlinked `.orrery/themes` dir pointing outside fails with `PathTraversal`; file exceeding `MAX_THEME_FILE_BYTES` returns `Err(Error::Validation { .. })`; broken project theme fails without falling back to global in `load_theme`.
+  - `load_theme_or_default_falls_back_on_missing_malformed_or_escape`: returns `(ThemeConfig::default(), Some(warn))` with descriptive warning for missing, malformed RON, and symlink-escaping themes, and `(ThemeConfig::default(), None)` for `None` / `Some("default")`.
+  - `list_themes_merges_builtin_global_and_project`: returns `default (Builtin)` first, followed by sorted global and project themes with project overriding global on duplicate name and ignoring `default.ron`, and returns `PathTraversal` if a theme directory contains an escaping symlink.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'pub theme: Option<String>' crates/orrery-core/src/config.rs && grep -Fq 'pub fn load_theme(' crates/orrery-core/src/config.rs && grep -Fq 'pub fn load_theme_or_default(' crates/orrery-core/src/config.rs && grep -Fq 'pub fn list_themes(' crates/orrery-core/src/config.rs && grep -Fq 'fn theme_config_field_set_and_validate' crates/orrery-core/src/config.rs && grep -Fq 'fn load_theme_layers_project_over_global_and_builtin_default' crates/orrery-core/src/config.rs && grep -Fq 'fn load_theme_rejects_symlink_escape_and_oversized_file' crates/orrery-core/src/config.rs && grep -Fq 'fn load_theme_or_default_falls_back_on_missing_malformed_or_escape' crates/orrery-core/src/config.rs && grep -Fq 'fn list_themes_merges_builtin_global_and_project' crates/orrery-core/src/config.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 229: Refactor `orrery-tui` to Render Palette, Border Styles, and Sanitized Header Chrome Through Active `Theme`
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 229: Add ratatui `Theme` built from `ThemeConfig`, store active `theme`/`available_themes`/`theme_warning` on `App`, and refactor `widgets.rs` to render all palette colors, border styles, and sanitized header/banner chrome through `app.theme`.
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/theme.rs
+  - crates/orrery-tui/src/app.rs
+  - crates/orrery-tui/src/widgets.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/theme.rs (ThemeConfig, ThemePalette, ThemeChrome, BorderStyle, RgbColor, BUILTIN_THEME_NAME, DEFAULT_BANNER)
+  - crates/orrery-tui/src/layout.rs:1-80 (MIN_WIDTH, MIN_HEIGHT, BANNER_MIN_HEIGHT, UiLayoutRegions)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not add new `AppAction` or `SelectorKind` variants in this step (handled in STEP 231). Do not remove or alter the values of the existing public constants/functions in `theme.rs` (`BG_BLACK`, `PANEL_BG`, `AMBER_*`, `BANNER`, `COMPACT_HEADER`, `banner_line`, `base_block`, `focused_block`, `alert_block`, `muted`, `highlight`).
+
+[PRE_GATE]
+grep -Fq 'pub fn load_theme_or_default(' crates/orrery-core/src/config.rs
+
+[MUTATION_SPEC]
+Goal: Every visual element of the TUI (backgrounds, text, borders, border types, status badges, modals, compact header, and full banner) renders strictly from `app.theme`, with zero visual change for `Theme::default()` and full ANSI/C0/C1 sanitization on custom header/banner chrome.
+
+Contract & Behavior:
+  1. `crates/orrery-tui/src/theme.rs`:
+     - Preserve all existing public constants and free functions (`BG_BLACK`, `PANEL_BG`, `AMBER_PRIMARY`, `AMBER_BRIGHT`, `AMBER_DIM`, `AMBER_DARK`, `AMBER_ALERT`, `BANNER`, `COMPACT_HEADER`, `banner_line`, `base_block`, `focused_block`, `alert_block`, `muted`, `highlight`) with identical values and behavior.
+     - Add `#[derive(Debug, Clone, PartialEq, Eq)] pub struct Theme` with:
+       - `pub fn from_config(config: &orrery_core::theme::ThemeConfig) -> Self` and `impl Default for Theme` (matching `Theme::from_config(&ThemeConfig::default())`).
+       - Color accessors returning `ratatui::style::Color`: `bg()`, `panel_bg()`, `primary()`, `bright()`, `dim()`, `dark()`, `alert()`, and `panel_bg_for(&self, focused: bool) -> Color`.
+       - Chrome accessors: `border_type(&self) -> ratatui::widgets::BorderType` (`Plain -> Plain`, `Rounded -> Rounded`, `Double -> Double`, `Thick -> Thick`), `compact_header(&self) -> &str`, `banner_rows(&self) -> &[String]`.
+       - Widget/style helpers: `base_block(&self) -> Block<'static>`, `focused_block(&self) -> Block<'static>`, `alert_block(&self) -> Block<'static>` (all applying `.borders(Borders::ALL).border_type(self.border_type())`), `muted(&self) -> Style`, `highlight(&self) -> Style`.
+       - `pub fn banner_line(&self, row: usize) -> Line<'static>`: when the theme uses the built-in 9-row banner, colors star rows (`dark`), letter columns (`primary`), planet/orbit glyphs (`bright`), and remaining characters (`dim`) on `self.bg()` identically to `banner_line(row)` under the active palette; when using a custom banner, renders the sanitized row text in `Style::default().fg(self.primary()).bg(self.bg())`.
+     - Sanitize `compact_header` and every `banner` row during `Theme::from_config` using the shared ANSI/CSI/OSC/ESC + C0/C1 single-line sanitizer (shared `pub(crate)` helper with `widgets.rs`, no duplicated sanitizer logic).
+  2. `crates/orrery-tui/src/app.rs`:
+     - Add `pub theme: Theme`, `pub available_themes: Vec<String>`, and `pub theme_warning: Option<String>` to `App`.
+     - Initialize in `App::new` to `Theme::default()`, `vec![orrery_core::theme::BUILTIN_THEME_NAME.to_string()]`, and `None`.
+     - In `App::refresh_warnings`: after computing config validation warnings/error, if `let Some(warn) = &self.theme_warning`, include `warn.clone()` in `self.warnings`.
+  3. `crates/orrery-tui/src/widgets.rs`:
+     - Thread `&app.theme` into every rendering path (`render`, `render_too_small`, `render_header`, `render_top_menu`, `render_steps_panel`, `render_stage_canvas`, `render_stage_column`, `render_live_stream`, `render_footer_menu`, `render_modal`, `settings_paragraph`, `help_paragraph`, `render_selector_modal`, `modal_scroll_max`) so no production rendering path hardcodes `AMBER_*`, `BG_BLACK`, `PANEL_BG`, `BANNER`, `COMPACT_HEADER`, or the free `base_block`/`focused_block`/`alert_block`/`muted`/`highlight`/`banner_line` functions.
+     - `render_header`:
+       - Full banner mode (`full_banner && inner.height >= 9`): renders `0..app.theme.banner_rows().len()` via `app.theme.banner_line(row)` with `Style::default().fg(app.theme.primary()).bg(app.theme.bg())`.
+       - Compact header mode: uses `app.theme.compact_header()`, computes width via `display_width`, truncates the left header text to at most `inner_w.saturating_sub(badge_len)` display columns (by character/display-width boundary, never slicing mid-char and never panicking), pads with spaces, and keeps the status badge visible at the right even at `80x24` with a 200-char custom header.
+     - `settings_paragraph`: display `Theme: <active theme name>` (where active name is `app.config.theme.as_deref().unwrap_or(BUILTIN_THEME_NAME)` passed through `sanitize_single_line`) right after the `Hooks:` line and before the close-hint line.
+
+Must still work:
+  - Every existing `theme::tests::*`, `widgets::tests::*` (including `every_cell_uses_palette_bg`, `settings_lists_mcp_servers`, `settings_modal_lists_step_defer_hook`, `banner_matches_spec_block`, and all ANSI sanitization tests), `app::tests::*`, and `bridge::tests::*` passes unmodified.
+
+Drops: none
+
+Tests:
+  - `default_theme_matches_builtin_constants_and_banner` (`crates/orrery-tui/src/theme.rs`): `Theme::default()` colors match `BG_BLACK`/`PANEL_BG`/`AMBER_*`, `border_type() == BorderType::Plain`, `compact_header() == COMPACT_HEADER`, and `Theme::default().banner_line(r)` equals `banner_line(r)` for all `r` in `0..=9`.
+  - `custom_theme_maps_palette_border_and_sanitizes_chrome` (`crates/orrery-tui/src/theme.rs`): builds `Theme` from custom `ThemeConfig` with custom RGB palette, `BorderStyle::Rounded`/`Double`/`Thick`, ANSI/C0/C1 sequences in `compact_header` and custom `banner` -> asserts RGB colors, `BorderType` mapping, stripped ESC/control chars, and custom banner line rendering.
+  - `custom_theme_renders_palette_border_and_sanitized_chrome` (`crates/orrery-tui/src/widgets.rs`): renders `App` with custom RGB palette, `BorderStyle::Rounded`, 120-char ANSI-injected `compact_header`, and 3-row ANSI-injected custom `banner`: (a) at `80x24`, asserts header contains `[IDLE]` badge and sanitized text with zero `\x1b` bytes, panel corners use `'╭'` (`BorderType::Rounded`), and cells use custom `bg`/`panel_bg`/`primary` RGB colors; (b) at `120x40`, asserts custom 3-row banner renders inside `regions.header` with custom `primary`/`bg` colors and zero `\x1b` bytes; (c) Settings modal displays `Theme: solar` when `app.config.theme = Some("solar".into())` and shows `app.theme_warning` in `Warnings:`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'pub struct Theme' crates/orrery-tui/src/theme.rs && grep -Fq 'pub fn from_config(' crates/orrery-tui/src/theme.rs && grep -Fq 'pub theme: Theme' crates/orrery-tui/src/app.rs && grep -Fq 'pub available_themes: Vec<String>' crates/orrery-tui/src/app.rs && grep -Fq 'fn default_theme_matches_builtin_constants_and_banner' crates/orrery-tui/src/theme.rs && grep -Fq 'fn custom_theme_maps_palette_border_and_sanitizes_chrome' crates/orrery-tui/src/theme.rs && grep -Fq 'fn custom_theme_renders_palette_border_and_sanitized_chrome' crates/orrery-tui/src/widgets.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 230: Wire CLI `orrery theme list [--json]` and Theme Validation in `orrery config set theme <name>`
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 230: Add `orrery theme list [--json]` to CLI argument parsing and dispatch, and validate configured theme existence/syntax in `orrery config set theme <name>`.
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-cli/src/args.rs
+  - crates/orrery-cli/src/commands.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/theme.rs (ThemeEntry, ThemeSource, BUILTIN_THEME_NAME)
+  - crates/orrery-core/src/config.rs (ConfigStore::load_theme, ConfigStore::list_themes, ProjectConfig::set_field)
+  - crates/orrery-cli/src/args.rs:76-140, 523-560 (Command, ConfigCmd, ProfileCmd)
+  - crates/orrery-cli/src/commands.rs:265-285, 542-645 (dispatch, dispatch_config, dispatch_profile)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not require `.orrery/project.toml`, Docker, or OS keyring for `orrery theme list`.
+
+[PRE_GATE]
+grep -Fq 'pub fn list_themes(' crates/orrery-core/src/config.rs
+
+[MUTATION_SPEC]
+Goal: Operators can list available themes (built-in, global, and project) via `orrery theme list [--json]` and select or reset a project's theme via `orrery config set theme <name>` with immediate validation before saving `project.toml`.
+
+Contract & Behavior:
+  1. `crates/orrery-cli/src/args.rs`:
+     - Add `Theme { #[command(subcommand)] command: ThemeCmd }` variant to `Command`.
+     - Add `#[derive(Debug, Clone, PartialEq, Eq, Subcommand)] pub enum ThemeCmd { List { #[arg(long)] json: bool } }`.
+  2. `crates/orrery-cli/src/commands.rs`:
+     - Route `Command::Theme { command } => dispatch_theme(command, project, ctx)` in `dispatch`.
+     - `dispatch_theme`:
+       - Constructs `ConfigStore::new(project, ctx.config_home.clone())?` and calls `store.list_themes()?` (succeeds even when `.orrery/project.toml` does not exist).
+       - For `json == true`: prints `serde_json::to_string_pretty(&entries)?` to `ctx.out`.
+       - For `json == false`: prints one line per entry formatted as `"{name} ({source})"` where `source` is `"builtin"`, `"global"`, or `"project"`.
+       - Returns `Ok(0)`.
+     - `dispatch_config` (`ConfigCmd::Set { key, value }`):
+       - When `key == "theme"`, validate via `store.load_theme(&value)?` before calling `edit_project(&store, |cfg| cfg.set_field(&key, &value))?` so missing, malformed, or symlink-escaping theme files fail cleanly without modifying `project.toml`. (`"default"` passes `load_theme` and clears `cfg.theme` to `None`.)
+
+Must still work:
+  - All existing `args::tests::*`, `commands::tests::*` (including `tui_action_parity`, `config set`/`show`, `profile list`), and `cli_smoke.rs` tests pass unmodified.
+
+Drops: none
+
+Tests:
+  - `theme_list_command_parses` (`crates/orrery-cli/src/args.rs`): `orrery theme list` and `orrery theme list --json` parse into `Command::Theme { command: ThemeCmd::List { json } }`.
+  - `theme_list_plain_and_json_work_without_project_toml` (`crates/orrery-cli/src/commands.rs`): in an uninitialized `TempDir` with a global theme and a project `.orrery/themes/` override theme, `dispatch` for `theme list` prints `default (builtin)` plus sorted global/project entries (project overriding global), and `theme list --json` outputs valid JSON matching those `ThemeEntry` records.
+  - `config_set_theme_validates_persists_and_resets_to_default` (`crates/orrery-cli/src/commands.rs`): in an initialized project, `config set theme missing` and `config set theme broken` (malformed RON) fail and leave `project.toml` unchanged; `config set theme solar` (valid `.orrery/themes/solar.ron`) succeeds and persists `theme = "solar"`; `config set theme default` succeeds and clears `theme` (`None`) in `project.toml`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'pub enum ThemeCmd' crates/orrery-cli/src/args.rs && grep -Fq 'fn dispatch_theme(' crates/orrery-cli/src/commands.rs && grep -Fq 'fn theme_list_command_parses' crates/orrery-cli/src/args.rs && grep -Fq 'fn theme_list_plain_and_json_work_without_project_toml' crates/orrery-cli/src/commands.rs && grep -Fq 'fn config_set_theme_validates_persists_and_resets_to_default' crates/orrery-cli/src/commands.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 231: Wire TUI Settings Theme Picker, `AppAction::SetTheme`, Bridge Persistence/Hot-Reload, and `tui_action_parity`
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 231: Add the TUI Settings theme selector (`t` -> `SelectorKind::Theme` -> `AppAction::SetTheme`), wire bridge load/save/rollback/edit-lock/hot-reload for themes, and update `tui_action_parity`.
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/app.rs
+  - crates/orrery-tui/src/widgets.rs
+  - crates/orrery-tui/src/bridge.rs
+  - crates/orrery-cli/src/commands.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/theme.rs (ThemeConfig, ThemeEntry, BUILTIN_THEME_NAME)
+  - crates/orrery-core/src/config.rs (ConfigStore::load_theme, load_theme_or_default, list_themes)
+  - crates/orrery-tui/src/theme.rs (Theme::from_config)
+  - crates/orrery-cli/src/commands.rs:4396-4525 (cli_equivalent, tui_action_parity)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not allow theme edits while a workflow run is active. Do not corrupt `app.theme` or `project.toml` when loading or saving a theme fails.
+
+[PRE_GATE]
+grep -Fq 'pub theme: Theme' crates/orrery-tui/src/app.rs && grep -Fq 'pub enum ThemeCmd' crates/orrery-cli/src/args.rs
+
+[MUTATION_SPEC]
+Goal: Operators can select and persist themes directly from the TUI Settings modal (`t`), TUI startup and idle reloads automatically load layered themes (or fall back safely with a warning), theme file edits hot-reload while idle, and `tui_action_parity` verifies CLI parity for `AppAction::SetTheme`.
+
+Contract & Behavior:
+  1. `crates/orrery-tui/src/app.rs`:
+     - Add `SelectorKind::Theme` to `SelectorKind`.
+     - Add `AppAction::SetTheme(String)` to `AppAction`.
+     - In `Modal::Settings` key handling: on `KeyCode::Char('t')`:
+       - If `self.block_edit_while_running()` returns `true`, do not open the selector (returns `Vec::new()` with `status_message` set to `EDIT_BLOCKED_WHILE_RUNNING`).
+       - Otherwise build `options = if self.available_themes.is_empty() { vec![BUILTIN_THEME_NAME.to_string()] } else { self.available_themes.clone() }`, compute `index` as the position matching `self.config.theme.as_deref().unwrap_or(BUILTIN_THEME_NAME)` (defaulting to `0`), reset `self.settings_scroll = 0`, and set `self.modal = Modal::Selector(Selector { stage: 0, slot: 0, kind: SelectorKind::Theme, options, index })`.
+     - In `apply_selector_choice`: for `SelectorKind::Theme`, set `self.config.theme = if option == BUILTIN_THEME_NAME { None } else { Some(option.clone()) }`, call `self.refresh_warnings()`, and return `vec![AppAction::SetTheme(option)]`.
+  2. `crates/orrery-tui/src/widgets.rs`:
+     - In `render_selector_modal`: handle `SelectorKind::Theme` with modal title `" Select Theme "`.
+     - In `settings_paragraph`: update the dim hint line to `"Press t to change theme; Esc, Enter, or q to close"`.
+  3. `crates/orrery-tui/src/bridge.rs`:
+     - `merge_action_into`: add `AppAction::SetTheme(_) => { disk.theme = edited.theme.clone(); }`.
+     - `EngineController::handle`: handle `AppAction::SetTheme(name)`:
+       - If `self.has_running_task()`, call `self.restore_config_from_disk(app)`, set `app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into())`, and return `Ok(())`.
+       - Load and validate the chosen theme via `self.store.load_theme(name)`: on `Err(err)`, call `self.restore_config_from_disk(app)` and return `Err(err)` without writing `project.toml` or changing `app.theme`.
+       - Persist via `self.save_merged(action, app)?` (on save failure, `save_merged` rolls back `app.config` and `app.theme` remains unchanged).
+       - On success, apply `app.theme = Theme::from_config(&theme_cfg)`, clear `app.theme_warning = None`, call `app.refresh_warnings()`, and set `app.status_message = Some(format!("Theme set to {name}"))`.
+     - `load_initial_app` and `reload_app_from_disk`:
+       - Populate `available_themes` from `store.list_themes()` (extracting entry names; on error fall back to `vec![BUILTIN_THEME_NAME.to_string()]` and keep the error string as fallback warning if none exists).
+       - Resolve active theme via `store.load_theme_or_default(app.config.theme.as_deref())`, set `app.theme = Theme::from_config(&theme_cfg)`, store `app.theme_warning = theme_warn.clone()`, call `app.refresh_warnings()`, and if `app.status_message.is_none()` set `app.status_message = theme_warn`.
+       - Copy `app.theme`, `app.available_themes`, and `app.theme_warning` in `reload_app_from_disk`.
+     - `disk_stamp`: include `orrery.join("themes")` and `global.join("themes")` in `push_dir_stamps` so editing or adding `.ron` themes on disk triggers idle hot-reload.
+  4. `crates/orrery-cli/src/commands.rs`:
+     - In `cli_equivalent`: map `AppAction::SetTheme(name) => Some(vec!["orrery".into(), "config".into(), "set".into(), "theme".into(), name.clone()])`.
+     - In `tui_action_parity`: include `AppAction::SetTheme("solar".to_string())` in `actions`.
+
+Must still work:
+  - `tui_action_parity` passes for every `AppAction` variant.
+  - All existing `app::tests::*`, `widgets::tests::*`, and `bridge::tests::*` (edit locking, rollback on read-only `.orrery`, offline reload, `every_cell_uses_palette_bg`) continue to pass.
+
+Drops: none
+
+Tests:
+  - `settings_theme_picker_opens_selects_and_blocks_while_running` (`crates/orrery-tui/src/app.rs`): with `available_themes = ["default", "solar"]` and `Modal::Settings` open: (a) while `RunStatus::Running`, pressing `'t'` sets `EDIT_BLOCKED_WHILE_RUNNING` and does not open `Selector`; (b) while `RunStatus::Idle`, pressing `'t'` opens `Modal::Selector` with `SelectorKind::Theme` at index 0, `Down` + `Enter` closes the modal, sets `app.config.theme == Some("solar")`, and returns `vec![AppAction::SetTheme("solar".into())]`; selecting `"default"` clears `app.config.theme` to `None`.
+  - `theme_selector_renders_at_min_size_with_long_name` (`crates/orrery-tui/src/widgets.rs`): at `80x24` with `Modal::Selector` (`SelectorKind::Theme`) containing `"default"` and a 60-char ANSI-injected theme name, renders `" Select Theme "` inside `centered_modal_rect(area)` with selection marker `> ` visible and zero `\x1b` bytes.
+  - `set_theme_persists_reloads_rolls_back_and_blocks_while_running` (`crates/orrery-tui/src/bridge.rs`): tests `EngineController::handle(&AppAction::SetTheme(...), &mut app)` for (a) valid `.orrery/themes/solar.ron` persists `theme = "solar"` to `project.toml`, updates `app.theme`, and clears `app.theme_warning`; (b) malformed `.ron` rolls back `app.config.theme` and leaves `app.theme` and `project.toml` untouched; (c) read-only `.orrery` save failure rolls back `app.config.theme` and leaves `app.theme` unchanged; (d) running task blocks edit with `EDIT_BLOCKED_WHILE_RUNNING`; (e) `disk_stamp` changes when `.orrery/themes/solar.ron` is modified.
+  - `load_initial_app_falls_back_to_default_on_broken_theme` (`crates/orrery-tui/src/bridge.rs`): when `project.toml` names a malformed or missing theme, `load_initial_app` succeeds with `app.theme == Theme::default()`, populates `app.theme_warning.is_some()`, and includes the warning in `app.warnings`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'SetTheme(String)' crates/orrery-tui/src/app.rs && grep -Fq 'SelectorKind::Theme' crates/orrery-tui/src/widgets.rs && grep -Fq 'AppAction::SetTheme(' crates/orrery-tui/src/bridge.rs && grep -Fq 'AppAction::SetTheme(' crates/orrery-cli/src/commands.rs && grep -Fq 'fn settings_theme_picker_opens_selects_and_blocks_while_running' crates/orrery-tui/src/app.rs && grep -Fq 'fn theme_selector_renders_at_min_size_with_long_name' crates/orrery-tui/src/widgets.rs && grep -Fq 'fn set_theme_persists_reloads_rolls_back_and_blocks_while_running' crates/orrery-tui/src/bridge.rs && grep -Fq 'fn load_initial_app_falls_back_to_default_on_broken_theme' crates/orrery-tui/src/bridge.rs
 
 [HALT_INVARIANT]
 Halt immediately after POST_GATE exits 0 and report verification status.
