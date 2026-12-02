@@ -18,7 +18,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Planning files:** `ORRERY_TECHNICAL_SPECIFICATION.md`, `Orrery_Initial.md`
 
-**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number, and Step 6's acceptance test counts the `### STEP ` headings in this file (223). Never add, remove or renumber a step heading without updating that test and the spec in the same change. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
+**How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number (reconciled in Phase AJ), and `acceptance_fixture_counts_plan_steps` validates structural invariants of `### STEP ` headings in this file (`>= 223` baseline floor, contiguous `1..=plan.steps.len()`, matching IDs, non-empty bodies, and `completed_ids` membership). Never remove or renumber an existing step heading. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
 - **Hydrogen (`project-plan` / `phase-plan` / `phase-review`, fresh session per role):** plans the roadmap (`project-plan`), writes one phase at a time as behavior/interface/test contract steps with real-dependency `PRE_GATE`s (`phase-plan`, never pre-writing function bodies), and runs an independent code-first review at phase end (`phase-review`).
@@ -27,7 +27,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose `PRE_GATE` then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase AG3):** Resolve all four Phase AG2 review follow-up bugs before Phase AH: preserve valid subset-allocated non-Validator stage turns in `reconstruct_step_history` while keeping full Validator fanout checks (`BUG-0074`), run `on_halt` when `on_step_pass` halts after `PassCheck` or `StepPassHook` `Approve` (`BUG-0075`), clear `pending_notes` and `reset_last_stage_run` before the pre-`run_halt_hook` checkpoint save in `enter_awaiting_operator` (`BUG-0076`), and stage rotated and active reads into local buffers in `LogFollower::poll` and `drain_current_file` before mutating `self.partial` (`BUG-0077`).
+**Phase goal (Phase AG4):** Eliminate phase-staging test breakage from the hardcoded step count in `acceptance_fixture_counts_plan_steps` (`TASK-0156`) and resolve all four Phase AG3 `engine.rs` follow-up bugs before Phase AH: sync in-memory `step_state.last_stage_run` and `step_state.notes` when `enter_awaiting_operator` clears `reset_last_stage_run` and `pending_notes` (`BUG-0078`), permit a persisted one-shot operator recovery retry when `max_step_retries == 0` without breaking forward-stage dispatch or `max_step_retries >= 1` retry counting (`BUG-0079`), preserve `state.awaiting_reason` across `OperatorDecision::Defer` until `defer_step` commits or halts (`BUG-0080`), and run `on_halt` on `HookEvent::StepPass` cancellation and route `HookEvent::StepDefer` `Halt` through the awaiting-operator path with `on_halt` and `wait_for_operator` support (`BUG-0081`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -37,10 +37,9 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 220** | `/goal` | Step-heading count for Phase AG3 | `crates/orrery-core/src/plan.rs` | — |
-| 2 | **STEP 221** | `/boost` | Track per-round `Dispatch` allocations for non-Validator stages in `reconstruct_step_history` while preserving full Validator fanout checks (`BUG-0074`) | `crates/orrery-core/src/engine.rs` | STEP 220 |
-| 3 | **STEP 222** | `/boost` | Run `on_halt` when `on_step_pass` halts after `PassCheck`/`StepPassHook` `Approve` (`BUG-0075`) and clear `pending_notes`/`reset_last_stage_run` before pre-hook save (`BUG-0076`) | `crates/orrery-core/src/engine.rs` | STEP 221 |
-| 4 | **STEP 223** | `/goal` | Stage rotated and active log reads into local buffers before mutating `self.partial` in `LogFollower` (`BUG-0077`) | `crates/orrery-core/src/stream_log.rs` | STEP 220 |
+| 1 | **STEP 224** | `/goal` | Replace hardcoded total step count in `acceptance_fixture_counts_plan_steps` with structural invariants and add `static_fixture_counts_exact_plan_steps` (`TASK-0156`) | `crates/orrery-core/src/plan.rs` | — |
+| 2 | **STEP 225** | `/boost` | Sync in-memory `step_state.last_stage_run`/`notes` in `enter_awaiting_operator` (`BUG-0078`) and add persisted one-shot `allow_recovery_retry` for `max_step_retries = 0` recovery (`BUG-0079`) | `crates/orrery-core/src/checkpoint.rs`, `crates/orrery-core/src/engine.rs` | STEP 224 |
+| 3 | **STEP 226** | `/boost` | Preserve `awaiting_reason` across `OperatorDecision::Defer` (`BUG-0080`), run `on_halt` on `StepPass` cancel, and route `StepDefer` `Halt` through awaiting-operator with `on_halt` and `wait_for_operator` (`BUG-0081`) | `crates/orrery-core/src/engine.rs` | STEP 225 |
 
 ### Completed
 
@@ -269,6 +268,10 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 217** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `781dd4d`; phase review CONDITIONAL PASS with follow-up `BUG-0075`) | `/boost` | Transition interrupted or halted `on_step_pass` hooks to `AwaitingOperator` on cancel so hooks are not skipped on resume (`BUG-0056`) | `crates/orrery-core/src/engine.rs` |
 | **STEP 218** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `55d4dcc`; phase review PASS with follow-up `BUG-0077`) | `/goal` | Fix `PATHEXT` precedence and entry filtering (`BUG-0068`) and `LogFollower::poll` rotation-gap duplication (`BUG-0069`) | `crates/orrery-core/src/mcp.rs`, `crates/orrery-core/src/stream_log.rs` |
 | **STEP 219** | **COMPLETED** (2026-12-01, phased via Orrery, restaged: host `check` PASS, commit `0b95698`; phase review PASS) | `/goal` | Reconcile checkpoint against current plan in CLI `dispatch_operator_decision` (`BUG-0071`) | `crates/orrery-cli/src/commands.rs` |
+| **STEP 220** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `28def05`; phase review PASS with follow-up `TASK-0156`) | `/goal` | Step-heading count for Phase AG3 | `crates/orrery-core/src/plan.rs` |
+| **STEP 221** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `c584735`; phase review PASS) | `/boost` | Track per-round `Dispatch` allocations for non-Validator stages in `reconstruct_step_history` while preserving full Validator fanout checks (`BUG-0074`) | `crates/orrery-core/src/engine.rs` |
+| **STEP 222** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `a1ef30a`; phase review PASS with follow-ups `BUG-0078`–`BUG-0081`) | `/boost` | Run `on_halt` when `on_step_pass` halts after `PassCheck`/`StepPassHook` `Approve` (`BUG-0075`) and clear `pending_notes`/`reset_last_stage_run` before pre-hook save (`BUG-0076`) | `crates/orrery-core/src/engine.rs` |
+| **STEP 223** | **COMPLETED** (2026-12-01, phased via Orrery: host `check` PASS, commit `b2c97d6`; phase review PASS) | `/goal` | Stage rotated and active log reads into local buffers before mutating `self.partial` in `LogFollower` (`BUG-0077`) | `crates/orrery-core/src/stream_log.rs` |
 
 ### Future phases
 
@@ -12931,6 +12934,185 @@ Tests:
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn log_follower_does_not_duplicate_intermediate_rotated_files_on_mid_loop_error' crates/orrery-core/src/stream_log.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 224: Structural Acceptance Invariants for `acceptance_fixture_counts_plan_steps` (`TASK-0156`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 224: Replace the hardcoded exact step count in `acceptance_fixture_counts_plan_steps` with structural invariants so phase staging commits pass `cargo test`, and add a self-contained static exact-count test (`TASK-0156`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/plan.rs:486-560 (completed_table_ids, acceptance_fixture_counts_plan_steps, inline_triple_backticks_at_line_start_not_a_fence)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not modify `ImplementationPlan::parse` production logic or weaken existing unit tests in `plan.rs`.
+
+[PRE_GATE]
+true
+
+[MUTATION_SPEC]
+Goal: Ensure `cargo test --workspace` stays green across future `phase-plan` staging commits without per-phase hardcoded step-count bumps, while preserving structural acceptance coverage on `STEPPED_IMPLEMENTATION_PLAN.md` and exact-count coverage on a self-contained fixture.
+
+Contract & Behavior:
+  1. `acceptance_fixture_counts_plan_steps` (`crates/orrery-core/src/plan.rs`, `TASK-0156`):
+     - Continue parsing `include_str!("../../../STEPPED_IMPLEMENTATION_PLAN.md")` with marker `"### STEP "`.
+     - Replace the hardcoded exact count (`223` / `1..=223`) with structural invariants:
+       - `plan.steps.len() >= 223` (historical baseline floor proving prior steps were not dropped).
+       - `numbers == (1..=plan.steps.len()).collect::<Vec<_>>()` (strict contiguous 1-based numbering).
+       - Every step satisfies `s.id == s.number.to_string()` and `!s.body.trim().is_empty()`.
+       - Keep `plan.steps[5].title.starts_with("6: ")`, `plan.completed_ids.contains("1")`, and `plan.completed_ids.contains("110")`, and additionally assert that every ID in `plan.completed_ids` exists in `plan.steps` (`plan.step_by_id(id).is_some()`).
+  2. `static_fixture_counts_exact_plan_steps` (`crates/orrery-core/src/plan.rs`, `TASK-0156`):
+     - Add a self-contained unit test parsing a static markdown plan fixture with marker `"### STEP "` containing a `### Completed` table, 3 real steps (`1`, `2`, `3`), and a fenced code block containing a decoy `### STEP 99: fenced decoy` heading.
+
+Must still work:
+  - All existing `plan.rs` unit tests (`completed_table_ids`, `inline_triple_backticks_at_line_start_not_a_fence`, `duplicate_id_rejected`, `resolve_step_prefers_id_then_position`, etc.).
+
+Drops:
+  - `acceptance_fixture_counts_plan_steps` no longer hardcodes the exact total step count of `STEPPED_IMPLEMENTATION_PLAN.md` (replaced with a `>= 223` baseline floor, contiguous `1..=plan.steps.len()` numbering, non-empty bodies, and `completed_ids` membership checks, paired with exact-count verification in `static_fixture_counts_exact_plan_steps`).
+
+Tests:
+  - `acceptance_fixture_counts_plan_steps`: parses live `STEPPED_IMPLEMENTATION_PLAN.md` with `"### STEP "` -> `plan.steps.len() >= 223`, contiguous `1..=plan.steps.len()`, `id == number.to_string()`, non-empty trimmed bodies, Step 6 title starts with `"6: "`, `completed_ids` contains `"1"` and `"110"`, and every `completed_ids` entry resolves via `plan.step_by_id`.
+  - `static_fixture_counts_exact_plan_steps`: parses static markdown fixture with 3 real steps (`1`, `2`, `3`), a `### Completed` row for `STEP 1`, and a fenced `### STEP 99: decoy` heading -> `plan.steps.len() == 3`, `numbers == vec![1, 2, 3]`, matching IDs, and `completed_ids == {"1"}`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn acceptance_fixture_counts_plan_steps' crates/orrery-core/src/plan.rs && grep -q 'fn static_fixture_counts_exact_plan_steps' crates/orrery-core/src/plan.rs && grep -qE 'plan\.steps\.len\(\) >= 223' crates/orrery-core/src/plan.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 225: Sync In-Memory `last_stage_run` on Halt & Allow One-Shot `max_step_retries = 0` Recovery (`BUG-0078`, `BUG-0079`)
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 225: Sync in-memory `step_state.last_stage_run`/`notes` in `enter_awaiting_operator` (`BUG-0078`) and persist a one-shot `allow_recovery_retry` grant on `WorkflowCheckpoint` so `max_step_retries = 0` recovers after operator `Approve`/`Reject` (`BUG-0079`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/checkpoint.rs
+  - crates/orrery-core/src/engine.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/checkpoint.rs:280-360 (WorkflowCheckpoint, WorkflowCheckpoint::new)
+  - crates/orrery-core/src/checkpoint.rs:567-635 (mark_passed, reset_from)
+  - crates/orrery-core/src/checkpoint.rs:1925-1947 (checkpoint_deserializes_without_pending_notes_or_reset_flag)
+  - crates/orrery-core/src/engine.rs:910-965 (DispatchKind::Retry exhaustion check)
+  - crates/orrery-core/src/engine.rs:1005-1020 (StageTurnOutcome::Completed commit)
+  - crates/orrery-core/src/engine.rs:1421-1675 (enter_awaiting_operator, defer_step, apply_operator_decision, complete_step_pass)
+  - crates/orrery-core/src/engine.rs:4082-4245 (stored_approve_resumes_after_escalation)
+  - crates/orrery-core/src/engine.rs:9915-10083 (cancel_during_halt_hook_does_not_leak_stale_notes)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not alter `check_dispatch` forward/retry rules, do not clear `last_stage_run` on `HaltOrEscalation` `Approve`/`Reject` or `StepPassHook` `Reject` (forward dispatch to Stage 2 and `max_step_retries >= 1` retry counting must stay intact), and do not change `BUG-0080`/`BUG-0081` `defer_step`/`handle_cancel` paths (covered in STEP 226).
+
+[PRE_GATE]
+grep -q 'fn static_fixture_counts_exact_plan_steps' crates/orrery-core/src/plan.rs
+
+[MUTATION_SPEC]
+Goal: Make live `wait_for_operator = true` continuation agree with checkpoint resume after a pre-stage halt following `PassCheck` `Reject`, and unblock operator-authorized recovery retries when `max_step_retries == 0` without breaking forward dispatch or `max_step_retries >= 1` retry accounting.
+
+Contract & Behavior:
+  1. `WorkflowCheckpoint::allow_recovery_retry` (`crates/orrery-core/src/checkpoint.rs`, `BUG-0079`):
+     - Add `#[serde(default, skip_serializing_if = "std::ops::Not::not")] pub allow_recovery_retry: bool` to `WorkflowCheckpoint`.
+     - Initialize to `false` in `WorkflowCheckpoint::new`, and clear to `false` in `WorkflowCheckpoint::mark_passed` (when `index == self.current_step_index`) and `WorkflowCheckpoint::reset_from`.
+     - Legacy TOML checkpoints omitting `allow_recovery_retry` deserialize with `allow_recovery_retry == false` and omit the field when re-serialized.
+  2. `WorkflowEngine::enter_awaiting_operator` (`crates/orrery-core/src/engine.rs`, `BUG-0078`, `BUG-0079`):
+     - Before the pre-`run_halt_hook` checkpoint save (and again before the post-`run_halt_hook` save), clear `state.allow_recovery_retry = false` alongside `state.pending_notes.clear()` and `state.reset_last_stage_run = false`.
+     - Synchronize in-memory `step_state` at the same point: clear `step_state.notes.clear()` and restore `step_state.last_stage_run = step_state.history.last().map(|r| r.stage_index)`.
+     - Effect: when `wait_for_operator = true` halts before a stage commits after a `PassCheck` `Reject`, continuing live observes the exact same `last_stage_run` and `notes` as resuming from disk.
+  3. `apply_operator_decision` & `DispatchKind::Retry` limit (`crates/orrery-core/src/engine.rs`, `BUG-0079`):
+     - In `apply_operator_decision`:
+       - On `(AwaitingContext::HaltOrEscalation, OperatorDecision::Approve)` and `(AwaitingContext::StepPassHook | AwaitingContext::HaltOrEscalation, OperatorDecision::Reject { .. })`: set `state.retry_count = 0` and `state.allow_recovery_retry = true` (persisted by `save_state`), leaving `step_state.last_stage_run` and `state.reset_last_stage_run` unchanged.
+       - On `(AwaitingContext::PassCheck, OperatorDecision::Reject { .. })`: set `state.allow_recovery_retry = false`.
+     - On `DispatchKind::Retry` in the orchestrator loop: compare `state.retry_count` against the effective limit `self.ctx.project.max_step_retries.max(usize::from(state.allow_recovery_retry))`, permitting one recovery retry (`retry_count == 1`, still executing `HookEvent::StepRetry` if configured) when `max_step_retries == 0` while leaving `max_step_retries >= 1` unchanged.
+     - Clear `state.allow_recovery_retry = false` on fresh step start, on `StageTurnOutcome::Completed` commit, in `enter_awaiting_operator`, in `defer_step` (both `HookOutcome::Halt` and `Deferred`), and in `complete_step_pass` (both before `HookEvent::StepPass` and on `StepStatus::Passed`).
+
+Must still work:
+  - `stored_approve_resumes_after_escalation` (Stage 1 -> Escalate -> Approve -> Stage 2 remains `Forward`; Stage 2 Denied -> Escalate -> Approve -> Stage 1 still yields `retry_count == 1`).
+  - `cancel_during_halt_hook_does_not_leak_stale_notes` (`reset_last_stage_run` remains `false` after `HaltOrEscalation` `Approve`).
+  - `retries_exhausted_escalation_includes_last_failure_note`, `step_pass_hook_halt_reject_reruns_orchestrator`, and all initial `max_step_retries = 0` exhaustion / `RetriesExhausted::Defer` tests.
+
+Drops: none
+
+Tests:
+  - `checkpoint_allow_recovery_retry_defaults_and_resets` (`crates/orrery-core/src/checkpoint.rs`): legacy TOML without `allow_recovery_retry` deserializes as `false` and omits the key on re-serialization; `allow_recovery_retry = true` round-trips through TOML and is cleared by `mark_passed` (active step) and `reset_from`.
+  - `live_halt_after_pass_check_reject_syncs_last_stage_run` (`crates/orrery-core/src/engine.rs`): 2-stage `GateAndOperator` (`max_step_retries = 2`, `wait_for_operator = true`, mock `on_step_retry` hook); Stage 1 completes -> `PassCheck` receives live `Reject("try again")` -> orchestrator emits `Escalate("need guidance")` before any stage commits -> `HaltOrEscalation` receives live `Approve` -> orchestrator dispatches Stage 1 -> asserts Stage 1 dispatch is classified as `DispatchKind::Retry` (`on_step_retry` called once and `final_state.retry_count == 1`, matching checkpoint resume) and step completes on final `PassCheck` `Approve`.
+  - `max_step_retries_zero_recovers_after_operator_decision_and_rehalts_on_second_retry` (`crates/orrery-core/src/engine.rs`): with `max_step_retries = 0`, verifies (a) after `"max step retries (0) exhausted"`, stored `Approve` + cancel during the orchestrator turn preserves `allow_recovery_retry == true` across resume, the resumed Stage 1 recovery dispatch executes and commits (`allow_recovery_retry` clears to `false`), and a subsequent Validator denial + Stage 1 retry without operator approval re-halts with `"max step retries (0) exhausted"`; (b) stored `HaltOrEscalation` `Reject { feedback }` recovers and passes; and (c) stored `StepPassHook` `Reject { feedback }` runs Stage 1 recovery and passes once `on_step_pass` succeeds.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'pub allow_recovery_retry: bool' crates/orrery-core/src/checkpoint.rs && grep -q 'fn checkpoint_allow_recovery_retry_defaults_and_resets' crates/orrery-core/src/checkpoint.rs && grep -q 'fn live_halt_after_pass_check_reject_syncs_last_stage_run' crates/orrery-core/src/engine.rs && grep -q 'fn max_step_retries_zero_recovers_after_operator_decision_and_rehalts_on_second_retry' crates/orrery-core/src/engine.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 226: Preserve `awaiting_reason` Across `Defer`, Run `on_halt` on `StepPass` Cancel & Route `StepDefer` `Halt` Through Awaiting-Operator (`BUG-0080`, `BUG-0081`)
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 226: Preserve `state.awaiting_reason` across `OperatorDecision::Defer` until `defer_step` commits or halts (`BUG-0080`), run `on_halt` when cancelling during `HookEvent::StepPass`, and route `HookEvent::StepDefer` `Halt` through the awaiting-operator path with `on_halt` and `wait_for_operator` support (`BUG-0081`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/engine.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/engine.rs:589-805 (AwaitingOperator / InProgress / Pending resume and defer_step call sites)
+  - crates/orrery-core/src/engine.rs:925-955 (RetriesExhausted::Defer call site)
+  - crates/orrery-core/src/engine.rs:1257-1325 (handle_cancel)
+  - crates/orrery-core/src/engine.rs:1361-1675 (run_user_step, enter_awaiting_operator, defer_step, apply_operator_decision, complete_step_pass)
+  - crates/orrery-core/src/engine.rs:6690-6754 (existing step_defer halt test)
+  - crates/orrery-core/src/engine.rs:8206-8350 (cancel_during_step_pass_hook_awaits_operator_and_reruns_on_approve, cancel_during_halt_hook_after_step_pass_failure_awaits_operator_and_reruns_on_approve)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not re-run `hooks.on_halt` when cancelling while already in `StepStatus::AwaitingOperator` (waiting on `operator_rx`, inside `run_halt_hook`, or during `HookEvent::StepDefer` from `AwaitingOperator`).
+
+[PRE_GATE]
+grep -q 'fn max_step_retries_zero_recovers_after_operator_decision_and_rehalts_on_second_retry' crates/orrery-core/src/engine.rs
+
+[MUTATION_SPEC]
+Goal: Keep awaiting-operator classification intact if cancellation interrupts `HookEvent::StepDefer`, ensure `hooks.on_halt` fires on cancellation during `HookEvent::StepPass` and on `HookEvent::StepDefer` `Halt`, and keep live `wait_for_operator = true` runs alive when `HookEvent::StepDefer` halts.
+
+Contract & Behavior:
+  1. Preserve `state.awaiting_reason` across `OperatorDecision::Defer` (`crates/orrery-core/src/engine.rs`, `BUG-0080`):
+     - In `apply_operator_decision`, continue clearing `state.operator_decision = None` and resetting `step_state.consecutive_violations = 0` for every decision, and clear `state.awaiting_reason = None` for non-`Defer` decisions, but leave `state.awaiting_reason` untouched on `(_, OperatorDecision::Defer { .. })`.
+     - `defer_step` still clears `state.awaiting_reason = None` when committing `StepStatus::Deferred` (or replaces it with `Some(hook_reason)` when `HookEvent::StepDefer` returns `HookOutcome::Halt`).
+     - Effect: if cancelled while `HookEvent::StepDefer` is running after `OperatorDecision::Defer` from `AwaitingOperator`, `handle_cancel` persists `StepStatus::AwaitingOperator` with the pre-defer `awaiting_reason` intact and `operator_decision == None`, preserving `PassCheck`, `StepPassHook`, and `HaltOrEscalation` classification on resume.
+  2. Run `hooks.on_halt` when cancelling during `HookEvent::StepPass` (`crates/orrery-core/src/engine.rs`, `BUG-0081`):
+     - In `complete_step_pass`, before awaiting `self.run_hook(state, step, HookEvent::StepPass)`, set `state.step_statuses[step_state.step_idx] = StepStatus::InProgress` (alongside `state.awaiting_reason = Some(STEP_PASS_HOOK_AWAITING_REASON.to_string())`, `state.pending_notes.clear()`, `state.reset_last_stage_run = false`, `state.allow_recovery_retry = false`) so an in-flight `HookEvent::StepPass` is distinguishable from an already-halted `StepStatus::AwaitingOperator` (including after `PassCheck` or `StepPassHook` `Approve`).
+     - In `handle_cancel`, split the `AwaitingOperator || STEP_PASS_HOOK_AWAITING_REASON` check:
+       - When `state.step_statuses[step_idx] == StepStatus::AwaitingOperator`: persist `EnginePhase::AwaitingOperator` / `active_stage_index = None`, emit `RunFinished(Interrupted)`, and return `Ok(RunOutcome::Interrupted)` without calling `run_halt_hook`.
+       - Otherwise, when `state.awaiting_reason.as_deref() == Some(STEP_PASS_HOOK_AWAITING_REASON)`: transition `state.step_statuses[step_idx] = StepStatus::AwaitingOperator`, `state.phase = EnginePhase::AwaitingOperator`, `state.active_stage_index = None`, save state, invoke `self.run_halt_hook(state, step).await?` (for `StepKind::Agent`), restore `state.phase = EnginePhase::AwaitingOperator` and re-save if `run_halt_hook` changed `state.phase`, then emit `RunFinished(Interrupted)` and return `Ok(RunOutcome::Interrupted)`.
+  3. Route `HookEvent::StepDefer` `HookOutcome::Halt` through the awaiting-operator path (`crates/orrery-core/src/engine.rs`, `BUG-0081`):
+     - Update `defer_step` to accept `wait_for_operator: bool` and return `Result<AwaitResolution>` (updating every `defer_step` call site so `AwaitResolution::ContinueOrchestrator` resumes the orchestrator loop and `AwaitResolution::HaltRun(outcome)` returns `Ok(outcome)`).
+     - On `HookEvent::StepDefer` returning `HookOutcome::Halt(hook_reason)`: execute the awaiting-operator transition for `hook_reason` with `AwaitingContext::HaltOrEscalation`, `AwaitEntry::Fresh`, and `wait_for_operator` (using an iterative loop or non-recursive shared await helper rather than mutual async recursion): clear `pending_notes`/`step_state.notes`/`reset_last_stage_run`/`allow_recovery_retry`, sync `step_state.last_stage_run`, save checkpoint, run `hooks.on_halt`, emit `PhaseChanged`/`StepStatusChanged`/`AwaitingOperator`, and save checkpoint.
+     - If `!wait_for_operator`: emit `RunFinished(RunOutcome::AwaitingOperator { step_number, reason: hook_reason })` and return `Ok(AwaitResolution::HaltRun(outcome))`.
+     - If `wait_for_operator`: await `operator_rx`: `Approve`/`Reject` resolves to `Ok(AwaitResolution::ContinueOrchestrator)` so the live run continues; `Defer { reason: next_reason }` retries `HookEvent::StepDefer` with `next_reason`.
+     - When `HookEvent::StepDefer` completes/warns/skips (or `step.kind == StepKind::User`), commit `StepStatus::Deferred` (clearing `allow_recovery_retry = false`) and return `Ok(AwaitResolution::HaltRun(RunOutcome::Deferred { step_number, reason }))`.
+
+Must still work:
+  - `cancel_during_step_pass_hook_awaits_operator_and_reruns_on_approve`
+  - `cancel_during_halt_hook_after_step_pass_failure_awaits_operator_and_reruns_on_approve` (cancelling inside `on_halt` does not re-enter `on_halt`)
+  - `cancel_during_halt_hook_does_not_leak_stale_notes`
+  - Existing `on_step_defer` success / `Halt` (`wait_for_operator = false`) tests and `ExecutionMode::Loop` deferral continuation / `DeferLimitReached` tests.
+
+Drops: none
+
+Tests:
+  - `cancel_during_step_defer_preserves_pass_check_and_step_pass_hook_context`: blocks `HookEvent::StepDefer` via `BlockingMcpTransport` and cancels after `OperatorDecision::Defer` from (a) `PassCheck` (`GateAndOperator`) -> checkpoint keeps `StepStatus::AwaitingOperator`, `awaiting_reason == Some(PASS_CHECK_AWAITING_REASON)`, `operator_decision == None`, and resuming with `Approve` passes the step without re-running the orchestrator; and (b) `StepPassHook` -> checkpoint keeps `StepStatus::AwaitingOperator`, `awaiting_reason == Some(STEP_PASS_HOOK_AWAITING_REASON)`, `operator_decision == None`, decision-less resume preserves `STEP_PASS_HOOK_AWAITING_REASON`, and resuming with `Approve` re-runs `on_step_pass` without re-running the orchestrator.
+  - `cancel_during_step_pass_hook_runs_on_halt`: blocks `on_step_pass` via `BlockingMcpTransport` with mock `on_halt` configured, cancels during `on_step_pass` both (a) from `Agents` `StepPassed` and (b) after `GateAndOperator` `PassCheck` `Approve` -> asserts `RunOutcome::Interrupted`, `on_halt` called once in each case, and checkpoint persists `StepStatus::AwaitingOperator`, `EnginePhase::AwaitingOperator`, and `awaiting_reason == Some(STEP_PASS_HOOK_AWAITING_REASON)`.
+  - `step_defer_hook_halt_runs_on_halt_and_waits_for_operator`: failing `on_step_defer` (`HookFailure::Halt`) with mock `on_halt` configured -> (a) `wait_for_operator = false` runs `on_halt` once and returns `RunOutcome::AwaitingOperator { step_number: 1, reason: "hook step_defer failed" }`; (b) `wait_for_operator = true` runs `on_halt` once, emits `EngineEvent::AwaitingOperator` with `"hook step_defer failed"`, awaits `operator_rx`, and sending live `OperatorDecision::Approve` continues the orchestrator loop in the same run until `RunOutcome::Completed { steps_passed: 1 }`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -q 'fn cancel_during_step_defer_preserves_pass_check_and_step_pass_hook_context' crates/orrery-core/src/engine.rs && grep -q 'fn cancel_during_step_pass_hook_runs_on_halt' crates/orrery-core/src/engine.rs && grep -q 'fn step_defer_hook_halt_runs_on_halt_and_waits_for_operator' crates/orrery-core/src/engine.rs
 
 [HALT_INVARIANT]
 Halt immediately after POST_GATE exits 0 and report verification status.
