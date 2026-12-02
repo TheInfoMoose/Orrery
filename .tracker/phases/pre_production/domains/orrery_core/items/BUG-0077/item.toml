@@ -2,11 +2,11 @@
 id = "BUG-0077"
 type = "bug"
 title = "LogFollower::poll mutates self.partial before intermediate rotated reads and active read_to_end complete"
-status = "pending"
+status = "closed"
 severity = "low"
 scope_ref = "orrery_core"
 created_at = "2026-12-01T20:41:09Z"
-updated_at = "2026-12-01T20:41:38Z"
+updated_at = "2026-12-02T00:12:58Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-02"
+commit = "b2c97d6"
+summary = "STEP 223: Stage LogFollower reads in local buffers before mutating self.partial (Phase AG3 review PASS)"

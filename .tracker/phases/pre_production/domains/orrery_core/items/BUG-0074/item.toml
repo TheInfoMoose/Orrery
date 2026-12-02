@@ -2,11 +2,11 @@
 id = "BUG-0074"
 type = "bug"
 title = "reconstruct_step_history drops valid subset-allocated non-Validator stage turns on resume"
-status = "pending"
+status = "closed"
 severity = "high"
 scope_ref = "orrery_core"
 created_at = "2026-12-01T20:39:24Z"
-updated_at = "2026-12-01T20:39:34Z"
+updated_at = "2026-12-02T00:12:45Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-02"
+commit = "c584735"
+summary = "STEP 221: Track per-round Dispatch allocations in reconstruct_step_history (Phase AG3 review PASS)"
