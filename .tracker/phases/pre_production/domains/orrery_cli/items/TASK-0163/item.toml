@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0163"
 type = "task"
 title = "Wire CLI orrery theme list [--json] and theme validation in orrery config set theme <name>"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_cli"
 created_at = "2026-12-02T04:59:00Z"
-updated_at = "2026-12-02T04:59:00Z"
+updated_at = "2026-12-02T05:22:39Z"
 source_ref = "STEP 230"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 3
 iteration_count = 1
+last_timer_session = "TASK-0163@2026-12-02T05:19:25Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-02"
+commit = "e4c6a68"
+summary = "STEP 230: Wire CLI `orrery theme list [--json]` and Theme Validation in `orrery config set theme <name>` (phased check PASS)"

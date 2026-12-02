@@ -274,6 +274,6 @@ created_at = "2026-12-01T14:11:13Z"
 [[items.tasks]]
 id = "TASK-0163"
 title = "Wire CLI orrery theme list [--json] and theme validation in orrery config set theme <name>"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-02T04:59:00Z"
