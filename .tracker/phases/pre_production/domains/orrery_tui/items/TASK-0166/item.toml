@@ -1,0 +1,20 @@
+schema_version = 2
+
+[item]
+id = "TASK-0166"
+type = "task"
+title = "Refresh disk_stamp on idle AppAction::SetTheme (BUG-0084), skip refresh when running task blocks edits/refresh (BUG-0073), update Settings title (BUG-0088), and preserve list_themes warnings (BUG-0089)"
+status = "open"
+severity = "medium"
+scope_ref = "orrery_tui"
+created_at = "2026-12-02T12:13:57Z"
+updated_at = "2026-12-02T12:13:57Z"
+source_ref = "STEP 233"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

@@ -1009,3 +1009,10 @@ title = 'Add ProjectConfig.theme, ProjectProfile.theme, SETTABLE_KEYS "theme", a
 status = "closed"
 severity = "medium"
 created_at = "2026-12-02T04:59:00Z"
+
+[[items.tasks]]
+id = "TASK-0165"
+title = "Filter non-regular entries in sorted_entries_with_ext (BUG-0085), anchor read_theme_file to themes/ (BUG-0086), and reject ANSI/control-only compact_header (BUG-0087)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-02T12:13:57Z"

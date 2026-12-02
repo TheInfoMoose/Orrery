@@ -398,3 +398,10 @@ title = "Wire TUI Settings theme picker, AppAction::SetTheme, bridge persistence
 status = "closed"
 severity = "medium"
 created_at = "2026-12-02T04:59:00Z"
+
+[[items.tasks]]
+id = "TASK-0166"
+title = "Refresh disk_stamp on idle AppAction::SetTheme (BUG-0084), skip refresh when running task blocks edits/refresh (BUG-0073), update Settings title (BUG-0088), and preserve list_themes warnings (BUG-0089)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-02T12:13:57Z"
