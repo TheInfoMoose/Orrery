@@ -374,6 +374,6 @@ created_at = "2026-12-02T04:59:00Z"
 [[items.tasks]]
 id = "TASK-0164"
 title = "Wire TUI Settings theme picker, AppAction::SetTheme, bridge persistence/reload/rollback/hot-reload, and tui_action_parity"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-02T04:59:00Z"
