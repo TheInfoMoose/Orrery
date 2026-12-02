@@ -531,13 +531,49 @@ mod tests {
             "### STEP ",
         )
         .unwrap();
-        assert_eq!(plan.steps.len(), 223);
+        assert!(plan.steps.len() >= 223);
         let numbers: Vec<usize> = plan.steps.iter().map(|s| s.number).collect();
-        assert_eq!(numbers, (1..=223).collect::<Vec<_>>());
+        assert_eq!(numbers, (1..=plan.steps.len()).collect::<Vec<_>>());
         assert!(plan.steps.iter().all(|s| s.id == s.number.to_string()));
+        assert!(plan.steps.iter().all(|s| !s.body.trim().is_empty()));
         assert!(plan.steps[5].title.starts_with("6: "));
         assert!(plan.completed_ids.contains("1"));
         assert!(plan.completed_ids.contains("110"));
+        assert!(
+            plan.completed_ids
+                .iter()
+                .all(|id| plan.step_by_id(id).is_some())
+        );
+    }
+
+    #[test]
+    fn static_fixture_counts_exact_plan_steps() {
+        let input = [
+            "# Static Plan",
+            "### Completed",
+            "| Step | Status |",
+            "| :--- | :---: |",
+            "| **STEP 1** | **COMPLETED** |",
+            "### STEP 1: first",
+            "first body",
+            "```markdown",
+            "### STEP 99: fenced decoy",
+            "decoy body",
+            "```",
+            "### STEP 2: second",
+            "second body",
+            "### STEP 3: third",
+            "third body",
+        ]
+        .join("\n");
+        let plan = ImplementationPlan::parse(&input, "### STEP ").unwrap();
+        assert_eq!(plan.steps.len(), 3);
+        let numbers: Vec<usize> = plan.steps.iter().map(|s| s.number).collect();
+        assert_eq!(numbers, vec![1, 2, 3]);
+        assert!(plan.steps.iter().all(|s| s.id == s.number.to_string()));
+        let expected_completed: std::collections::BTreeSet<String> =
+            ["1".to_string()].into_iter().collect();
+        assert_eq!(plan.completed_ids, expected_completed);
     }
 
     #[test]
