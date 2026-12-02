@@ -2,12 +2,15 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
+use crate::theme::{
+    BUILTIN_THEME_NAME, MAX_THEME_FILE_BYTES, ThemeConfig, ThemeEntry, ThemeSource,
+};
 use crate::{Error, Result};
 
 static ATOMIC_TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -287,9 +290,11 @@ pub struct ProjectConfig {
     pub inference: Vec<InferenceConfig>,
     #[serde(default, skip_serializing_if = "RuntimeLimits::is_default")]
     pub limits: RuntimeLimits,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
 }
 
-pub const SETTABLE_KEYS: [&str; 11] = [
+pub const SETTABLE_KEYS: [&str; 12] = [
     "validation_mode",
     "max_step_retries",
     "max_concurrent_agents",
@@ -301,6 +306,7 @@ pub const SETTABLE_KEYS: [&str; 11] = [
     "limits.live_stream_max_file_bytes",
     "limits.live_stream_max_files",
     "limits.max_deferred_steps",
+    "theme",
 ];
 
 impl ProjectConfig {
@@ -334,6 +340,7 @@ impl ProjectConfig {
             hooks: HooksConfig::default(),
             inference: Vec::new(),
             limits: RuntimeLimits::default(),
+            theme: None,
         }
     }
 
@@ -455,6 +462,10 @@ impl ProjectConfig {
 
         for inf in &self.inference {
             inf.validate()?;
+        }
+
+        if let Some(ref theme) = self.theme {
+            validate_config_file_id(theme, "theme")?;
         }
 
         Ok(())
@@ -759,6 +770,14 @@ impl ProjectConfig {
                 self.limits.max_deferred_steps =
                     value.parse::<usize>().map_err(|_| bad_int(key))?;
             }
+            "theme" => {
+                if value == BUILTIN_THEME_NAME {
+                    self.theme = None;
+                } else {
+                    validate_config_file_id(value, "theme")?;
+                    self.theme = Some(value.to_string());
+                }
+            }
             _ => {
                 return Err(Error::Validation {
                     field: "config".to_string(),
@@ -800,6 +819,8 @@ pub struct ProjectProfile {
     pub hooks: Option<HooksConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<RuntimeLimits>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub role_skills: BTreeMap<String, Vec<String>>,
 }
@@ -827,6 +848,7 @@ impl ProjectProfile {
             stages: Some(cfg.stages.clone()),
             hooks: Some(cfg.hooks.clone()),
             limits: Some(cfg.limits.clone()),
+            theme: cfg.theme.clone(),
             role_skills,
         }
     }
@@ -867,6 +889,13 @@ impl ProjectProfile {
         }
         if let Some(v) = &self.limits {
             cfg.limits = v.clone();
+        }
+        if let Some(v) = &self.theme {
+            cfg.theme = if v == BUILTIN_THEME_NAME {
+                None
+            } else {
+                Some(v.clone())
+            };
         }
     }
 }
@@ -2362,6 +2391,85 @@ impl ConfigStore {
         Ok(names)
     }
 
+    pub fn load_theme(&self, name: &str) -> Result<ThemeConfig> {
+        if name == BUILTIN_THEME_NAME {
+            return Ok(ThemeConfig::default());
+        }
+        validate_config_file_id(name, "theme")?;
+        let rel = PathBuf::from("themes").join(format!("{name}.ron"));
+
+        let orrery_dir = self.orrery_dir();
+        if base_dir_exists(&orrery_dir)?
+            && let Some(theme) = Self::read_theme_file(&orrery_dir, &rel)?
+        {
+            return Ok(theme);
+        }
+
+        if let Some(global_dir) = self.global_dir()
+            && base_dir_exists(&global_dir)?
+            && let Some(theme) = Self::read_theme_file(&global_dir, &rel)?
+        {
+            return Ok(theme);
+        }
+
+        Err(Error::Validation {
+            field: "theme".to_string(),
+            message: format!(
+                "theme '{name}' not found in .orrery/themes/ or the global themes directory"
+            ),
+        })
+    }
+
+    pub fn load_theme_or_default(&self, name: Option<&str>) -> (ThemeConfig, Option<String>) {
+        match name {
+            None | Some(BUILTIN_THEME_NAME) => (ThemeConfig::default(), None),
+            Some(theme_name) => match self.load_theme(theme_name) {
+                Ok(cfg) => (cfg, None),
+                Err(err) => (
+                    ThemeConfig::default(),
+                    Some(format!(
+                        "theme '{theme_name}' failed to load; using default: {}",
+                        crate::render_error(&err)
+                    )),
+                ),
+            },
+        }
+    }
+
+    pub fn list_themes(&self) -> Result<Vec<ThemeEntry>> {
+        let mut by_name: BTreeMap<String, ThemeSource> = BTreeMap::new();
+
+        if let Some(global_dir) = self.global_dir() {
+            for path in Self::sorted_entries_with_ext(&global_dir, Path::new("themes"), "ron")? {
+                if let Some(stem) = path.file_stem().and_then(OsStr::to_str)
+                    && stem != BUILTIN_THEME_NAME
+                    && validate_config_file_id(stem, "theme").is_ok()
+                {
+                    by_name.insert(stem.to_string(), ThemeSource::Global);
+                }
+            }
+        }
+
+        for path in Self::sorted_entries_with_ext(&self.orrery_dir(), Path::new("themes"), "ron")? {
+            if let Some(stem) = path.file_stem().and_then(OsStr::to_str)
+                && stem != BUILTIN_THEME_NAME
+                && validate_config_file_id(stem, "theme").is_ok()
+            {
+                by_name.insert(stem.to_string(), ThemeSource::Project);
+            }
+        }
+
+        let mut entries = Vec::with_capacity(by_name.len() + 1);
+        entries.push(ThemeEntry {
+            name: BUILTIN_THEME_NAME.to_string(),
+            source: ThemeSource::Builtin,
+        });
+        for (name, source) in by_name {
+            entries.push(ThemeEntry { name, source });
+        }
+        Ok(entries)
+    }
+
     pub fn save_role(&self, role: &RoleConfig, rules_markdown: &str) -> Result<()> {
         validate_config_file_id(&role.role_id, "role_id")?;
         role.validate()?;
@@ -2901,7 +3009,62 @@ impl ConfigStore {
         Ok(Some(content))
     }
 
+    fn read_theme_file(base_dir: &Path, rel: &Path) -> Result<Option<ThemeConfig>> {
+        let path = resolve_safe_within_dir(base_dir, rel, "themes")?;
+        let meta = match fs::metadata(&path) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => return Err(Error::Io { path, source }),
+        };
+        if !meta.is_file() {
+            return Err(Error::Validation {
+                field: "theme".to_string(),
+                message: format!("theme path '{}' is not a regular file", path.display()),
+            });
+        }
+        if meta.len() > MAX_THEME_FILE_BYTES {
+            return Err(Error::Validation {
+                field: "theme".to_string(),
+                message: format!(
+                    "theme file '{}' exceeds maximum size of {MAX_THEME_FILE_BYTES} bytes",
+                    path.display()
+                ),
+            });
+        }
+
+        let file = match fs::File::open(&path) {
+            Ok(file) => file,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => return Err(Error::Io { path, source }),
+        };
+        let mut bytes = Vec::new();
+        file.take(MAX_THEME_FILE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|source| Error::Io {
+                path: path.clone(),
+                source,
+            })?;
+        if bytes.len() as u64 > MAX_THEME_FILE_BYTES {
+            return Err(Error::Validation {
+                field: "theme".to_string(),
+                message: format!(
+                    "theme file '{}' exceeds maximum size of {MAX_THEME_FILE_BYTES} bytes",
+                    path.display()
+                ),
+            });
+        }
+        let raw = String::from_utf8(bytes).map_err(|err| Error::Io {
+            path: path.clone(),
+            source: io::Error::new(io::ErrorKind::InvalidData, err),
+        })?;
+        ThemeConfig::parse_ron(&raw, &path).map(Some)
+    }
+
     fn sorted_toml_entries(base_dir: &Path, sub_dir: &Path) -> Result<Vec<PathBuf>> {
+        Self::sorted_entries_with_ext(base_dir, sub_dir, "toml")
+    }
+
+    fn sorted_entries_with_ext(base_dir: &Path, sub_dir: &Path, ext: &str) -> Result<Vec<PathBuf>> {
         if !base_dir_exists(base_dir)? {
             return Ok(Vec::new());
         }
@@ -2941,7 +3104,7 @@ impl ConfigStore {
                 source,
             })?;
             let path = entry.path();
-            if path.extension() != Some(OsStr::new("toml")) {
+            if path.extension() != Some(OsStr::new(ext)) {
                 continue;
             }
             let file_name = entry.file_name();
@@ -5567,7 +5730,7 @@ max_context_tokens = 1024
     #[test]
     fn set_field_known_keys() {
         let mut cfg = ProjectConfig::default_template("t");
-        assert_eq!(SETTABLE_KEYS.len(), 11);
+        assert_eq!(SETTABLE_KEYS.len(), 12);
 
         cfg.set_field("validation_mode", "agents").unwrap();
         assert_eq!(cfg.validation_mode, ValidationMode::Agents);
@@ -6505,5 +6668,252 @@ max_context_tokens = 1024
             find_agent("overridden"),
             Some(CatalogSource::ProjectOverridesGlobal)
         );
+    }
+
+    #[test]
+    fn theme_config_field_set_and_validate() {
+        let mut cfg = ProjectConfig::default_template("t");
+        assert_eq!(cfg.theme, None);
+        let serialized_default = toml::to_string_pretty(&cfg).unwrap();
+        assert!(!serialized_default.contains("theme"));
+
+        cfg.set_field("theme", "solar").unwrap();
+        assert_eq!(cfg.theme.as_deref(), Some("solar"));
+
+        for bad in ["../escape", "", "   ", ".hidden", "sub/theme"] {
+            assert!(
+                cfg.set_field("theme", bad).is_err(),
+                "expected error for theme '{bad}'"
+            );
+            assert_eq!(
+                cfg.theme.as_deref(),
+                Some("solar"),
+                "failed set_field('{bad}') must not mutate cfg.theme"
+            );
+        }
+
+        let profile = ProjectProfile::from_project(&cfg, &[]);
+        assert_eq!(profile.theme.as_deref(), Some("solar"));
+
+        let mut target = ProjectConfig::default_template("other");
+        profile.apply(&mut target);
+        assert_eq!(target.theme.as_deref(), Some("solar"));
+
+        let reset_profile = ProjectProfile {
+            theme: Some(BUILTIN_THEME_NAME.to_string()),
+            ..Default::default()
+        };
+        reset_profile.apply(&mut target);
+        assert_eq!(target.theme, None);
+
+        cfg.set_field("theme", "default").unwrap();
+        assert_eq!(cfg.theme, None);
+
+        cfg.theme = Some("../escape".to_string());
+        assert!(matches!(
+            cfg.validate_staging(),
+            Err(Error::PathTraversal { .. })
+        ));
+    }
+
+    #[test]
+    fn load_theme_layers_project_over_global_and_builtin_default() {
+        let project = tempfile::TempDir::new().unwrap();
+        let global = tempfile::TempDir::new().unwrap();
+        let store = ConfigStore::new(project.path(), Some(global.path().to_path_buf())).unwrap();
+        store.init_project("t").unwrap();
+
+        let global_themes = global.path().join("orrery").join("themes");
+        let project_themes = project.path().join(".orrery").join("themes");
+        fs::create_dir_all(&global_themes).unwrap();
+        fs::create_dir_all(&project_themes).unwrap();
+
+        // Malformed default.ron in both locations must never break built-in "default".
+        fs::write(global_themes.join("default.ron"), "(((broken").unwrap();
+        fs::write(project_themes.join("default.ron"), "(((broken").unwrap();
+        assert_eq!(
+            store.load_theme(BUILTIN_THEME_NAME).unwrap(),
+            ThemeConfig::default()
+        );
+
+        let global_only_ron = "(palette: (primary: (10, 20, 30)))";
+        fs::write(global_themes.join("ocean.ron"), global_only_ron).unwrap();
+        let loaded_global = store.load_theme("ocean").unwrap();
+        assert_eq!(loaded_global.palette.primary.channels(), (10, 20, 30));
+
+        let global_shared_ron = "(palette: (primary: (1, 2, 3)))";
+        let project_shared_ron = "(palette: (primary: (99, 88, 77)))";
+        fs::write(global_themes.join("solar.ron"), global_shared_ron).unwrap();
+        fs::write(project_themes.join("solar.ron"), project_shared_ron).unwrap();
+        let loaded_project = store.load_theme("solar").unwrap();
+        assert_eq!(loaded_project.palette.primary.channels(), (99, 88, 77));
+    }
+
+    #[test]
+    fn load_theme_rejects_symlink_escape_and_oversized_file() {
+        let project = tempfile::TempDir::new().unwrap();
+        let global = tempfile::TempDir::new().unwrap();
+        let outside = tempfile::TempDir::new().unwrap();
+        let store = ConfigStore::new(project.path(), Some(global.path().to_path_buf())).unwrap();
+        store.init_project("t").unwrap();
+
+        let global_themes = global.path().join("orrery").join("themes");
+        let project_themes = project.path().join(".orrery").join("themes");
+        fs::create_dir_all(&global_themes).unwrap();
+        fs::create_dir_all(&project_themes).unwrap();
+
+        // Symlinked theme file pointing outside .orrery/ -> PathTraversal
+        let outside_file = outside.path().join("secret.ron");
+        fs::write(&outside_file, "(palette: (primary: (1, 2, 3)))").unwrap();
+        std::os::unix::fs::symlink(&outside_file, project_themes.join("escape.ron")).unwrap();
+        assert!(matches!(
+            store.load_theme("escape"),
+            Err(Error::PathTraversal { .. })
+        ));
+
+        // Oversized file -> Validation
+        let oversized = " ".repeat((MAX_THEME_FILE_BYTES + 1) as usize);
+        fs::write(project_themes.join("huge.ron"), oversized).unwrap();
+        assert!(matches!(
+            store.load_theme("huge"),
+            Err(Error::Validation { ref field, .. }) if field == "theme"
+        ));
+
+        // Non-regular file (directory named *.ron) -> Validation
+        fs::create_dir_all(project_themes.join("dir_theme.ron")).unwrap();
+        assert!(matches!(
+            store.load_theme("dir_theme"),
+            Err(Error::Validation { ref field, .. }) if field == "theme"
+        ));
+
+        // Broken project theme must fail directly without falling back to valid global theme
+        fs::write(
+            global_themes.join("broken.ron"),
+            "(palette: (primary: (5, 6, 7)))",
+        )
+        .unwrap();
+        fs::write(project_themes.join("broken.ron"), "(palette: (bad").unwrap();
+        assert!(matches!(
+            store.load_theme("broken"),
+            Err(Error::RonDe { .. })
+        ));
+
+        // Symlinked .orrery/themes directory pointing outside -> PathTraversal
+        let project2 = tempfile::TempDir::new().unwrap();
+        let store2 = ConfigStore::new(project2.path(), Some(global.path().to_path_buf())).unwrap();
+        store2.init_project("t2").unwrap();
+        std::os::unix::fs::symlink(outside.path(), project2.path().join(".orrery/themes")).unwrap();
+        assert!(matches!(
+            store2.load_theme("secret"),
+            Err(Error::PathTraversal { .. })
+        ));
+    }
+
+    #[test]
+    fn load_theme_or_default_falls_back_on_missing_malformed_or_escape() {
+        let project = tempfile::TempDir::new().unwrap();
+        let global = tempfile::TempDir::new().unwrap();
+        let outside = tempfile::TempDir::new().unwrap();
+        let store = ConfigStore::new(project.path(), Some(global.path().to_path_buf())).unwrap();
+        store.init_project("t").unwrap();
+
+        let project_themes = project.path().join(".orrery").join("themes");
+        fs::create_dir_all(&project_themes).unwrap();
+
+        assert_eq!(
+            store.load_theme_or_default(None),
+            (ThemeConfig::default(), None)
+        );
+        assert_eq!(
+            store.load_theme_or_default(Some(BUILTIN_THEME_NAME)),
+            (ThemeConfig::default(), None)
+        );
+
+        let (cfg_missing, warn_missing) = store.load_theme_or_default(Some("nonexistent"));
+        assert_eq!(cfg_missing, ThemeConfig::default());
+        assert!(
+            warn_missing
+                .as_deref()
+                .is_some_and(|w| w.contains("nonexistent") && w.contains("using default"))
+        );
+
+        fs::write(project_themes.join("bad.ron"), "(unknown_field: 1)").unwrap();
+        let (cfg_bad, warn_bad) = store.load_theme_or_default(Some("bad"));
+        assert_eq!(cfg_bad, ThemeConfig::default());
+        assert!(
+            warn_bad
+                .as_deref()
+                .is_some_and(|w| w.contains("bad") && w.contains("using default"))
+        );
+
+        let outside_file = outside.path().join("secret.ron");
+        fs::write(&outside_file, "(palette: (primary: (1, 2, 3)))").unwrap();
+        std::os::unix::fs::symlink(&outside_file, project_themes.join("escape.ron")).unwrap();
+        let (cfg_escape, warn_escape) = store.load_theme_or_default(Some("escape"));
+        assert_eq!(cfg_escape, ThemeConfig::default());
+        assert!(
+            warn_escape
+                .as_deref()
+                .is_some_and(|w| w.contains("escape") && w.contains("using default"))
+        );
+    }
+
+    #[test]
+    fn list_themes_merges_builtin_global_and_project() {
+        let project = tempfile::TempDir::new().unwrap();
+        let global = tempfile::TempDir::new().unwrap();
+        let outside = tempfile::TempDir::new().unwrap();
+        let store = ConfigStore::new(project.path(), Some(global.path().to_path_buf())).unwrap();
+        store.init_project("t").unwrap();
+
+        let global_themes = global.path().join("orrery").join("themes");
+        let project_themes = project.path().join(".orrery").join("themes");
+        fs::create_dir_all(&global_themes).unwrap();
+        fs::create_dir_all(&project_themes).unwrap();
+
+        fs::write(global_themes.join("default.ron"), "()").unwrap();
+        fs::write(global_themes.join(".hidden.ron"), "()").unwrap();
+        fs::write(global_themes.join("zeta.ron"), "()").unwrap();
+        fs::write(global_themes.join("amber.ron"), "()").unwrap();
+        fs::write(global_themes.join("shared.ron"), "()").unwrap();
+
+        fs::write(project_themes.join("default.ron"), "()").unwrap();
+        fs::write(project_themes.join("shared.ron"), "()").unwrap();
+        fs::write(project_themes.join("cobalt.ron"), "()").unwrap();
+
+        let entries = store.list_themes().unwrap();
+        assert_eq!(
+            entries,
+            vec![
+                ThemeEntry {
+                    name: "default".to_string(),
+                    source: ThemeSource::Builtin,
+                },
+                ThemeEntry {
+                    name: "amber".to_string(),
+                    source: ThemeSource::Global,
+                },
+                ThemeEntry {
+                    name: "cobalt".to_string(),
+                    source: ThemeSource::Project,
+                },
+                ThemeEntry {
+                    name: "shared".to_string(),
+                    source: ThemeSource::Project,
+                },
+                ThemeEntry {
+                    name: "zeta".to_string(),
+                    source: ThemeSource::Global,
+                },
+            ]
+        );
+
+        let outside_file = outside.path().join("leak.ron");
+        fs::write(&outside_file, "()").unwrap();
+        std::os::unix::fs::symlink(&outside_file, project_themes.join("leak.ron")).unwrap();
+        assert!(matches!(
+            store.list_themes(),
+            Err(Error::PathTraversal { .. })
+        ));
     }
 }
