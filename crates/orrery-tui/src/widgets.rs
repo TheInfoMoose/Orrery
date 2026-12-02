@@ -3,6 +3,7 @@ use std::collections::VecDeque;
 use orrery_core::checkpoint::StepStatus;
 use orrery_core::config::{AGENT_CLI_GUARDRAIL_NOTE, AgentBackend, ExecutionMode, HookEvent};
 use orrery_core::stream_log::{StreamEvent, StreamEventKind};
+use orrery_core::theme::BUILTIN_THEME_NAME;
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -11,11 +12,7 @@ use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
 use crate::app::{App, Focus, Modal, RunStatus, Selector, SelectorKind};
 use crate::layout::{BANNER_MIN_HEIGHT, StageColumn, UiLayoutRegions, UiRegion, inner_rect};
-use crate::theme::{
-    AMBER_ALERT, AMBER_BRIGHT, AMBER_DARK, AMBER_DIM, AMBER_PRIMARY, BANNER, BG_BLACK,
-    COMPACT_HEADER, PANEL_BG, alert_block, banner_line, base_block, focused_block, highlight,
-    muted,
-};
+use crate::theme::Theme;
 
 const TOO_SMALL_NOTICE: &str = "Terminal too small (need 80×24)";
 
@@ -77,7 +74,7 @@ fn sanitize(s: &str, preserve_newlines: bool) -> String {
     out
 }
 
-fn sanitize_single_line(s: &str) -> String {
+pub(crate) fn sanitize_single_line(s: &str) -> String {
     sanitize(s, false)
 }
 
@@ -85,15 +82,31 @@ fn sanitize_multiline(s: &str) -> String {
     sanitize(s, true)
 }
 
+fn truncate_to_display_width(s: &str, max_width: usize) -> &str {
+    if max_width == 0 {
+        return "";
+    }
+    let mut end = 0;
+    for (idx, ch) in s.char_indices() {
+        let next_end = idx + ch.len_utf8();
+        if display_width(&s[..next_end]) > max_width {
+            break;
+        }
+        end = next_end;
+    }
+    &s[..end]
+}
+
 pub fn render(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
     let area = frame.area();
+    let theme = &app.theme;
     frame.render_widget(
-        Block::default().style(Style::default().fg(AMBER_PRIMARY).bg(BG_BLACK)),
+        Block::default().style(Style::default().fg(theme.primary()).bg(theme.bg())),
         area,
     );
 
     if regions.too_small {
-        render_too_small(frame, area);
+        render_too_small(frame, area, theme);
         return;
     }
 
@@ -106,19 +119,15 @@ pub fn render(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
     render_modal(frame, app, area);
 }
 
-fn panel_block(focused: bool, title: &'static str) -> Block<'static> {
+fn panel_block(theme: &Theme, focused: bool, title: &'static str) -> Block<'static> {
     if focused {
-        focused_block().title(title)
+        theme.focused_block().title(title)
     } else {
-        base_block().title(title)
+        theme.base_block().title(title)
     }
 }
 
-fn panel_bg(focused: bool) -> Color {
-    if focused { PANEL_BG } else { BG_BLACK }
-}
-
-fn render_too_small(frame: &mut Frame, area: Rect) {
+fn render_too_small(frame: &mut Frame, area: Rect, theme: &Theme) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -126,7 +135,7 @@ fn render_too_small(frame: &mut Frame, area: Rect) {
     let row = Rect::new(area.x, y, area.width, 1);
     let notice = Paragraph::new(TOO_SMALL_NOTICE)
         .alignment(Alignment::Center)
-        .style(Style::default().fg(AMBER_ALERT).bg(BG_BLACK));
+        .style(Style::default().fg(theme.alert()).bg(theme.bg()));
     frame.render_widget(notice, row);
 }
 
@@ -140,41 +149,43 @@ fn status_badge_label(status: RunStatus) -> &'static str {
     }
 }
 
-fn status_badge_style(status: RunStatus) -> Style {
+fn status_badge_style(status: RunStatus, theme: &Theme) -> Style {
     match status {
-        RunStatus::Idle => muted(),
-        RunStatus::Running => highlight(),
+        RunStatus::Idle => theme.muted(),
+        RunStatus::Running => theme.highlight(),
         RunStatus::AwaitingOperator => Style::default()
-            .fg(AMBER_ALERT)
-            .bg(BG_BLACK)
+            .fg(theme.alert())
+            .bg(theme.bg())
             .add_modifier(Modifier::BOLD),
         RunStatus::Passed => Style::default()
-            .fg(AMBER_PRIMARY)
-            .bg(BG_BLACK)
+            .fg(theme.primary())
+            .bg(theme.bg())
             .add_modifier(Modifier::BOLD),
         RunStatus::Error => Style::default()
-            .fg(AMBER_ALERT)
-            .bg(BG_BLACK)
+            .fg(theme.alert())
+            .bg(theme.bg())
             .add_modifier(Modifier::BOLD),
     }
 }
 
 fn render_header(frame: &mut Frame, app: &App, rect: Rect, full_banner: bool) {
+    let theme = &app.theme;
     let badge = status_badge_label(app.status);
-    let badge_style = status_badge_style(app.status);
+    let badge_style = status_badge_style(app.status, theme);
     let path_display = format!(
         " {} ",
         sanitize_single_line(&app.project_root.display().to_string())
     );
 
-    let mut block = base_block()
-        .title(Line::from(Span::styled(path_display, muted())))
+    let mut block = theme
+        .base_block()
+        .title(Line::from(Span::styled(path_display, theme.muted())))
         .title_top(Line::from(Span::styled(format!(" {badge} "), badge_style)).right_aligned());
 
     if let Some(msg) = &app.status_message {
         block = block.title_bottom(Line::from(Span::styled(
             format!(" {} ", sanitize_single_line(msg)),
-            Style::default().fg(AMBER_ALERT).bg(BG_BLACK),
+            Style::default().fg(theme.alert()).bg(theme.bg()),
         )));
     }
 
@@ -186,36 +197,38 @@ fn render_header(frame: &mut Frame, app: &App, rect: Rect, full_banner: bool) {
     }
 
     if full_banner && inner.height >= 9 {
-        let lines: Vec<Line<'static>> = (0..BANNER.len()).map(banner_line).collect();
+        let lines: Vec<Line<'static>> = (0..theme.banner_rows().len())
+            .map(|row| theme.banner_line(row))
+            .collect();
         let paragraph =
-            Paragraph::new(lines).style(Style::default().fg(AMBER_PRIMARY).bg(BG_BLACK));
+            Paragraph::new(lines).style(Style::default().fg(theme.primary()).bg(theme.bg()));
         frame.render_widget(paragraph, inner);
     } else {
-        let left_len = COMPACT_HEADER.len();
-        let badge_len = badge.len();
+        let badge_len = display_width(badge);
         let inner_w = usize::from(inner.width);
-        let pad = inner_w.saturating_sub(left_len + badge_len);
+        let max_left_w = inner_w.saturating_sub(badge_len);
+        let left = truncate_to_display_width(theme.compact_header(), max_left_w);
+        let left_len = display_width(left);
+        let pad = inner_w.saturating_sub(left_len.saturating_add(badge_len));
         let padding = " ".repeat(pad);
         let line = Line::from(vec![
-            Span::styled(
-                COMPACT_HEADER,
-                Style::default().fg(AMBER_PRIMARY).bg(BG_BLACK),
-            ),
-            Span::styled(padding, Style::default().fg(AMBER_DIM).bg(BG_BLACK)),
+            Span::styled(left, Style::default().fg(theme.primary()).bg(theme.bg())),
+            Span::styled(padding, Style::default().fg(theme.dim()).bg(theme.bg())),
             Span::styled(badge, badge_style),
         ]);
         let row = Rect::new(inner.x, inner.y, inner.width, 1);
         frame.render_widget(
-            Paragraph::new(line).style(Style::default().fg(AMBER_PRIMARY).bg(BG_BLACK)),
+            Paragraph::new(line).style(Style::default().fg(theme.primary()).bg(theme.bg())),
             row,
         );
     }
 }
 
 fn render_top_menu(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
+    let theme = &app.theme;
     let focused = app.focus == Focus::TopMenu;
-    let bg = panel_bg(focused);
-    let block = panel_block(focused, " Controls ");
+    let bg = theme.panel_bg_for(focused);
+    let block = panel_block(theme, focused, " Controls ");
     frame.render_widget(block, regions.top_menu);
 
     let (passed_x, passed_y) =
@@ -239,7 +252,7 @@ fn render_top_menu(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
         let (label, base_style) = match region {
             UiRegion::IngestButton => (
                 "[Ingest]".to_string(),
-                Style::default().fg(AMBER_PRIMARY).bg(bg),
+                Style::default().fg(theme.primary()).bg(bg),
             ),
             UiRegion::ModeToggle => {
                 let mode_str = match app.config.execution_mode {
@@ -248,25 +261,34 @@ fn render_top_menu(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
                 };
                 (
                     mode_str.to_string(),
-                    Style::default().fg(AMBER_PRIMARY).bg(bg),
+                    Style::default().fg(theme.primary()).bg(bg),
                 )
             }
             UiRegion::CyclesControl => {
                 let style = if app.config.execution_mode == ExecutionMode::Run {
-                    muted().bg(bg)
+                    theme.muted().bg(bg)
                 } else {
-                    Style::default().fg(AMBER_PRIMARY).bg(bg)
+                    Style::default().fg(theme.primary()).bg(bg)
                 };
                 (format!("[Cycles: {}]", app.config.cycle_count), style)
             }
-            UiRegion::PassedCounter => (format!("[Passed: {passed_x}/{passed_y}]"), muted().bg(bg)),
-            UiRegion::StagesMinus => ("[-]".to_string(), Style::default().fg(AMBER_PRIMARY).bg(bg)),
-            UiRegion::StagesPlus => ("[+]".to_string(), Style::default().fg(AMBER_PRIMARY).bg(bg)),
+            UiRegion::PassedCounter => (
+                format!("[Passed: {passed_x}/{passed_y}]"),
+                theme.muted().bg(bg),
+            ),
+            UiRegion::StagesMinus => (
+                "[-]".to_string(),
+                Style::default().fg(theme.primary()).bg(bg),
+            ),
+            UiRegion::StagesPlus => (
+                "[+]".to_string(),
+                Style::default().fg(theme.primary()).bg(bg),
+            ),
             _ => continue,
         };
 
         let style = if selected {
-            highlight().bg(bg)
+            theme.highlight().bg(bg)
         } else {
             base_style
         };
@@ -285,7 +307,7 @@ fn render_top_menu(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
                     .unwrap_or(8)
                     .min(right_bound - stages_x);
                 frame.render_widget(
-                    Paragraph::new(stages_label).style(Style::default().fg(AMBER_PRIMARY).bg(bg)),
+                    Paragraph::new(stages_label).style(Style::default().fg(theme.primary()).bg(bg)),
                     Rect::new(stages_x, rect.y, w, 1),
                 );
             }
@@ -302,7 +324,7 @@ fn render_top_menu(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
                     .unwrap_or(2)
                     .min(right_bound - count_x);
                 frame.render_widget(
-                    Paragraph::new(count_str).style(Style::default().fg(AMBER_PRIMARY).bg(bg)),
+                    Paragraph::new(count_str).style(Style::default().fg(theme.primary()).bg(bg)),
                     Rect::new(count_x, rect.y, w, 1),
                 );
             }
@@ -315,7 +337,7 @@ fn render_top_menu(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
                 .saturating_sub(1);
             if close_x < right_bound {
                 frame.render_widget(
-                    Paragraph::new("]").style(Style::default().fg(AMBER_PRIMARY).bg(bg)),
+                    Paragraph::new("]").style(Style::default().fg(theme.primary()).bg(bg)),
                     Rect::new(close_x, rect.y, 1, 1),
                 );
             }
@@ -334,25 +356,26 @@ fn step_status_badge(status: StepStatus) -> &'static str {
     }
 }
 
-fn step_status_style(status: StepStatus, bg: Color) -> Style {
+fn step_status_style(status: StepStatus, bg: Color, theme: &Theme) -> Style {
     match status {
-        StepStatus::Pending | StepStatus::Deferred => muted().bg(bg),
+        StepStatus::Pending | StepStatus::Deferred => theme.muted().bg(bg),
         StepStatus::InProgress => Style::default()
-            .fg(AMBER_BRIGHT)
+            .fg(theme.bright())
             .bg(bg)
             .add_modifier(Modifier::BOLD),
-        StepStatus::Passed => Style::default().fg(AMBER_PRIMARY).bg(bg),
+        StepStatus::Passed => Style::default().fg(theme.primary()).bg(bg),
         StepStatus::AwaitingOperator | StepStatus::Failed => Style::default()
-            .fg(AMBER_ALERT)
+            .fg(theme.alert())
             .bg(bg)
             .add_modifier(Modifier::BOLD),
     }
 }
 
 fn render_steps_panel(frame: &mut Frame, app: &App, rect: Rect) {
+    let theme = &app.theme;
     let focused = app.focus == Focus::StepsPanel;
-    let bg = panel_bg(focused);
-    frame.render_widget(panel_block(focused, " Plan Steps "), rect);
+    let bg = theme.panel_bg_for(focused);
+    frame.render_widget(panel_block(theme, focused, " Plan Steps "), rect);
 
     let inner = inner_rect(rect);
     if inner.width == 0 || inner.height == 0 {
@@ -366,7 +389,10 @@ fn render_steps_panel(frame: &mut Frame, app: &App, rect: Rect) {
         .max(app.step_statuses.len());
 
     if step_count == 0 {
-        frame.render_widget(Paragraph::new("(no plan)").style(muted().bg(bg)), inner);
+        frame.render_widget(
+            Paragraph::new("(no plan)").style(theme.muted().bg(bg)),
+            inner,
+        );
         return;
     }
 
@@ -387,15 +413,15 @@ fn render_steps_panel(frame: &mut Frame, app: &App, rect: Rect) {
             format!("{badge} Step {}", idx + 1)
         };
         let style = if focused && idx == app.step_selected {
-            highlight().bg(bg)
+            theme.highlight().bg(bg)
         } else {
-            step_status_style(status, bg)
+            step_status_style(status, bg, theme)
         };
         lines.push(Line::from(Span::styled(label, style)));
     }
 
     frame.render_widget(
-        Paragraph::new(lines).style(Style::default().fg(AMBER_PRIMARY).bg(bg)),
+        Paragraph::new(lines).style(Style::default().fg(theme.primary()).bg(bg)),
         inner,
     );
 }
@@ -409,9 +435,13 @@ fn agent_backend_tag(backend: &AgentBackend) -> &'static str {
 }
 
 fn render_stage_canvas(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
+    let theme = &app.theme;
     let focused = app.focus == Focus::StageCanvas;
-    let bg = panel_bg(focused);
-    frame.render_widget(panel_block(focused, " Stages "), regions.stage_canvas);
+    let bg = theme.panel_bg_for(focused);
+    frame.render_widget(
+        panel_block(theme, focused, " Stages "),
+        regions.stage_canvas,
+    );
 
     for col in &regions.stage_columns {
         render_stage_column(frame, app, col, focused, bg);
@@ -425,6 +455,7 @@ fn render_stage_column(
     canvas_focused: bool,
     bg: Color,
 ) {
+    let theme = &app.theme;
     let stage_selected = canvas_focused && app.stage_selected == col.index;
     let header_selected = stage_selected && app.slot_selected == 0;
 
@@ -439,18 +470,23 @@ fn render_stage_column(
 
     let header_title = format!(" S{} ", col.index + 1);
     let header_block = if header_selected {
-        focused_block().title(header_title)
+        theme.focused_block().title(header_title)
     } else {
-        base_block()
+        theme
+            .base_block()
             .title(header_title)
-            .style(Style::default().fg(AMBER_PRIMARY).bg(bg))
-            .border_style(Style::default().fg(AMBER_DIM).bg(bg))
+            .style(Style::default().fg(theme.primary()).bg(bg))
+            .border_style(Style::default().fg(theme.dim()).bg(bg))
     };
-    let header_bg = if header_selected { PANEL_BG } else { bg };
-    let header_style = if header_selected {
-        highlight().bg(header_bg)
+    let header_bg = if header_selected {
+        theme.panel_bg()
     } else {
-        Style::default().fg(AMBER_PRIMARY).bg(header_bg)
+        bg
+    };
+    let header_style = if header_selected {
+        theme.highlight().bg(header_bg)
+    } else {
+        Style::default().fg(theme.primary()).bg(header_bg)
     };
     let header_widget = Paragraph::new(role_label)
         .block(header_block)
@@ -467,7 +503,7 @@ fn render_stage_column(
     for &(slot_idx, slot_rect) in &col.slots {
         let slot_selected = stage_selected && app.slot_selected == slot_idx + 1;
         if slot_idx >= unlocked {
-            let locked_style = Style::default().fg(AMBER_DARK).bg(bg);
+            let locked_style = Style::default().fg(theme.dark()).bg(bg);
             frame.render_widget(Paragraph::new(" [locked]").style(locked_style), slot_rect);
             continue;
         }
@@ -480,14 +516,14 @@ fn render_stage_column(
                 .map_or("?", |a| agent_backend_tag(&a.backend));
             (
                 format!(" [{tag}] {}", sanitize_single_line(agent_id)),
-                Style::default().fg(AMBER_PRIMARY).bg(bg),
+                Style::default().fg(theme.primary()).bg(bg),
             )
         } else {
-            (" [+ assign]".to_string(), muted().bg(bg))
+            (" [+ assign]".to_string(), theme.muted().bg(bg))
         };
 
         let style = if slot_selected {
-            highlight().bg(bg)
+            theme.highlight().bg(bg)
         } else {
             base_style
         };
@@ -505,18 +541,18 @@ fn is_alert_event(event: &StreamEvent) -> bool {
         || (event.kind == StreamEventKind::GateResult && lower.contains("failed"))
 }
 
-fn stream_event_style(event: &StreamEvent, bg: Color) -> Style {
+fn stream_event_style(event: &StreamEvent, bg: Color, theme: &Theme) -> Style {
     if is_alert_event(event) {
-        Style::default().fg(AMBER_ALERT).bg(bg)
+        Style::default().fg(theme.alert()).bg(bg)
     } else {
         match event.kind {
-            StreamEventKind::Reasoning => muted().bg(bg),
-            StreamEventKind::SystemNotice => Style::default().fg(AMBER_BRIGHT).bg(bg),
+            StreamEventKind::Reasoning => theme.muted().bg(bg),
+            StreamEventKind::SystemNotice => Style::default().fg(theme.bright()).bg(bg),
             StreamEventKind::Output
             | StreamEventKind::ToolCall
             | StreamEventKind::ReportSaved
-            | StreamEventKind::GateResult => Style::default().fg(AMBER_PRIMARY).bg(bg),
-            StreamEventKind::Error => Style::default().fg(AMBER_ALERT).bg(bg),
+            | StreamEventKind::GateResult => Style::default().fg(theme.primary()).bg(bg),
+            StreamEventKind::Error => Style::default().fg(theme.alert()).bg(bg),
         }
     }
 }
@@ -620,9 +656,10 @@ pub(crate) fn live_stream_rows(
 }
 
 fn render_live_stream(frame: &mut Frame, app: &App, rect: Rect) {
+    let theme = &app.theme;
     let focused = app.focus == Focus::LiveStream;
-    let bg = panel_bg(focused);
-    frame.render_widget(panel_block(focused, " Live Stream "), rect);
+    let bg = theme.panel_bg_for(focused);
+    frame.render_widget(panel_block(theme, focused, " Live Stream "), rect);
 
     let inner = inner_rect(rect);
     if inner.width == 0 || inner.height == 0 {
@@ -635,7 +672,7 @@ fn render_live_stream(frame: &mut Frame, app: &App, rect: Rect) {
 
     let mut rows: Vec<(String, Style)> = Vec::new();
     for event in app.stream.iter().rev() {
-        let style = stream_event_style(event, bg);
+        let style = stream_event_style(event, bg, theme);
         let formatted = format_stream_event(event);
         for row in wrap_stream_text(&formatted, width).into_iter().rev() {
             rows.push((row, style));
@@ -659,15 +696,19 @@ fn render_live_stream(frame: &mut Frame, app: &App, rect: Rect) {
         .collect();
 
     frame.render_widget(
-        Paragraph::new(lines).style(Style::default().fg(AMBER_PRIMARY).bg(bg)),
+        Paragraph::new(lines).style(Style::default().fg(theme.primary()).bg(bg)),
         inner,
     );
 }
 
 fn render_footer_menu(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
+    let theme = &app.theme;
     let focused = app.focus == Focus::FooterMenu;
-    let bg = panel_bg(focused);
-    frame.render_widget(panel_block(focused, " Actions "), regions.footer_menu);
+    let bg = theme.panel_bg_for(focused);
+    frame.render_widget(
+        panel_block(theme, focused, " Actions "),
+        regions.footer_menu,
+    );
 
     let is_running = matches!(app.status, RunStatus::Running | RunStatus::AwaitingOperator);
     let approve_visible = app.approve_visible();
@@ -714,9 +755,9 @@ fn render_footer_menu(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
 
         let selected = focused && app.footer_index == idx;
         let style = if selected {
-            highlight().bg(bg)
+            theme.highlight().bg(bg)
         } else {
-            Style::default().fg(AMBER_PRIMARY).bg(bg)
+            Style::default().fg(theme.primary()).bg(bg)
         };
         frame.render_widget(Paragraph::new(label).style(style), rect);
     }
@@ -735,7 +776,7 @@ fn tail_scroll(paragraph: &Paragraph, rect: Rect) -> u16 {
 /// other modal.
 pub(crate) fn modal_scroll_max(app: &App, area: Rect) -> u16 {
     let paragraph = match app.modal {
-        Modal::Help => help_paragraph(),
+        Modal::Help => help_paragraph(&app.theme),
         Modal::Settings => settings_paragraph(app),
         _ => return 0,
     };
@@ -757,6 +798,7 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
         return;
     }
 
+    let theme = &app.theme;
     let modal_rect = centered_modal_rect(area);
     frame.render_widget(Clear, modal_rect);
 
@@ -767,12 +809,12 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
             marker,
             marker_focused,
         } => {
-            let block = focused_block().title(" Ingest Plan ");
+            let block = theme.focused_block().title(" Ingest Plan ");
             let focused_style = Style::default()
-                .fg(AMBER_BRIGHT)
-                .bg(PANEL_BG)
+                .fg(theme.bright())
+                .bg(theme.panel_bg())
                 .add_modifier(Modifier::BOLD);
-            let normal_style = Style::default().fg(AMBER_PRIMARY).bg(PANEL_BG);
+            let normal_style = Style::default().fg(theme.primary()).bg(theme.panel_bg());
             let (path_style, marker_style) = if *marker_focused {
                 (normal_style, focused_style)
             } else {
@@ -788,7 +830,7 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
             ));
             let hint_line = Line::from(Span::styled(
                 "Tab switches field (Enter to ingest, Esc to cancel)",
-                Style::default().fg(AMBER_DIM).bg(PANEL_BG),
+                Style::default().fg(theme.dim()).bg(theme.panel_bg()),
             ));
             let inner_width = modal_rect.width.saturating_sub(2);
             let inner_height = usize::from(modal_rect.height.saturating_sub(2));
@@ -804,13 +846,13 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
                 u16::try_from(focused_rows.saturating_sub(inner_height)).unwrap_or(u16::MAX);
             let widget = Paragraph::new(vec![path_line, marker_line, hint_line])
                 .block(block)
-                .style(Style::default().fg(AMBER_PRIMARY).bg(PANEL_BG))
+                .style(Style::default().fg(theme.primary()).bg(theme.panel_bg()))
                 .wrap(Wrap { trim: false })
                 .scroll((scroll, 0));
             frame.render_widget(widget, modal_rect);
         }
         Modal::CyclesEntry { input } => {
-            let block = focused_block().title(" Set Cycles ");
+            let block = theme.focused_block().title(" Set Cycles ");
             let lines = vec![
                 Line::from(Span::styled(
                     format!(
@@ -818,18 +860,18 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
                         sanitize_single_line(input)
                     ),
                     Style::default()
-                        .fg(AMBER_BRIGHT)
-                        .bg(PANEL_BG)
+                        .fg(theme.bright())
+                        .bg(theme.panel_bg())
                         .add_modifier(Modifier::BOLD),
                 )),
                 Line::from(Span::styled(
                     "Enter to apply, Esc to cancel",
-                    Style::default().fg(AMBER_DIM).bg(PANEL_BG),
+                    Style::default().fg(theme.dim()).bg(theme.panel_bg()),
                 )),
             ];
             let widget = Paragraph::new(lines)
                 .block(block)
-                .style(Style::default().fg(AMBER_PRIMARY).bg(PANEL_BG));
+                .style(Style::default().fg(theme.primary()).bg(theme.panel_bg()));
             frame.render_widget(widget, modal_rect);
         }
         Modal::Settings => {
@@ -839,88 +881,89 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
             render_help_modal(frame, app, modal_rect);
         }
         Modal::QuitConfirm => {
-            let block = alert_block().title(" Confirm Quit ");
+            let block = theme.alert_block().title(" Confirm Quit ");
             let lines = vec![
                 Line::from(Span::styled(
                     "Workflow is currently running.",
-                    Style::default().fg(AMBER_ALERT).bg(PANEL_BG),
+                    Style::default().fg(theme.alert()).bg(theme.panel_bg()),
                 )),
                 Line::from(Span::styled(
                     "Interrupt and quit? [y/Enter = Yes, n/Esc = No]",
                     Style::default()
-                        .fg(AMBER_BRIGHT)
-                        .bg(PANEL_BG)
+                        .fg(theme.bright())
+                        .bg(theme.panel_bg())
                         .add_modifier(Modifier::BOLD),
                 )),
             ];
             let widget = Paragraph::new(lines)
                 .block(block)
-                .style(Style::default().fg(AMBER_ALERT).bg(PANEL_BG));
+                .style(Style::default().fg(theme.alert()).bg(theme.panel_bg()));
             frame.render_widget(widget, modal_rect);
         }
         Modal::RejectFeedback { input } => {
-            let block = alert_block().title(" Reject Step ");
+            let block = theme.alert_block().title(" Reject Step ");
             let lines = vec![
                 Line::from(Span::styled(
                     "Enter rejection feedback (Enter to submit, Esc to cancel):",
-                    Style::default().fg(AMBER_ALERT).bg(PANEL_BG),
+                    Style::default().fg(theme.alert()).bg(theme.panel_bg()),
                 )),
                 Line::from(Span::styled(
                     format!("> {}_", sanitize_single_line(input)),
                     Style::default()
-                        .fg(AMBER_BRIGHT)
-                        .bg(PANEL_BG)
+                        .fg(theme.bright())
+                        .bg(theme.panel_bg())
                         .add_modifier(Modifier::BOLD),
                 )),
             ];
             let widget = Paragraph::new(lines)
                 .block(block)
-                .style(Style::default().fg(AMBER_ALERT).bg(PANEL_BG))
+                .style(Style::default().fg(theme.alert()).bg(theme.panel_bg()))
                 .wrap(Wrap { trim: false });
             let scroll = tail_scroll(&widget, modal_rect);
             let widget = widget.scroll((scroll, 0));
             frame.render_widget(widget, modal_rect);
         }
         Modal::DeferReason { input } => {
-            let block = alert_block().title(" Defer Step ");
+            let block = theme.alert_block().title(" Defer Step ");
             let lines = vec![
                 Line::from(Span::styled(
                     "Enter the reason to defer (Enter to submit, Esc to cancel):",
-                    Style::default().fg(AMBER_ALERT).bg(PANEL_BG),
+                    Style::default().fg(theme.alert()).bg(theme.panel_bg()),
                 )),
                 Line::from(Span::styled(
                     format!("> {}_", sanitize_single_line(input)),
                     Style::default()
-                        .fg(AMBER_BRIGHT)
-                        .bg(PANEL_BG)
+                        .fg(theme.bright())
+                        .bg(theme.panel_bg())
                         .add_modifier(Modifier::BOLD),
                 )),
             ];
             let widget = Paragraph::new(lines)
                 .block(block)
-                .style(Style::default().fg(AMBER_ALERT).bg(PANEL_BG))
+                .style(Style::default().fg(theme.alert()).bg(theme.panel_bg()))
                 .wrap(Wrap { trim: false });
             let scroll = tail_scroll(&widget, modal_rect);
             let widget = widget.scroll((scroll, 0));
             frame.render_widget(widget, modal_rect);
         }
         Modal::Selector(selector) => {
-            render_selector_modal(frame, selector, modal_rect);
+            render_selector_modal(frame, selector, modal_rect, theme);
         }
     }
 }
 
 /// The Settings modal's text in its bordered, wrapped block, without scroll.
 fn settings_paragraph(app: &App) -> Paragraph<'static> {
+    let theme = &app.theme;
     let title = if app.warnings.is_empty() {
         " Settings (read-only — edit via CLI) ".to_string()
     } else {
         format!(" Settings — {} warning(s) ", app.warnings.len())
     };
-    let block = focused_block().title(title);
-    let primary = Style::default().fg(AMBER_PRIMARY).bg(PANEL_BG);
-    let dim = Style::default().fg(AMBER_DIM).bg(PANEL_BG);
-    let alert = Style::default().fg(AMBER_ALERT).bg(PANEL_BG);
+    let block = theme.focused_block().title(title);
+    let primary = Style::default().fg(theme.primary()).bg(theme.panel_bg());
+    let dim = Style::default().fg(theme.dim()).bg(theme.panel_bg());
+    let alert = Style::default().fg(theme.alert()).bg(theme.panel_bg());
 
     let role_list: String = if app.roles.is_empty() {
         "(none)".to_string()
@@ -1066,6 +1109,12 @@ fn settings_paragraph(app: &App) -> Paragraph<'static> {
         format!("Hooks: {hooks_str}"),
         primary,
     )));
+    let active_theme =
+        sanitize_single_line(app.config.theme.as_deref().unwrap_or(BUILTIN_THEME_NAME));
+    lines.push(Line::from(Span::styled(
+        format!("Theme: {active_theme}"),
+        primary,
+    )));
     lines.push(Line::from(Span::styled(
         "Press Esc, Enter, or q to close",
         dim,
@@ -1083,10 +1132,10 @@ fn render_settings_modal(frame: &mut Frame, app: &App, modal_rect: Rect) {
 }
 
 /// The Help modal's key list in its bordered, wrapped block, without scroll.
-fn help_paragraph() -> Paragraph<'static> {
-    let block = focused_block().title(" Help ");
-    let primary = Style::default().fg(AMBER_PRIMARY).bg(PANEL_BG);
-    let dim = Style::default().fg(AMBER_DIM).bg(PANEL_BG);
+fn help_paragraph(theme: &Theme) -> Paragraph<'static> {
+    let block = theme.focused_block().title(" Help ");
+    let primary = Style::default().fg(theme.primary()).bg(theme.panel_bg());
+    let dim = Style::default().fg(theme.dim()).bg(theme.panel_bg());
     let lines = vec![
         Line::from(Span::styled("Tab / Shift+Tab : Cycle panel focus", primary)),
         Line::from(Span::styled(
@@ -1138,11 +1187,11 @@ fn help_paragraph() -> Paragraph<'static> {
 }
 
 fn render_help_modal(frame: &mut Frame, app: &App, modal_rect: Rect) {
-    let widget = help_paragraph().scroll((app.help_scroll, 0));
+    let widget = help_paragraph(&app.theme).scroll((app.help_scroll, 0));
     frame.render_widget(widget, modal_rect);
 }
 
-fn render_selector_modal(frame: &mut Frame, selector: &Selector, modal_rect: Rect) {
+fn render_selector_modal(frame: &mut Frame, selector: &Selector, modal_rect: Rect, theme: &Theme) {
     let title = match selector.kind {
         SelectorKind::Role => format!(" Select Role (Stage {}) ", selector.stage + 1),
         SelectorKind::Agent => format!(
@@ -1151,7 +1200,7 @@ fn render_selector_modal(frame: &mut Frame, selector: &Selector, modal_rect: Rec
             selector.slot + 1
         ),
     };
-    let block = focused_block().title(title);
+    let block = theme.focused_block().title(title);
     let inner_h = usize::from(modal_rect.height.saturating_sub(2)).max(1);
     let scroll_start = if selector.index >= inner_h {
         selector.index + 1 - inner_h
@@ -1163,7 +1212,7 @@ fn render_selector_modal(frame: &mut Frame, selector: &Selector, modal_rect: Rec
     if selector.options.is_empty() {
         lines.push(Line::from(Span::styled(
             "(none)",
-            Style::default().fg(AMBER_DIM).bg(PANEL_BG),
+            Style::default().fg(theme.dim()).bg(theme.panel_bg()),
         )));
     } else {
         for (idx, opt) in selector
@@ -1178,14 +1227,14 @@ fn render_selector_modal(frame: &mut Frame, selector: &Selector, modal_rect: Rec
                 lines.push(Line::from(Span::styled(
                     format!("> {clean_opt}"),
                     Style::default()
-                        .fg(AMBER_BRIGHT)
-                        .bg(PANEL_BG)
+                        .fg(theme.bright())
+                        .bg(theme.panel_bg())
                         .add_modifier(Modifier::BOLD),
                 )));
             } else {
                 lines.push(Line::from(Span::styled(
                     format!("  {clean_opt}"),
-                    Style::default().fg(AMBER_PRIMARY).bg(PANEL_BG),
+                    Style::default().fg(theme.primary()).bg(theme.panel_bg()),
                 )));
             }
         }
@@ -1193,13 +1242,17 @@ fn render_selector_modal(frame: &mut Frame, selector: &Selector, modal_rect: Rec
 
     let widget = Paragraph::new(lines)
         .block(block)
-        .style(Style::default().fg(AMBER_PRIMARY).bg(PANEL_BG));
+        .style(Style::default().fg(theme.primary()).bg(theme.panel_bg()));
     frame.render_widget(widget, modal_rect);
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+
+    use crate::theme::{
+        AMBER_ALERT, AMBER_DARK, BANNER, BG_BLACK, COMPACT_HEADER, PANEL_BG, focused_block,
+    };
 
     use orrery_core::config::{
         AgentConfig, HookConfig, HookFailure, McpServerConfig, McpTransportConfig, ProjectConfig,
@@ -2130,6 +2183,131 @@ mod tests {
         assert!(
             help_text.contains("PgUp/PgDn/End"),
             "expected 'PgUp/PgDn/End' in Help modal, got:\n{help_text}"
+        );
+    }
+
+    #[test]
+    fn custom_theme_renders_palette_border_and_sanitized_chrome() {
+        use orrery_core::theme::{BorderStyle, RgbColor, ThemeChrome, ThemeConfig, ThemePalette};
+
+        let bg = Color::Rgb(11, 22, 33);
+        let panel_bg = Color::Rgb(22, 33, 44);
+        let primary = Color::Rgb(50, 210, 140);
+        let custom_header = format!("\x1b[31mSOLAR-HEADER-\x1b[0m{}\x07", "X".repeat(110));
+        let theme_cfg = ThemeConfig {
+            palette: ThemePalette {
+                bg: RgbColor::new(11, 22, 33),
+                panel_bg: RgbColor::new(22, 33, 44),
+                primary: RgbColor::new(50, 210, 140),
+                bright: RgbColor::new(160, 250, 200),
+                dim: RgbColor::new(40, 110, 80),
+                dark: RgbColor::new(20, 60, 45),
+                alert: RgbColor::new(235, 65, 55),
+            },
+            chrome: ThemeChrome {
+                border_style: BorderStyle::Rounded,
+                compact_header: custom_header,
+                banner: vec![
+                    "\x1b[32mCUSTOM-ROW-1\x1b[0m\x07".into(),
+                    "CUSTOM-ROW-2\u{009b}2J".into(),
+                    "\x1b]0;evil\x07CUSTOM-ROW-3".into(),
+                ],
+            },
+        };
+
+        let mut app = test_app();
+        app.theme = Theme::from_config(&theme_cfg);
+        app.config.theme = Some("solar".into());
+        app.theme_warning = Some("theme 'solar' fell back on warning".into());
+        app.refresh_warnings();
+
+        // (a) 80x24: compact header truncated, [IDLE] visible, no ESC bytes, rounded corners, custom RGB palette.
+        let (buf24, regions24) = draw_app(&app, 80, 24);
+        let header24 = rect_text(&buf24, regions24.header);
+        assert!(
+            header24.contains("[IDLE]"),
+            "expected [IDLE] badge in 80x24 header:\n{header24}"
+        );
+        assert!(
+            header24.contains("SOLAR-HEADER-"),
+            "expected sanitized header text in 80x24 header:\n{header24}"
+        );
+        assert!(
+            !header24.contains('\x1b'),
+            "header must not contain ESC bytes:\n{header24}"
+        );
+        assert_eq!(
+            buf24[(regions24.header.x, regions24.header.y)].symbol(),
+            "╭",
+            "expected Rounded top-left corner on header panel"
+        );
+        assert_eq!(
+            buf24[(regions24.top_menu.x, regions24.top_menu.y)].symbol(),
+            "╭",
+            "expected Rounded top-left corner on focused top menu panel"
+        );
+
+        let mut saw_bg = false;
+        let mut saw_panel_bg = false;
+        let mut saw_primary = false;
+        for y in 0..buf24.area().height {
+            for x in 0..buf24.area().width {
+                let cell = &buf24[(x, y)];
+                assert!(
+                    !cell.symbol().contains('\x1b'),
+                    "unexpected ESC at ({x}, {y})"
+                );
+                if cell.bg == bg {
+                    saw_bg = true;
+                }
+                if cell.bg == panel_bg {
+                    saw_panel_bg = true;
+                }
+                if cell.fg == primary {
+                    saw_primary = true;
+                }
+            }
+        }
+        assert!(saw_bg, "expected cells using custom bg {bg:?}");
+        assert!(
+            saw_panel_bg,
+            "expected cells using custom panel_bg {panel_bg:?}"
+        );
+        assert!(
+            saw_primary,
+            "expected cells using custom primary {primary:?}"
+        );
+
+        // (b) 120x40: custom 3-row banner renders inside regions.header with custom primary/bg and no ESC.
+        let (buf40, regions40) = draw_app(&app, 120, 40);
+        let header40_inner = inner_rect(regions40.header);
+        let banner_text = rect_text(&buf40, header40_inner);
+        assert!(
+            banner_text.contains("CUSTOM-ROW-1")
+                && banner_text.contains("CUSTOM-ROW-2")
+                && banner_text.contains("CUSTOM-ROW-3"),
+            "expected all 3 custom banner rows in header:\n{banner_text}"
+        );
+        assert!(!banner_text.contains('\x1b'));
+        let first_cell = &buf40[(header40_inner.x, header40_inner.y)];
+        assert_eq!(first_cell.symbol(), "C");
+        assert_eq!(first_cell.fg, primary);
+        assert_eq!(first_cell.bg, bg);
+
+        // (c) Settings modal displays `Theme: solar` and includes `app.theme_warning` under `Warnings:`.
+        app.modal = Modal::Settings;
+        let (buf_settings_top, _) = draw_app(&app, 120, 40);
+        let settings_top_text = buffer_text(&buf_settings_top);
+        assert!(
+            settings_top_text.contains("theme 'solar' fell back on warning"),
+            "expected theme warning in Settings modal:\n{settings_top_text}"
+        );
+        app.settings_scroll = modal_scroll_max(&app, Rect::new(0, 0, 120, 40));
+        let (buf_settings_bottom, _) = draw_app(&app, 120, 40);
+        let settings_bottom_text = buffer_text(&buf_settings_bottom);
+        assert!(
+            settings_bottom_text.contains("Theme: solar"),
+            "expected 'Theme: solar' in Settings modal:\n{settings_bottom_text}"
         );
     }
 }

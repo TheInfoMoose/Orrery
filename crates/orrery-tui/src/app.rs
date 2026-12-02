@@ -14,6 +14,7 @@ use orrery_core::plan::ImplementationPlan;
 use orrery_core::stream_log::StreamEvent;
 
 use crate::layout::{UiLayoutRegions, UiRegion};
+use crate::theme::Theme;
 
 const STREAM_CAPACITY: usize = 2_000;
 const STREAM_PAGE_STEP: usize = 10;
@@ -151,6 +152,9 @@ pub struct App {
     pub warnings: Vec<String>,
     pub settings_scroll: u16,
     pub help_scroll: u16,
+    pub theme: Theme,
+    pub available_themes: Vec<String>,
+    pub theme_warning: Option<String>,
 }
 
 impl App {
@@ -189,6 +193,9 @@ impl App {
             warnings: Vec::new(),
             settings_scroll: 0,
             help_scroll: 0,
+            theme: Theme::default(),
+            available_themes: vec![orrery_core::theme::BUILTIN_THEME_NAME.to_string()],
+            theme_warning: None,
         };
         app.refresh_warnings();
         app
@@ -199,6 +206,9 @@ impl App {
             Ok(ws) => ws.iter().map(ToString::to_string).collect(),
             Err(e) => vec![orrery_core::render_error(&e)],
         };
+        if let Some(warn) = &self.theme_warning {
+            self.warnings.push(warn.clone());
+        }
     }
 
     fn is_running(&self) -> bool {
