@@ -725,6 +725,7 @@ impl WorkflowEngine {
                 state.awaiting_reason = None;
                 state.pending_notes.clear();
                 state.reset_last_stage_run = false;
+                state.allow_recovery_retry = false;
                 self.emit_event(EngineEvent::StepStatusChanged {
                     step_number: step.number,
                     status: StepStatus::InProgress,
@@ -912,7 +913,12 @@ impl WorkflowEngine {
 
                         if dispatch_kind == DispatchKind::Retry {
                             state.retry_count += 1;
-                            if state.retry_count > self.ctx.project.max_step_retries {
+                            let max_retries = self
+                                .ctx
+                                .project
+                                .max_step_retries
+                                .max(usize::from(state.allow_recovery_retry));
+                            if state.retry_count > max_retries {
                                 let reason = format!(
                                     "max step retries ({}) exhausted",
                                     self.ctx.project.max_step_retries
@@ -1013,6 +1019,7 @@ impl WorkflowEngine {
                                 state.active_stage_index = None;
                                 state.pending_notes.clear();
                                 state.reset_last_stage_run = false;
+                                state.allow_recovery_retry = false;
                                 self.ctx.checkpoints.save_state(&state)?;
                             }
                             StageTurnOutcome::ProtocolViolation(msg) => {
@@ -1441,6 +1448,9 @@ impl WorkflowEngine {
         state.awaiting_reason = Some(reason.clone());
         state.pending_notes.clear();
         state.reset_last_stage_run = false;
+        state.allow_recovery_retry = false;
+        step_state.notes.clear();
+        step_state.last_stage_run = step_state.history.last().map(|r| r.stage_index);
         self.ctx.checkpoints.save_state(state)?;
 
         if should_run_halt {
@@ -1453,6 +1463,7 @@ impl WorkflowEngine {
         state.awaiting_reason = Some(reason.clone());
         state.pending_notes.clear();
         state.reset_last_stage_run = false;
+        state.allow_recovery_retry = false;
         self.emit_event(EngineEvent::PhaseChanged(EnginePhase::AwaitingOperator));
         self.emit_event(EngineEvent::StepStatusChanged {
             step_number: step_state.step_number,
@@ -1509,6 +1520,7 @@ impl WorkflowEngine {
                 state.awaiting_reason = Some(hook_reason.clone());
                 state.pending_notes.clear();
                 state.reset_last_stage_run = false;
+                state.allow_recovery_retry = false;
                 self.ctx.checkpoints.save_state(state)?;
                 self.emit_event(EngineEvent::StepStatusChanged {
                     step_number: step_state.step_number,
@@ -1537,6 +1549,7 @@ impl WorkflowEngine {
         state.round = 0;
         state.pending_notes.clear();
         state.reset_last_stage_run = false;
+        state.allow_recovery_retry = false;
         self.ctx.checkpoints.save_state(state)?;
         self.emit_event(EngineEvent::StepStatusChanged {
             step_number: step_state.step_number,
@@ -1592,6 +1605,7 @@ impl WorkflowEngine {
                 state.retry_count += 1;
                 step_state.last_stage_run = None;
                 state.reset_last_stage_run = true;
+                state.allow_recovery_retry = false;
                 push_step_note(state, step_state, format!("operator rejected: {feedback}"));
                 state.step_statuses[step_state.step_idx] = StepStatus::InProgress;
                 self.emit_event(EngineEvent::StepStatusChanged {
@@ -1603,6 +1617,7 @@ impl WorkflowEngine {
             }
             (AwaitingContext::HaltOrEscalation, OperatorDecision::Approve) => {
                 state.retry_count = 0;
+                state.allow_recovery_retry = true;
                 state.step_statuses[step_state.step_idx] = StepStatus::InProgress;
                 self.emit_event(EngineEvent::StepStatusChanged {
                     step_number: step_state.step_number,
@@ -1616,6 +1631,7 @@ impl WorkflowEngine {
                 OperatorDecision::Reject { feedback },
             ) => {
                 state.retry_count = 0;
+                state.allow_recovery_retry = true;
                 push_step_note(state, step_state, format!("operator rejected: {feedback}"));
                 state.step_statuses[step_state.step_idx] = StepStatus::InProgress;
                 self.emit_event(EngineEvent::StepStatusChanged {
@@ -1641,6 +1657,7 @@ impl WorkflowEngine {
             state.awaiting_reason = Some(STEP_PASS_HOOK_AWAITING_REASON.to_string());
             state.pending_notes.clear();
             state.reset_last_stage_run = false;
+            state.allow_recovery_retry = false;
 
             if let HookOutcome::Halt(_) = self.run_hook(state, step, HookEvent::StepPass).await? {
                 match self
@@ -1669,6 +1686,7 @@ impl WorkflowEngine {
             state.awaiting_reason = None;
             state.pending_notes.clear();
             state.reset_last_stage_run = false;
+            state.allow_recovery_retry = false;
             self.emit_event(EngineEvent::StepStatusChanged {
                 step_number: step.number,
                 status: StepStatus::Passed,
@@ -10080,5 +10098,366 @@ mod tests {
             "resumed orchestrator prompt must not contain stale rejection note: {}",
             orch_invocations[0].user_prompt
         );
+    }
+
+    #[tokio::test]
+    async fn live_halt_after_pass_check_reject_syncs_last_stage_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_context(
+            dir.path(),
+            &[
+                (RoleKind::Orchestrator, &["orch"]),
+                (RoleKind::Implementer, &["imp"]),
+            ],
+        );
+        ctx.project.validation_mode = ValidationMode::GateAndOperator;
+        ctx.project.max_step_retries = 2;
+        ctx.project.hooks.on_step_retry = Some(HookConfig {
+            tool: "git:reset".to_string(),
+            on_failure: HookFailure::Halt,
+            args: Default::default(),
+        });
+
+        let retry_transport = Arc::new(MockMcpTransport::new("git").with_tool(
+            "reset",
+            serde_json::json!({
+                "content": [{ "type": "text", "text": "reset ok" }]
+            }),
+        ));
+        let mut gk = McpGatekeeper::new();
+        gk.register("git", Arc::clone(&retry_transport) as _, Vec::new());
+        ctx.gatekeeper = Arc::new(gk);
+
+        let checkpoints = ctx.checkpoints.clone();
+        let mock = attach_mock_driver(&mut ctx);
+
+        // Initial Stage 1 completion -> PassCheck (receives live Reject("try again")).
+        mock.push("orch", Ok(dispatch_report(1, "imp", "Implement initial")));
+        mock.push("imp", Ok(complete_report()));
+        mock.push("orch", Ok(step_passed_report()));
+        // After PassCheck Reject, orchestrator escalates before any stage commits
+        // -> HaltOrEscalation (receives live Approve).
+        mock.push("orch", Ok(escalate_report("need guidance")));
+        // After HaltOrEscalation Approve, orchestrator dispatches Stage 1 -> must be Retry.
+        mock.push(
+            "orch",
+            Ok(dispatch_report(1, "imp", "Implement after guidance")),
+        );
+        mock.push("imp", Ok(complete_report()));
+        mock.push("orch", Ok(step_passed_report()));
+
+        let engine = Arc::new(WorkflowEngine::new(ctx).unwrap());
+        let mut events_rx = engine.subscribe();
+        let op_tx = engine.operator_sender();
+
+        let run_handle = {
+            let engine = Arc::clone(&engine);
+            tokio::spawn(async move {
+                engine
+                    .run(
+                        RunOptions {
+                            wait_for_operator: true,
+                            ..Default::default()
+                        },
+                        CancellationToken::new(),
+                    )
+                    .await
+            })
+        };
+
+        let decisions = [
+            (
+                super::PASS_CHECK_AWAITING_REASON,
+                OperatorDecision::Reject {
+                    feedback: "try again".to_string(),
+                },
+            ),
+            ("need guidance", OperatorDecision::Approve),
+            (super::PASS_CHECK_AWAITING_REASON, OperatorDecision::Approve),
+        ];
+
+        for (expected_reason, decision) in decisions {
+            loop {
+                if let EngineEvent::AwaitingOperator { reason, .. } =
+                    events_rx.recv().await.unwrap()
+                {
+                    assert_eq!(reason, expected_reason);
+                    op_tx.send(decision).await.unwrap();
+                    break;
+                }
+            }
+        }
+
+        let outcome = run_handle.await.unwrap().unwrap();
+        assert_eq!(outcome, RunOutcome::Completed { steps_passed: 1 });
+
+        let retry_calls = retry_transport.calls();
+        assert_eq!(
+            retry_calls.len(),
+            1,
+            "expected Stage 1 dispatch after live HaltOrEscalation Approve to fire on_step_retry once"
+        );
+        assert_eq!(retry_calls[0].0, "reset");
+        assert_eq!(retry_calls[0].1["orrery"]["event"], "step_retry");
+
+        let final_state = checkpoints.load_state().unwrap().unwrap();
+        assert_eq!(final_state.retry_count, 1);
+        assert_eq!(final_state.step_statuses[0], StepStatus::Passed);
+    }
+
+    #[tokio::test]
+    async fn max_step_retries_zero_recovers_after_operator_decision_and_rehalts_on_second_retry() {
+        let stages = &[
+            (RoleKind::Orchestrator, &["orch"][..]),
+            (RoleKind::Implementer, &["imp"][..]),
+            (RoleKind::Validator, &["val"][..]),
+        ];
+
+        // (a) Stored Approve after "max step retries (0) exhausted" + cancel during orchestrator
+        // turn preserves allow_recovery_retry across resume, permits one Stage 1 recovery dispatch,
+        // clears allow_recovery_retry on commit, and re-halts on a second retry without approval.
+        {
+            let dir = tempfile::tempdir().unwrap();
+            let make_ctx = || {
+                let mut ctx = test_context(dir.path(), stages);
+                ctx.project.max_step_retries = 0;
+                ctx
+            };
+
+            let mut ctx1 = make_ctx();
+            let checkpoints = ctx1.checkpoints.clone();
+            let mock1 = attach_mock_driver(&mut ctx1);
+            mock1.push("orch", Ok(dispatch_report(1, "imp", "Implement 1")));
+            mock1.push("imp", Ok(complete_report()));
+            mock1.push("orch", Ok(dispatch_report(2, "val", "Validate 1")));
+            mock1.push("val", Ok(denied_report("initial failure")));
+            mock1.push("orch", Ok(dispatch_report(1, "imp", "Retry 1")));
+
+            let engine1 = WorkflowEngine::new(ctx1).unwrap();
+            let outcome1 = engine1
+                .run(RunOptions::default(), CancellationToken::new())
+                .await
+                .unwrap();
+            match outcome1 {
+                RunOutcome::AwaitingOperator {
+                    step_number: 1,
+                    reason,
+                } => assert!(
+                    reason.contains("max step retries (0) exhausted"),
+                    "unexpected reason: {reason}"
+                ),
+                other => panic!("expected AwaitingOperator, got {other:?}"),
+            }
+
+            let mut st1 = checkpoints.load_state().unwrap().unwrap();
+            assert!(!st1.allow_recovery_retry);
+            st1.operator_decision = Some(OperatorDecision::Approve);
+            checkpoints.save_state(&st1).unwrap();
+
+            // Cancel during the orchestrator turn right after stored Approve is applied.
+            let mut ctx2 = make_ctx();
+            let orch_started = Arc::new(tokio::sync::Notify::new());
+            let blocking: Arc<dyn AgentDriver> = Arc::new(BlockingOrchDriver {
+                started: Arc::clone(&orch_started),
+            });
+            ctx2.drivers = DriverSet {
+                chat: Arc::clone(&blocking),
+                cli: blocking,
+            };
+            let engine2 = WorkflowEngine::new(ctx2).unwrap();
+            let cancel2 = CancellationToken::new();
+            let cancel2_trigger = cancel2.clone();
+            tokio::spawn(async move {
+                orch_started.notified().await;
+                cancel2_trigger.cancel();
+            });
+            let outcome2 = engine2.run(RunOptions::default(), cancel2).await.unwrap();
+            assert_eq!(outcome2, RunOutcome::Interrupted);
+
+            let st2 = checkpoints.load_state().unwrap().unwrap();
+            assert_eq!(st2.step_statuses[0], StepStatus::InProgress);
+            assert_eq!(st2.retry_count, 0);
+            assert!(
+                st2.allow_recovery_retry,
+                "allow_recovery_retry must persist across cancel before stage commit"
+            );
+
+            // Resume: Stage 1 recovery executes and commits (clearing allow_recovery_retry),
+            // then Validator denies again and a second Stage 1 retry re-halts.
+            let mut ctx3 = make_ctx();
+            let mock3 = attach_mock_driver(&mut ctx3);
+            mock3.push("orch", Ok(dispatch_report(1, "imp", "Recovery retry")));
+            mock3.push("imp", Ok(complete_report()));
+            mock3.push("orch", Ok(dispatch_report(2, "val", "Validate 2")));
+            mock3.push("val", Ok(denied_report("still broken")));
+            mock3.push("orch", Ok(dispatch_report(1, "imp", "Second retry")));
+
+            let engine3 = WorkflowEngine::new(ctx3).unwrap();
+            let outcome3 = engine3
+                .run(RunOptions::default(), CancellationToken::new())
+                .await
+                .unwrap();
+            match outcome3 {
+                RunOutcome::AwaitingOperator {
+                    step_number: 1,
+                    reason,
+                } => assert!(
+                    reason.contains("max step retries (0) exhausted"),
+                    "unexpected re-halt reason: {reason}"
+                ),
+                other => panic!("expected re-halt AwaitingOperator, got {other:?}"),
+            }
+
+            let st3 = checkpoints.load_state().unwrap().unwrap();
+            assert!(!st3.allow_recovery_retry);
+            assert!(
+                mock3
+                    .invocations()
+                    .iter()
+                    .any(|inv| inv.agent.agent_id == "imp"),
+                "expected resumed Stage 1 recovery dispatch to execute"
+            );
+            assert!(
+                mock3
+                    .invocations()
+                    .iter()
+                    .any(|inv| inv.agent.agent_id == "val"),
+                "expected Stage 2 validation to execute after recovery commit"
+            );
+        }
+
+        // (b) Stored HaltOrEscalation Reject { feedback } recovers and passes with max_step_retries = 0.
+        {
+            let dir = tempfile::tempdir().unwrap();
+            let make_ctx = || {
+                let mut ctx = test_context(dir.path(), stages);
+                ctx.project.max_step_retries = 0;
+                ctx
+            };
+
+            let mut ctx1 = make_ctx();
+            let checkpoints = ctx1.checkpoints.clone();
+            let mock1 = attach_mock_driver(&mut ctx1);
+            mock1.push("orch", Ok(dispatch_report(1, "imp", "Implement 1")));
+            mock1.push("imp", Ok(complete_report()));
+            mock1.push("orch", Ok(dispatch_report(2, "val", "Validate 1")));
+            mock1.push("val", Ok(denied_report("initial failure")));
+            mock1.push("orch", Ok(dispatch_report(1, "imp", "Retry 1")));
+
+            let engine1 = WorkflowEngine::new(ctx1).unwrap();
+            let outcome1 = engine1
+                .run(RunOptions::default(), CancellationToken::new())
+                .await
+                .unwrap();
+            assert!(matches!(
+                outcome1,
+                RunOutcome::AwaitingOperator { step_number: 1, .. }
+            ));
+
+            let mut st1 = checkpoints.load_state().unwrap().unwrap();
+            st1.operator_decision = Some(OperatorDecision::Reject {
+                feedback: "apply fix B".to_string(),
+            });
+            checkpoints.save_state(&st1).unwrap();
+
+            let mut ctx2 = make_ctx();
+            let mock2 = attach_mock_driver(&mut ctx2);
+            script_passing_step(&mock2, "orch", "imp", "val");
+
+            let engine2 = WorkflowEngine::new(ctx2).unwrap();
+            let outcome2 = engine2
+                .run(RunOptions::default(), CancellationToken::new())
+                .await
+                .unwrap();
+            assert_eq!(outcome2, RunOutcome::Completed { steps_passed: 1 });
+
+            let final_state = checkpoints.load_state().unwrap().unwrap();
+            assert_eq!(final_state.step_statuses[0], StepStatus::Passed);
+            assert!(!final_state.allow_recovery_retry);
+            assert_eq!(final_state.retry_count, 1);
+        }
+
+        // (c) Stored StepPassHook Reject { feedback } runs Stage 1 recovery with max_step_retries = 0
+        // and passes once on_step_pass succeeds.
+        {
+            let dir = tempfile::tempdir().unwrap();
+
+            let mut ctx1 = test_context(dir.path(), stages);
+            ctx1.project.max_step_retries = 0;
+            ctx1.project.hooks.on_step_pass = Some(HookConfig {
+                tool: "git:commit".to_string(),
+                on_failure: HookFailure::Halt,
+                args: Default::default(),
+            });
+            let mut gk1 = McpGatekeeper::new();
+            gk1.register(
+                "git",
+                Arc::new(MockMcpTransport::new("git").with_tool(
+                    "commit",
+                    serde_json::json!({
+                        "isError": true,
+                        "content": [{ "type": "text", "text": "commit failed" }]
+                    }),
+                )),
+                Vec::new(),
+            );
+            ctx1.gatekeeper = Arc::new(gk1);
+            let checkpoints = ctx1.checkpoints.clone();
+            let mock1 = attach_mock_driver(&mut ctx1);
+            script_passing_step(&mock1, "orch", "imp", "val");
+
+            let engine1 = WorkflowEngine::new(ctx1).unwrap();
+            let outcome1 = engine1
+                .run(RunOptions::default(), CancellationToken::new())
+                .await
+                .unwrap();
+            assert_eq!(
+                outcome1,
+                RunOutcome::AwaitingOperator {
+                    step_number: 1,
+                    reason: super::STEP_PASS_HOOK_AWAITING_REASON.to_string(),
+                }
+            );
+
+            let mut st1 = checkpoints.load_state().unwrap().unwrap();
+            st1.operator_decision = Some(OperatorDecision::Reject {
+                feedback: "fix hook error".to_string(),
+            });
+            checkpoints.save_state(&st1).unwrap();
+
+            let mut ctx2 = test_context(dir.path(), stages);
+            ctx2.project.max_step_retries = 0;
+            ctx2.project.hooks.on_step_pass = Some(HookConfig {
+                tool: "git:commit".to_string(),
+                on_failure: HookFailure::Halt,
+                args: Default::default(),
+            });
+            let mut gk2 = McpGatekeeper::new();
+            gk2.register(
+                "git",
+                Arc::new(MockMcpTransport::new("git").with_tool(
+                    "commit",
+                    serde_json::json!({
+                        "content": [{ "type": "text", "text": "committed" }]
+                    }),
+                )),
+                Vec::new(),
+            );
+            ctx2.gatekeeper = Arc::new(gk2);
+            let mock2 = attach_mock_driver(&mut ctx2);
+            script_passing_step(&mock2, "orch", "imp", "val");
+
+            let engine2 = WorkflowEngine::new(ctx2).unwrap();
+            let outcome2 = engine2
+                .run(RunOptions::default(), CancellationToken::new())
+                .await
+                .unwrap();
+            assert_eq!(outcome2, RunOutcome::Completed { steps_passed: 1 });
+
+            let final_state = checkpoints.load_state().unwrap().unwrap();
+            assert_eq!(final_state.step_statuses[0], StepStatus::Passed);
+            assert!(!final_state.allow_recovery_retry);
+            assert_eq!(final_state.retry_count, 1);
+        }
     }
 }

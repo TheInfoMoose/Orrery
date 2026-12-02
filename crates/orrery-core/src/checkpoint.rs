@@ -306,6 +306,8 @@ pub struct WorkflowCheckpoint {
     pub pending_notes: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reset_last_stage_run: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_recovery_retry: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -352,6 +354,7 @@ impl WorkflowCheckpoint {
             operator_passes: Vec::new(),
             pending_notes: Vec::new(),
             reset_last_stage_run: false,
+            allow_recovery_retry: false,
         }
     }
 
@@ -584,6 +587,7 @@ impl WorkflowCheckpoint {
             self.operator_decision = None;
             self.pending_notes.clear();
             self.reset_last_stage_run = false;
+            self.allow_recovery_retry = false;
         }
 
         let step_id = self
@@ -626,6 +630,7 @@ impl WorkflowCheckpoint {
         self.operator_decision = None;
         self.pending_notes.clear();
         self.reset_last_stage_run = false;
+        self.allow_recovery_retry = false;
         Ok(())
     }
 
@@ -2045,5 +2050,47 @@ phase = "OrchestratorTurn"
             positional.step_statuses,
             vec![StepStatus::Pending, StepStatus::Failed]
         );
+    }
+
+    #[test]
+    fn checkpoint_allow_recovery_retry_defaults_and_resets() {
+        let legacy_toml = r#"
+run_id = "01234567-89ab-cdef-0123-456789abcdef"
+plan_sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+step_hashes = ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"]
+step_ids = ["1", "2"]
+step_statuses = ["InProgress", "Pending"]
+current_step_index = 0
+round = 1
+retry_count = 0
+steps_passed_this_run = 0
+phase = "OrchestratorTurn"
+"#;
+        let mut cp: WorkflowCheckpoint = toml::from_str(legacy_toml).unwrap();
+        assert!(!cp.allow_recovery_retry);
+
+        let encoded_false = toml::to_string(&cp).unwrap();
+        assert!(!encoded_false.contains("allow_recovery_retry"));
+
+        cp.allow_recovery_retry = true;
+        let encoded_true = toml::to_string(&cp).unwrap();
+        assert!(encoded_true.contains("allow_recovery_retry = true"));
+        let decoded_true: WorkflowCheckpoint = toml::from_str(&encoded_true).unwrap();
+        assert!(decoded_true.allow_recovery_retry);
+
+        // Non-active step mark_passed does not clear allow_recovery_retry.
+        let mut cp_non_active = decoded_true.clone();
+        cp_non_active.mark_passed(1, "other step").unwrap();
+        assert!(cp_non_active.allow_recovery_retry);
+
+        // Active step mark_passed clears allow_recovery_retry.
+        let mut cp_mark_passed = decoded_true.clone();
+        cp_mark_passed.mark_passed(0, "active step").unwrap();
+        assert!(!cp_mark_passed.allow_recovery_retry);
+
+        // reset_from clears allow_recovery_retry.
+        let mut cp_reset = decoded_true;
+        cp_reset.reset_from(1).unwrap();
+        assert!(!cp_reset.allow_recovery_retry);
     }
 }
