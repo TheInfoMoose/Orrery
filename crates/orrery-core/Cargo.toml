@@ -27,6 +27,7 @@ keyring-core.workspace = true
 linux-keyutils-keyring-store.workspace = true
 reqwest.workspace = true
 rmcp.workspace = true
+ron.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true

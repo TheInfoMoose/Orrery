@@ -9,6 +9,7 @@ pub mod phase;
 pub mod plan;
 pub mod security;
 pub mod stream_log;
+pub mod theme;
 
 use std::path::PathBuf;
 
@@ -25,6 +26,12 @@ pub enum Error {
         path: PathBuf,
         #[source]
         source: toml::de::Error,
+    },
+    #[error("RON parse error in {path}")]
+    RonDe {
+        path: PathBuf,
+        #[source]
+        source: Box<ron::error::SpannedError>,
     },
     #[error(transparent)]
     TomlSer(#[from] toml::ser::Error),
