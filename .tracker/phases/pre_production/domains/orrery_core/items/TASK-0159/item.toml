@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0159"
 type = "task"
 title = "Preserve awaiting_reason across OperatorDecision::Defer (BUG-0080), run on_halt on StepPass cancel, and route StepDefer Halt through awaiting-operator with on_halt and wait_for_operator (BUG-0081)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-02T01:03:00Z"
-updated_at = "2026-12-02T01:03:00Z"
+updated_at = "2026-12-02T01:44:29Z"
 source_ref = "STEP 226"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 5
 iteration_count = 1
+last_timer_session = "TASK-0159@2026-12-02T01:39:18Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-02"
+commit = "e1978d8"
+summary = "STEP 226: Preserve `awaiting_reason` Across `Defer`, Run `on_halt` on `StepPass` Cancel & Route `StepDefer` `Halt` Through Awaiting-Operator (`BUG-0080`, `BUG-0081`) (phased check PASS)"
