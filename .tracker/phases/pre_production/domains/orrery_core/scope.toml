@@ -348,30 +348,44 @@ created_at = "2026-12-01T20:41:09Z"
 [[items.bugs]]
 id = "BUG-0078"
 title = "enter_awaiting_operator clears state.reset_last_stage_run without syncing step_state.last_stage_run"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-01T22:42:46Z"
 
 [[items.bugs]]
 id = "BUG-0079"
 title = "max_step_retries = 0 deadlocks on HaltOrEscalation Approve/Reject and StepPassHook Reject"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-01T22:42:49Z"
 
 [[items.bugs]]
 id = "BUG-0080"
 title = "Cancel during HookEvent::StepDefer after OperatorDecision::Defer wipes awaiting_reason and misclassifies PassCheck/StepPassHook"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-01T22:42:51Z"
 
 [[items.bugs]]
 id = "BUG-0081"
 title = "Cancel during HookEvent::StepPass and HookEvent::StepDefer Halt skip on_halt and ignore wait_for_operator"
-status = "pending"
+status = "closed"
 severity = "low"
 created_at = "2026-12-01T22:42:54Z"
+
+[[items.bugs]]
+id = "BUG-0082"
+title = "Retry count increments before stage commit, burning recovery retries on mid-stage cancel or protocol violation"
+status = "pending"
+severity = "low"
+created_at = "2026-12-02T03:41:03Z"
+
+[[items.bugs]]
+id = "BUG-0083"
+title = "await_operator_decision does not reset stage_ran_since_gate_failure to match stop-and-resume"
+status = "pending"
+severity = "low"
+created_at = "2026-12-02T03:41:05Z"
 
 [[items.features]]
 id = "FEAT-0004"
@@ -936,7 +950,7 @@ created_at = "2026-12-01T21:36:05Z"
 [[items.tasks]]
 id = "TASK-0156"
 title = "Resolve staging-commit test breakage from hardcoded step count in acceptance_fixture_counts_plan_steps"
-status = "pending"
+status = "closed"
 severity = "low"
 created_at = "2026-12-01T22:42:57Z"
 
