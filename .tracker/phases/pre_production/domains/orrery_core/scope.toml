@@ -950,7 +950,7 @@ created_at = "2026-12-02T01:03:00Z"
 [[items.tasks]]
 id = "TASK-0158"
 title = "Sync in-memory step_state.last_stage_run/notes in enter_awaiting_operator (BUG-0078) and add persisted one-shot allow_recovery_retry for max_step_retries = 0 recovery (BUG-0079)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-02T01:03:00Z"
 

@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0158"
 type = "task"
 title = "Sync in-memory step_state.last_stage_run/notes in enter_awaiting_operator (BUG-0078) and add persisted one-shot allow_recovery_retry for max_step_retries = 0 recovery (BUG-0079)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-02T01:03:00Z"
-updated_at = "2026-12-02T01:03:00Z"
+updated_at = "2026-12-02T01:39:18Z"
 source_ref = "STEP 225"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 4
 iteration_count = 1
+last_timer_session = "TASK-0158@2026-12-02T01:34:40Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-02"
+commit = "1f8fb1c"
+summary = "STEP 225: Sync In-Memory `last_stage_run` on Halt & Allow One-Shot `max_step_retries = 0` Recovery (`BUG-0078`, `BUG-0079`) (phased check PASS)"
