@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0165"
 type = "task"
 title = "Filter non-regular entries in sorted_entries_with_ext (BUG-0085), anchor read_theme_file to themes/ (BUG-0086), and reject ANSI/control-only compact_header (BUG-0087)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-02T12:13:57Z"
-updated_at = "2026-12-02T12:13:57Z"
+updated_at = "2026-12-02T12:23:48Z"
 source_ref = "STEP 232"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 3
 iteration_count = 1
+last_timer_session = "TASK-0165@2026-12-02T12:20:04Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-02"
+commit = "be3c7e0"
+summary = "STEP 232: Filter Non-Regular Catalog/Theme Entries, Anchor `read_theme_file` to `themes/`, and Reject Control-Only `compact_header` (`BUG-0085`, `BUG-0086`, `BUG-0087`) (phased check PASS)"
