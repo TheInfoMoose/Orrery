@@ -3010,7 +3010,23 @@ impl ConfigStore {
     }
 
     fn read_theme_file(base_dir: &Path, rel: &Path) -> Result<Option<ThemeConfig>> {
-        let path = resolve_safe_within_dir(base_dir, rel, "themes")?;
+        let file_name = rel.file_name().ok_or_else(|| Error::Validation {
+            field: "theme".to_string(),
+            message: "invalid theme file path".to_string(),
+        })?;
+        let themes_dir = resolve_safe_within_dir(base_dir, Path::new("themes"), "themes")?;
+        match fs::symlink_metadata(&themes_dir) {
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => {
+                return Err(Error::Io {
+                    path: themes_dir,
+                    source,
+                });
+            }
+        }
+        resolve_safe_within_dir(base_dir, &PathBuf::from("themes").join(file_name), "themes")?;
+        let path = resolve_safe_within_dir(&themes_dir, Path::new(file_name), "themes")?;
         let meta = match fs::metadata(&path) {
             Ok(meta) => meta,
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -3128,6 +3144,9 @@ impl ConfigStore {
                 || !canonical_file.starts_with(&canonical_base)
             {
                 return Err(Error::PathTraversal { path });
+            }
+            if !canonical_file.is_file() {
+                continue;
             }
             paths.push(path);
         }
@@ -6915,5 +6934,95 @@ max_context_tokens = 1024
             store.list_themes(),
             Err(Error::PathTraversal { .. })
         ));
+    }
+
+    #[test]
+    fn list_themes_and_profiles_skip_non_regular_dirs_while_rejecting_escapes() {
+        let project = tempfile::TempDir::new().unwrap();
+        let global = tempfile::TempDir::new().unwrap();
+        let outside = tempfile::TempDir::new().unwrap();
+        let store = ConfigStore::new(project.path(), Some(global.path().to_path_buf())).unwrap();
+        store.init_project("t").unwrap();
+
+        let project_themes = project.path().join(".orrery").join("themes");
+        let global_profiles = global.path().join("orrery").join("profiles");
+        fs::create_dir_all(project_themes.join("dir_theme.ron")).unwrap();
+        fs::write(project_themes.join("valid.ron"), "()").unwrap();
+
+        fs::create_dir_all(global_profiles.join("dir_profile.toml")).unwrap();
+        fs::write(global_profiles.join("valid.toml"), "").unwrap();
+
+        assert_eq!(
+            store.list_themes().unwrap(),
+            vec![
+                ThemeEntry {
+                    name: BUILTIN_THEME_NAME.to_string(),
+                    source: ThemeSource::Builtin,
+                },
+                ThemeEntry {
+                    name: "valid".to_string(),
+                    source: ThemeSource::Project,
+                },
+            ]
+        );
+        assert_eq!(store.list_profiles().unwrap(), vec!["valid".to_string()]);
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(outside.path(), project_themes.join("escape_dir.ron"))
+                .unwrap();
+            assert!(matches!(
+                store.list_themes(),
+                Err(Error::PathTraversal { .. })
+            ));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_theme_rejects_symlink_escaping_themes_subdir_into_orrery() {
+        let project = tempfile::TempDir::new().unwrap();
+        let global = tempfile::TempDir::new().unwrap();
+        let store = ConfigStore::new(project.path(), Some(global.path().to_path_buf())).unwrap();
+        store.init_project("t").unwrap();
+
+        let project_orrery = project.path().join(".orrery");
+        let project_themes = project_orrery.join("themes");
+        let global_themes = global.path().join("orrery").join("themes");
+        fs::create_dir_all(&project_themes).unwrap();
+        fs::create_dir_all(&global_themes).unwrap();
+
+        fs::write(
+            project_orrery.join("other.ron"),
+            "(palette: (primary: (1, 2, 3)))",
+        )
+        .unwrap();
+        fs::write(
+            project_themes.join("real.ron"),
+            "(palette: (primary: (44, 55, 66)))",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink("../other.ron", project_themes.join("parent_escape.ron"))
+            .unwrap();
+        std::os::unix::fs::symlink("real.ron", project_themes.join("local_alias.ron")).unwrap();
+
+        assert!(matches!(
+            store.load_theme("parent_escape"),
+            Err(Error::PathTraversal { .. })
+        ));
+        let loaded_alias = store.load_theme("local_alias").unwrap();
+        assert_eq!(loaded_alias.palette.primary.channels(), (44, 55, 66));
+
+        // Second project without .orrery/themes/ falls through to global themes directory.
+        let project2 = tempfile::TempDir::new().unwrap();
+        let store2 = ConfigStore::new(project2.path(), Some(global.path().to_path_buf())).unwrap();
+        store2.init_project("t2").unwrap();
+        fs::write(
+            global_themes.join("global_only.ron"),
+            "(palette: (primary: (77, 88, 99)))",
+        )
+        .unwrap();
+        let loaded_global = store2.load_theme("global_only").unwrap();
+        assert_eq!(loaded_global.palette.primary.channels(), (77, 88, 99));
     }
 }

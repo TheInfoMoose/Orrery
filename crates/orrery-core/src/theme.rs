@@ -113,6 +113,57 @@ pub struct ThemeEntry {
     pub source: ThemeSource,
 }
 
+fn skip_csi(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    while let Some(&c) = chars.peek() {
+        if ('\x20'..='\x3f').contains(&c) {
+            chars.next();
+        } else {
+            break;
+        }
+    }
+    if let Some(&c) = chars.peek()
+        && ('\x40'..='\x7e').contains(&c)
+    {
+        chars.next();
+    }
+}
+
+fn strip_ansi_and_controls(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\x1b' => match chars.peek().copied() {
+                Some('[') => {
+                    chars.next();
+                    skip_csi(&mut chars);
+                }
+                Some(']') => {
+                    chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            chars.next();
+                            break;
+                        }
+                    }
+                }
+                Some(_) => {
+                    chars.next();
+                }
+                None => {}
+            },
+            '\u{009b}' => skip_csi(&mut chars),
+            '\t' | '\n' => out.push(' '),
+            '\r' | '\u{0000}'..='\u{001f}' | '\u{007f}'..='\u{009f}' => {}
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 impl ThemeConfig {
     pub fn parse_ron(raw: &str, path: &Path) -> Result<Self> {
         let config: Self = ron::from_str(raw).map_err(|source| Error::RonDe {
@@ -124,7 +175,10 @@ impl ThemeConfig {
     }
 
     pub fn validate(&self) -> Result<()> {
-        if self.chrome.compact_header.trim().is_empty() {
+        if strip_ansi_and_controls(&self.chrome.compact_header)
+            .trim()
+            .is_empty()
+        {
             return Err(Error::Validation {
                 field: "theme.chrome.compact_header".to_string(),
                 message: "must not be empty or whitespace-only".to_string(),
@@ -322,5 +376,39 @@ mod tests {
         let parsed = ThemeConfig::parse_ron(&serialized, Path::new("default.ron"))?;
         assert_eq!(parsed, default);
         Ok(())
+    }
+
+    #[test]
+    fn parse_ron_rejects_ansi_and_control_only_compact_header() {
+        let path = Path::new("control_header.ron");
+        let serialize_with_header = |header: &str| {
+            let mut cfg = ThemeConfig::default();
+            cfg.chrome.compact_header = header.to_string();
+            ron::to_string(&cfg).expect("serialize ThemeConfig to RON")
+        };
+
+        for bad in [
+            "\x1b[31m\x1b[0m",
+            "\x07",
+            "\x1b]0;title\x07",
+            "\u{009b}2J",
+            "\x1b[31m  \t  \x1b[0m",
+        ] {
+            let raw = serialize_with_header(bad);
+            let err = ThemeConfig::parse_ron(&raw, path);
+            assert!(
+                matches!(
+                    err,
+                    Err(Error::Validation { ref field, .. })
+                        if field == "theme.chrome.compact_header"
+                ),
+                "expected Validation error on theme.chrome.compact_header for {bad:?}, got {err:?}"
+            );
+        }
+
+        let visible_ansi = "\x1b[31mSOLAR\x1b[0m";
+        let raw_ok = serialize_with_header(visible_ansi);
+        let parsed = ThemeConfig::parse_ron(&raw_ok, path).expect("visible ANSI header is valid");
+        assert_eq!(parsed.chrome.compact_header, visible_ansi);
     }
 }
