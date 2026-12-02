@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0160"
 type = "task"
 title = "Add ron dependency, Error::RonDe, and orrery_core::theme RON schema, parser, and validator"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-02T04:59:00Z"
-updated_at = "2026-12-02T04:59:00Z"
+updated_at = "2026-12-02T05:05:26Z"
 source_ref = "STEP 227"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 4
 iteration_count = 1
+last_timer_session = "TASK-0160@2026-12-02T05:00:33Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-02"
+commit = "4e3ee5d"
+summary = "STEP 227: Add `ron` Dependency & `orrery_core::theme` RON Schema, Parser, and Validator (phased check PASS)"

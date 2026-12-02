@@ -978,7 +978,7 @@ created_at = "2026-12-02T01:03:00Z"
 [[items.tasks]]
 id = "TASK-0160"
 title = "Add ron dependency, Error::RonDe, and orrery_core::theme RON schema, parser, and validator"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-02T04:59:00Z"
 
