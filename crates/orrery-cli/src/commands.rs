@@ -4490,6 +4490,13 @@ mod tests {
                 stage.to_string(),
                 agent_id.clone(),
             ]),
+            AppAction::SetTheme(name) => Some(vec![
+                "orrery".into(),
+                "config".into(),
+                "set".into(),
+                "theme".into(),
+                name.clone(),
+            ]),
             AppAction::Interrupt
             | AppAction::SetMouseCapture(_)
             | AppAction::Quit
@@ -4526,6 +4533,7 @@ mod tests {
                 agent_id: "coder-1".to_string(),
             },
             AppAction::SetMouseCapture(false),
+            AppAction::SetTheme("solar".to_string()),
             AppAction::Quit,
             AppAction::Refresh,
         ];

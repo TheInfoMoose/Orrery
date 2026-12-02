@@ -1116,7 +1116,7 @@ fn settings_paragraph(app: &App) -> Paragraph<'static> {
         primary,
     )));
     lines.push(Line::from(Span::styled(
-        "Press Esc, Enter, or q to close",
+        "Press t to change theme; Esc, Enter, or q to close",
         dim,
     )));
 
@@ -1199,6 +1199,7 @@ fn render_selector_modal(frame: &mut Frame, selector: &Selector, modal_rect: Rec
             selector.stage + 1,
             selector.slot + 1
         ),
+        SelectorKind::Theme => " Select Theme ".to_string(),
     };
     let block = theme.focused_block().title(title);
     let inner_h = usize::from(modal_rect.height.saturating_sub(2)).max(1);
@@ -2309,5 +2310,41 @@ mod tests {
             settings_bottom_text.contains("Theme: solar"),
             "expected 'Theme: solar' in Settings modal:\n{settings_bottom_text}"
         );
+    }
+
+    #[test]
+    fn theme_selector_renders_at_min_size_with_long_name() {
+        let mut app = test_app();
+        let long_ansi_name = format!("\x1b[31m{}\x1b[0m", "theme-name-".repeat(6));
+        assert!(long_ansi_name.len() >= 60);
+        app.modal = Modal::Selector(Selector {
+            stage: 0,
+            slot: 0,
+            kind: SelectorKind::Theme,
+            options: vec!["default".into(), long_ansi_name],
+            index: 1,
+        });
+
+        let area = Rect::new(0, 0, 80, 24);
+        let (buf, _) = draw_app(&app, area.width, area.height);
+        let modal_rect = centered_modal_rect(area);
+        let modal_text = rect_text(&buf, modal_rect);
+
+        assert!(
+            modal_text.contains(" Select Theme "),
+            "expected ' Select Theme ' title inside centered modal:\n{modal_text}"
+        );
+        assert!(
+            modal_text.contains("> "),
+            "expected selection marker '> ' inside theme selector:\n{modal_text}"
+        );
+        for y in 0..buf.area().height {
+            for x in 0..buf.area().width {
+                assert!(
+                    !buf[(x, y)].symbol().contains('\x1b'),
+                    "unexpected ESC byte at ({x}, {y})"
+                );
+            }
+        }
     }
 }

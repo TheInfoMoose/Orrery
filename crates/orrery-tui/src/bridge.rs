@@ -18,6 +18,7 @@ use orrery_core::engine::{Backends, EngineEvent, RunOptions, RunOutcome, build_e
 use orrery_core::plan::ImplementationPlan;
 use orrery_core::security::{LazySecretStore, SecretStore};
 use orrery_core::stream_log::{StreamEvent, StreamEventKind};
+use orrery_core::theme::BUILTIN_THEME_NAME;
 use orrery_core::{Error, Result};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
@@ -28,6 +29,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::app::{App, AppAction, EDIT_BLOCKED_WHILE_RUNNING, RunStatus};
 use crate::layout::UiLayoutRegions;
+use crate::theme::Theme;
 use crate::widgets::render;
 
 const CHANNEL_CAPACITY: usize = 256;
@@ -127,6 +129,9 @@ pub fn merge_action_into(disk: &mut ProjectConfig, edited: &ProjectConfig, actio
         AppAction::IngestPlan(_) => {
             disk.plan_path = edited.plan_path.clone();
             disk.step_marker = edited.step_marker.clone();
+        }
+        AppAction::SetTheme(_) => {
+            disk.theme = edited.theme.clone();
         }
         _ => {}
     }
@@ -474,6 +479,25 @@ impl EngineController {
                 }
                 self.save_merged(action, app)?;
             }
+            AppAction::SetTheme(name) => {
+                if self.has_running_task() {
+                    self.restore_config_from_disk(app);
+                    app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
+                    return Ok(());
+                }
+                let theme_cfg = match self.store.load_theme(name) {
+                    Ok(cfg) => cfg,
+                    Err(err) => {
+                        self.restore_config_from_disk(app);
+                        return Err(err);
+                    }
+                };
+                self.save_merged(action, app)?;
+                app.theme = Theme::from_config(&theme_cfg);
+                app.theme_warning = None;
+                app.refresh_warnings();
+                app.status_message = Some(format!("Theme set to {name}"));
+            }
             AppAction::IngestPlan(path) => {
                 if self.has_running_task() {
                     self.restore_config_from_disk(app);
@@ -797,11 +821,11 @@ fn disk_stamp(store: &ConfigStore, plan_path: &Path) -> Vec<Option<SystemTime>> 
     .map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
     .collect();
 
-    for sub in ["roles", "agents", "mcp"] {
+    for sub in ["roles", "agents", "mcp", "themes"] {
         push_dir_stamps(&mut stamps, &orrery.join(sub));
     }
     if let Some(global) = store.global_dir() {
-        for sub in ["roles", "agents", "mcp"] {
+        for sub in ["roles", "agents", "mcp", "themes"] {
             push_dir_stamps(&mut stamps, &global.join(sub));
         }
     }
@@ -835,6 +859,9 @@ fn reload_app_from_disk(store: &ConfigStore, app: &mut App) -> Option<String> {
     app.mcp_servers = fresh.mcp_servers;
     app.plan = fresh.plan;
     app.step_statuses = fresh.step_statuses;
+    app.theme = fresh.theme;
+    app.available_themes = fresh.available_themes;
+    app.theme_warning = fresh.theme_warning;
     if fresh.awaiting_operator {
         app.status = RunStatus::AwaitingOperator;
         app.awaiting_operator = true;
@@ -877,6 +904,23 @@ fn load_initial_app(store: &ConfigStore, project_root: &Path) -> Result<App> {
                 orrery_core::render_error(&e)
             ));
         }
+    }
+
+    let (available_themes, list_warn) = match store.list_themes() {
+        Ok(entries) => (entries.into_iter().map(|e| e.name).collect(), None),
+        Err(err) => (
+            vec![BUILTIN_THEME_NAME.to_string()],
+            Some(orrery_core::render_error(&err)),
+        ),
+    };
+    app.available_themes = available_themes;
+    let (theme_cfg, theme_warn) = store.load_theme_or_default(app.config.theme.as_deref());
+    let theme_warn = theme_warn.or(list_warn);
+    app.theme = Theme::from_config(&theme_cfg);
+    app.theme_warning = theme_warn.clone();
+    app.refresh_warnings();
+    if app.status_message.is_none() {
+        app.status_message = theme_warn;
     }
 
     Ok(app)
@@ -3677,5 +3721,171 @@ max_context_tokens = 4096
         assert!(guard.set_mouse_capture(true).is_ok());
         assert!(guard.mouse_capture);
         std::mem::forget(guard);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn set_theme_persists_reloads_rolls_back_and_blocks_while_running() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        let themes_dir = store.orrery_dir().join("themes");
+        std::fs::create_dir_all(&themes_dir).expect("create themes dir");
+
+        let solar_path = themes_dir.join("solar.ron");
+        std::fs::write(
+            &solar_path,
+            "(palette: (primary: (10, 200, 120)), chrome: (border_style: Rounded))\n",
+        )
+        .expect("write solar theme");
+        std::fs::write(themes_dir.join("broken.ron"), "(palette: (").expect("write broken theme");
+
+        let driver = Arc::new(MockAgentDriver::new());
+        let mut controller = EngineController::new(
+            store.clone(),
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver) as _))),
+        );
+
+        // (a) Valid theme persists to project.toml, updates app.theme, and clears app.theme_warning.
+        app.theme_warning = Some("stale warning".into());
+        app.refresh_warnings();
+        app.config.theme = Some("solar".into());
+        controller
+            .handle(&AppAction::SetTheme("solar".into()), &mut app)
+            .await
+            .expect("valid theme should succeed");
+        let solar_theme = app.theme.clone();
+        assert_eq!(app.config.theme.as_deref(), Some("solar"));
+        assert_eq!(
+            store.load_project().expect("load project").theme.as_deref(),
+            Some("solar")
+        );
+        assert_eq!(
+            solar_theme.primary(),
+            ratatui::style::Color::Rgb(10, 200, 120)
+        );
+        assert_eq!(
+            solar_theme.border_type(),
+            ratatui::widgets::BorderType::Rounded
+        );
+        assert_eq!(app.theme_warning, None);
+        assert_eq!(app.status_message.as_deref(), Some("Theme set to solar"));
+
+        // (b) Malformed .ron rolls back app.config.theme and leaves app.theme and project.toml untouched.
+        let project_toml_before = std::fs::read_to_string(store.orrery_dir().join("project.toml"))
+            .expect("read project.toml");
+        app.config.theme = Some("broken".into());
+        let err = controller
+            .handle(&AppAction::SetTheme("broken".into()), &mut app)
+            .await;
+        assert!(err.is_err(), "expected malformed theme to fail");
+        assert_eq!(app.config.theme.as_deref(), Some("solar"));
+        assert_eq!(app.theme, solar_theme);
+        assert_eq!(
+            std::fs::read_to_string(store.orrery_dir().join("project.toml"))
+                .expect("read project.toml"),
+            project_toml_before
+        );
+
+        // (c) Read-only .orrery save failure rolls back app.config.theme and leaves app.theme unchanged.
+        app.config.theme = None;
+        let orrery_dir = store.orrery_dir();
+        std::fs::set_permissions(&orrery_dir, std::fs::Permissions::from_mode(0o555))
+            .expect("make .orrery read-only");
+        let save_err = controller
+            .handle(&AppAction::SetTheme(BUILTIN_THEME_NAME.into()), &mut app)
+            .await;
+        std::fs::set_permissions(&orrery_dir, std::fs::Permissions::from_mode(0o755))
+            .expect("restore .orrery permissions");
+        assert!(
+            save_err.is_err(),
+            "expected save to fail on read-only .orrery"
+        );
+        assert_eq!(app.config.theme.as_deref(), Some("solar"));
+        assert_eq!(app.theme, solar_theme);
+
+        // (d) Running task blocks edit with EDIT_BLOCKED_WHILE_RUNNING.
+        controller.task = Some(tokio::spawn(std::future::pending::<
+            std::result::Result<RunOutcome, String>,
+        >()));
+        app.config.theme = None;
+        controller
+            .handle(&AppAction::SetTheme(BUILTIN_THEME_NAME.into()), &mut app)
+            .await
+            .expect("blocked edit returns Ok(())");
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some(EDIT_BLOCKED_WHILE_RUNNING)
+        );
+        assert_eq!(app.config.theme.as_deref(), Some("solar"));
+        assert_eq!(app.theme, solar_theme);
+        if let Some(t) = controller.task.take() {
+            t.abort();
+        }
+
+        // (e) disk_stamp changes when .orrery/themes/solar.ron is modified.
+        let before = disk_stamp(&store, Path::new("PLAN.md"));
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&solar_path)
+            .expect("open solar.ron");
+        std::io::Write::write_all(
+            &mut file,
+            b"(palette: (primary: (50, 220, 140)), chrome: (border_style: Double))\n",
+        )
+        .expect("rewrite solar.ron");
+        file.set_modified(SystemTime::now() + Duration::from_secs(2))
+            .expect("bump mtime");
+        drop(file);
+        let after = disk_stamp(&store, Path::new("PLAN.md"));
+        assert_ne!(after, before);
+    }
+
+    #[test]
+    fn load_initial_app_falls_back_to_default_on_broken_theme() {
+        let (_tmp, store, _app) = setup_project_dir(ValidationMode::Auto);
+        let themes_dir = store.orrery_dir().join("themes");
+        std::fs::create_dir_all(&themes_dir).expect("create themes dir");
+        std::fs::write(themes_dir.join("broken.ron"), "(palette: (").expect("write broken theme");
+
+        // Malformed theme in project.toml -> falls back to default with warning.
+        let mut cfg = store.load_project().expect("load project");
+        cfg.theme = Some("broken".into());
+        store
+            .save_project(&cfg)
+            .expect("save project with broken theme");
+
+        let app_broken = load_initial_app(&store, store.project_root())
+            .expect("load_initial_app should succeed on malformed theme");
+        assert_eq!(app_broken.theme, Theme::default());
+        let warn_broken = app_broken
+            .theme_warning
+            .as_ref()
+            .expect("theme_warning should be populated for malformed theme");
+        assert!(
+            app_broken.warnings.iter().any(|w| w == warn_broken),
+            "expected theme_warning in app.warnings: {:?}",
+            app_broken.warnings
+        );
+
+        // Missing theme in project.toml -> falls back to default with warning.
+        cfg.theme = Some("nonexistent".into());
+        store
+            .save_project(&cfg)
+            .expect("save project with missing theme");
+
+        let app_missing = load_initial_app(&store, store.project_root())
+            .expect("load_initial_app should succeed on missing theme");
+        assert_eq!(app_missing.theme, Theme::default());
+        let warn_missing = app_missing
+            .theme_warning
+            .as_ref()
+            .expect("theme_warning should be populated for missing theme");
+        assert!(
+            app_missing.warnings.iter().any(|w| w == warn_missing),
+            "expected theme_warning in app.warnings: {:?}",
+            app_missing.warnings
+        );
     }
 }

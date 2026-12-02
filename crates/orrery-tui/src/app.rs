@@ -12,6 +12,7 @@ use orrery_core::config::{
 use orrery_core::engine::{EngineEvent, RunOutcome};
 use orrery_core::plan::ImplementationPlan;
 use orrery_core::stream_log::StreamEvent;
+use orrery_core::theme::BUILTIN_THEME_NAME;
 
 use crate::layout::{UiLayoutRegions, UiRegion};
 use crate::theme::Theme;
@@ -68,6 +69,7 @@ pub enum RunStatus {
 pub enum SelectorKind {
     Role,
     Agent,
+    Theme,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +120,7 @@ pub enum AppAction {
     AssignAgent { stage: usize, agent_id: String },
     UnassignAgent { stage: usize, agent_id: String },
     SetMouseCapture(bool),
+    SetTheme(String),
     Quit,
     Refresh,
 }
@@ -611,6 +614,27 @@ impl App {
                         self.settings_scroll = self.settings_scroll.saturating_add(1).min(500);
                         Vec::new()
                     }
+                    KeyCode::Char('t') => {
+                        if self.block_edit_while_running() {
+                            return Vec::new();
+                        }
+                        let options = if self.available_themes.is_empty() {
+                            vec![BUILTIN_THEME_NAME.to_string()]
+                        } else {
+                            self.available_themes.clone()
+                        };
+                        let active = self.config.theme.as_deref().unwrap_or(BUILTIN_THEME_NAME);
+                        let index = options.iter().position(|opt| opt == active).unwrap_or(0);
+                        self.settings_scroll = 0;
+                        self.modal = Modal::Selector(Selector {
+                            stage: 0,
+                            slot: 0,
+                            kind: SelectorKind::Theme,
+                            options,
+                            index,
+                        });
+                        Vec::new()
+                    }
                     KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => {
                         self.modal = Modal::None;
                         self.settings_scroll = 0;
@@ -786,6 +810,15 @@ impl App {
                         }
                     }
                 }
+            }
+            SelectorKind::Theme => {
+                self.config.theme = if option == BUILTIN_THEME_NAME {
+                    None
+                } else {
+                    Some(option.clone())
+                };
+                self.refresh_warnings();
+                vec![AppAction::SetTheme(option)]
             }
         }
     }
@@ -3046,5 +3079,66 @@ mod tests {
                 agent_id: "claude".into(),
             }]
         );
+    }
+
+    #[test]
+    fn settings_theme_picker_opens_selects_and_blocks_while_running() {
+        let mut app = make_app();
+        app.available_themes = vec!["default".into(), "solar".into()];
+        app.modal = Modal::Settings;
+
+        // (a) While RunStatus::Running, pressing 't' sets EDIT_BLOCKED_WHILE_RUNNING and does not open Selector.
+        app.status = RunStatus::Running;
+        let actions = app.handle_key_event(key(KeyCode::Char('t')));
+        assert!(actions.is_empty());
+        assert_eq!(app.modal, Modal::Settings);
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some(EDIT_BLOCKED_WHILE_RUNNING)
+        );
+
+        // (b) While RunStatus::Idle, pressing 't' opens Modal::Selector(Theme) at index 0;
+        // Down + Enter selects "solar".
+        app.status = RunStatus::Idle;
+        app.status_message = None;
+        app.settings_scroll = 3;
+        let actions = app.handle_key_event(key(KeyCode::Char('t')));
+        assert!(actions.is_empty());
+        assert_eq!(app.settings_scroll, 0);
+        assert_eq!(
+            app.modal,
+            Modal::Selector(Selector {
+                stage: 0,
+                slot: 0,
+                kind: SelectorKind::Theme,
+                options: vec!["default".into(), "solar".into()],
+                index: 0,
+            })
+        );
+
+        assert!(app.handle_key_event(key(KeyCode::Down)).is_empty());
+        let actions = app.handle_key_event(key(KeyCode::Enter));
+        assert_eq!(app.modal, Modal::None);
+        assert_eq!(app.config.theme.as_deref(), Some("solar"));
+        assert_eq!(actions, vec![AppAction::SetTheme("solar".into())]);
+
+        // Selecting "default" clears app.config.theme to None.
+        app.modal = Modal::Settings;
+        assert!(app.handle_key_event(key(KeyCode::Char('t'))).is_empty());
+        assert_eq!(
+            app.modal,
+            Modal::Selector(Selector {
+                stage: 0,
+                slot: 0,
+                kind: SelectorKind::Theme,
+                options: vec!["default".into(), "solar".into()],
+                index: 1,
+            })
+        );
+        assert!(app.handle_key_event(key(KeyCode::Up)).is_empty());
+        let actions = app.handle_key_event(key(KeyCode::Enter));
+        assert_eq!(app.modal, Modal::None);
+        assert_eq!(app.config.theme, None);
+        assert_eq!(actions, vec![AppAction::SetTheme("default".into())]);
     }
 }
