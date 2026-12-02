@@ -465,6 +465,13 @@ impl EngineController {
     }
 
     pub async fn handle(&mut self, action: &AppAction, app: &mut App) -> Result<()> {
+        self.handle_action(action, app).await.map(|_| ())
+    }
+
+    /// Executes `action`, returning `Ok(true)` if the action was carried out
+    /// (not blocked/skipped by an active running task) and `Ok(false)` if it
+    /// was blocked or skipped while a task was running.
+    async fn handle_action(&mut self, action: &AppAction, app: &mut App) -> Result<bool> {
         match action {
             AppAction::SetMode(_)
             | AppAction::SetCycles(_)
@@ -475,7 +482,7 @@ impl EngineController {
                 if self.has_running_task() {
                     self.restore_config_from_disk(app);
                     app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
-                    return Ok(());
+                    return Ok(false);
                 }
                 self.save_merged(action, app)?;
             }
@@ -483,7 +490,7 @@ impl EngineController {
                 if self.has_running_task() {
                     self.restore_config_from_disk(app);
                     app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
-                    return Ok(());
+                    return Ok(false);
                 }
                 let theme_cfg = match self.store.load_theme(name) {
                     Ok(cfg) => cfg,
@@ -495,6 +502,15 @@ impl EngineController {
                 self.save_merged(action, app)?;
                 app.theme = Theme::from_config(&theme_cfg);
                 app.theme_warning = None;
+                let (available_themes, list_warn) = match self.store.list_themes() {
+                    Ok(entries) => (entries.into_iter().map(|e| e.name).collect(), None),
+                    Err(err) => (
+                        vec![BUILTIN_THEME_NAME.to_string()],
+                        Some(orrery_core::render_error(&err)),
+                    ),
+                };
+                app.available_themes = available_themes;
+                app.theme_list_warning = list_warn;
                 app.refresh_warnings();
                 app.status_message = Some(format!("Theme set to {name}"));
             }
@@ -502,7 +518,7 @@ impl EngineController {
                 if self.has_running_task() {
                     self.restore_config_from_disk(app);
                     app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
-                    return Ok(());
+                    return Ok(false);
                 }
                 let resolved = match self.store.resolve_safe_path(path) {
                     Ok(p) => p,
@@ -548,7 +564,7 @@ impl EngineController {
             }
             AppAction::Run => {
                 if self.has_running_task() {
-                    return Ok(());
+                    return Ok(false);
                 }
                 if let Some(msg) = reload_app_from_disk(&self.store, app) {
                     app.status_message = Some(msg);
@@ -565,7 +581,7 @@ impl EngineController {
                         }
                         .into(),
                     );
-                    return Ok(());
+                    return Ok(false);
                 }
                 self.cancel.cancel();
                 app.status_message = Some("Stopping…".into());
@@ -592,7 +608,7 @@ impl EngineController {
             AppAction::Refresh => {
                 if self.has_running_task() {
                     app.status_message = Some("refresh skipped: a run is in progress".into());
-                    return Ok(());
+                    return Ok(false);
                 }
                 app.status_message = Some(
                     reload_app_from_disk(&self.store, app)
@@ -601,7 +617,7 @@ impl EngineController {
             }
             AppAction::SetMouseCapture(_) | AppAction::Quit => {}
         }
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -862,6 +878,7 @@ fn reload_app_from_disk(store: &ConfigStore, app: &mut App) -> Option<String> {
     app.theme = fresh.theme;
     app.available_themes = fresh.available_themes;
     app.theme_warning = fresh.theme_warning;
+    app.theme_list_warning = fresh.theme_list_warning;
     if fresh.awaiting_operator {
         app.status = RunStatus::AwaitingOperator;
         app.awaiting_operator = true;
@@ -914,13 +931,16 @@ fn load_initial_app(store: &ConfigStore, project_root: &Path) -> Result<App> {
         ),
     };
     app.available_themes = available_themes;
+    app.theme_list_warning = list_warn;
     let (theme_cfg, theme_warn) = store.load_theme_or_default(app.config.theme.as_deref());
-    let theme_warn = theme_warn.or(list_warn);
     app.theme = Theme::from_config(&theme_cfg);
-    app.theme_warning = theme_warn.clone();
+    app.theme_warning = theme_warn;
     app.refresh_warnings();
     if app.status_message.is_none() {
-        app.status_message = theme_warn;
+        app.status_message = app
+            .theme_warning
+            .clone()
+            .or_else(|| app.theme_list_warning.clone());
     }
 
     Ok(app)
@@ -995,7 +1015,7 @@ async fn run_event_loop<B, S, F, M>(
     controller: &mut EngineController,
     event_stream: &mut S,
     shutdown_signal: &mut F,
-    mut on_mouse_capture: M,
+    on_mouse_capture: M,
 ) -> Result<()>
 where
     B: ratatui::backend::Backend,
@@ -1004,7 +1024,38 @@ where
     F: std::future::Future<Output = ()> + Unpin,
     M: FnMut(bool) -> Result<()>,
 {
-    let mut tick_interval = tokio::time::interval(Duration::from_millis(TICK_INTERVAL_MS));
+    run_event_loop_with_poll_interval(
+        terminal,
+        app,
+        controller,
+        event_stream,
+        shutdown_signal,
+        on_mouse_capture,
+        DISK_POLL_INTERVAL,
+    )
+    .await
+}
+
+async fn run_event_loop_with_poll_interval<B, S, F, M>(
+    terminal: &mut Terminal<B>,
+    app: &mut App,
+    controller: &mut EngineController,
+    event_stream: &mut S,
+    shutdown_signal: &mut F,
+    mut on_mouse_capture: M,
+    disk_poll_interval: Duration,
+) -> Result<()>
+where
+    B: ratatui::backend::Backend,
+    B::Error: std::error::Error + Send + Sync + 'static,
+    S: futures_util::Stream<Item = std::io::Result<Event>> + Unpin,
+    F: std::future::Future<Output = ()> + Unpin,
+    M: FnMut(bool) -> Result<()>,
+{
+    let tick_period = Duration::from_millis(TICK_INTERVAL_MS)
+        .min(disk_poll_interval)
+        .max(Duration::from_millis(1));
+    let mut tick_interval = tokio::time::interval(tick_period);
     let mut needs_redraw = true;
 
     let size = terminal.size().map_err(|source| Error::Io {
@@ -1066,21 +1117,28 @@ where
                         source: std::io::Error::other(source),
                     })?;
                 }
-                if let Err(err) = controller.handle(action, app).await {
-                    app.status_message = Some(orrery_core::render_error(&err));
-                    needs_redraw = true;
-                } else if matches!(
-                    action,
-                    AppAction::SetMode(_)
-                        | AppAction::SetCycles(_)
-                        | AppAction::SetStageCount(_)
-                        | AppAction::SetStageRole { .. }
-                        | AppAction::AssignAgent { .. }
-                        | AppAction::UnassignAgent { .. }
-                        | AppAction::IngestPlan(_)
-                        | AppAction::Refresh
-                ) {
-                    stamp = disk_stamp(&controller.store, &app.config.plan_path);
+                match controller.handle_action(action, app).await {
+                    Err(err) => {
+                        app.status_message = Some(orrery_core::render_error(&err));
+                        needs_redraw = true;
+                    }
+                    Ok(true)
+                        if matches!(
+                            action,
+                            AppAction::SetMode(_)
+                                | AppAction::SetCycles(_)
+                                | AppAction::SetStageCount(_)
+                                | AppAction::SetStageRole { .. }
+                                | AppAction::AssignAgent { .. }
+                                | AppAction::UnassignAgent { .. }
+                                | AppAction::SetTheme(_)
+                                | AppAction::IngestPlan(_)
+                                | AppAction::Refresh
+                        ) =>
+                    {
+                        stamp = disk_stamp(&controller.store, &app.config.plan_path);
+                    }
+                    Ok(_) => {}
                 }
             }
 
@@ -1088,7 +1146,7 @@ where
                 needs_redraw = true;
             }
 
-            if !controller.has_running_task() && last_poll.elapsed() >= DISK_POLL_INTERVAL {
+            if !controller.has_running_task() && last_poll.elapsed() >= disk_poll_interval {
                 last_poll = Instant::now();
                 let now = disk_stamp(&controller.store, &app.config.plan_path);
                 if now != stamp {
@@ -3886,6 +3944,268 @@ max_context_tokens = 4096
             app_missing.warnings.iter().any(|w| w == warn_missing),
             "expected theme_warning in app.warnings: {:?}",
             app_missing.warnings
+        );
+    }
+
+    #[tokio::test]
+    async fn run_event_loop_set_theme_refreshes_disk_stamp_without_spurious_reload() {
+        let (_tmp, store, _app) = setup_project_dir(ValidationMode::Auto);
+        std::fs::remove_file(store.project_root().join("PLAN.md")).expect("remove PLAN.md");
+
+        let themes_dir = store.orrery_dir().join("themes");
+        std::fs::create_dir_all(&themes_dir).expect("create themes dir");
+        std::fs::write(
+            themes_dir.join("solar.ron"),
+            "(palette: (primary: (10, 200, 120)), chrome: (border_style: Rounded))\n",
+        )
+        .expect("write solar theme");
+
+        let project_toml = store.orrery_dir().join("project.toml");
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&project_toml)
+            .expect("open project.toml");
+        file.set_modified(SystemTime::now() - Duration::from_secs(10))
+            .expect("backdate project.toml");
+        drop(file);
+
+        let mut app = load_initial_app(&store, store.project_root()).expect("load initial app");
+        let driver = Arc::new(MockAgentDriver::new());
+        let mut controller = EngineController::new(
+            store,
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver) as _))),
+        );
+
+        let backend = ratatui::backend::TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).expect("test terminal");
+
+        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+        let shutdown_signal = async move {
+            let _ = shutdown_rx.await;
+        };
+        tokio::pin!(shutdown_signal);
+
+        let keys = vec![
+            Ok(Event::Key(KeyEvent::new(
+                KeyCode::Char('s'),
+                KeyModifiers::NONE,
+            ))),
+            Ok(Event::Key(KeyEvent::new(
+                KeyCode::Char('t'),
+                KeyModifiers::NONE,
+            ))),
+            Ok(Event::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))),
+            Ok(Event::Key(KeyEvent::new(
+                KeyCode::Enter,
+                KeyModifiers::NONE,
+            ))),
+        ];
+        let event_stream = futures_util::stream::unfold(
+            (keys.into_iter(), Some(shutdown_tx)),
+            |(mut iter, mut tx)| async move {
+                if let Some(ev) = iter.next() {
+                    Some((ev, (iter, tx)))
+                } else {
+                    tokio::time::sleep(Duration::from_millis(80)).await;
+                    if let Some(sender) = tx.take() {
+                        let _ = sender.send(());
+                    }
+                    std::future::pending().await
+                }
+            },
+        );
+        tokio::pin!(event_stream);
+
+        let res = tokio::time::timeout(
+            Duration::from_secs(5),
+            run_event_loop_with_poll_interval(
+                &mut terminal,
+                &mut app,
+                &mut controller,
+                &mut event_stream,
+                &mut shutdown_signal,
+                |_| Ok(()),
+                Duration::from_millis(10),
+            ),
+        )
+        .await
+        .expect("event loop timed out");
+
+        assert!(res.is_ok(), "event loop returned error: {res:?}");
+        assert_eq!(app.config.theme.as_deref(), Some("solar"));
+        assert_eq!(
+            app.theme.primary(),
+            ratatui::style::Color::Rgb(10, 200, 120)
+        );
+        assert_eq!(app.status_message.as_deref(), Some("Theme set to solar"));
+    }
+
+    #[tokio::test]
+    async fn run_event_loop_blocked_edit_does_not_mask_external_disk_edits() {
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        assert_eq!(app.status, RunStatus::Idle);
+
+        let driver = Arc::new(MockAgentDriver::new());
+        let mut controller = EngineController::new(
+            store.clone(),
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver) as _))),
+        );
+
+        let (task_tx, task_rx) = tokio::sync::oneshot::channel::<()>();
+        controller.task = Some(tokio::spawn(async move {
+            let _ = task_rx.await;
+            Ok(RunOutcome::Completed { steps_passed: 0 })
+        }));
+
+        let backend = ratatui::backend::TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).expect("test terminal");
+
+        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+        let shutdown_signal = async move {
+            let _ = shutdown_rx.await;
+        };
+        tokio::pin!(shutdown_signal);
+
+        let store_for_stream = store.clone();
+        let event_stream = futures_util::stream::unfold(
+            (0u8, Some(task_tx), Some(shutdown_tx), store_for_stream),
+            |(step_idx, mut task_tx, mut shutdown_tx, store)| async move {
+                match step_idx {
+                    0 => {
+                        let external_agent = AgentConfig {
+                            agent_id: "external_agent".into(),
+                            display_name: "External Agent".into(),
+                            backend: AgentBackend::LocalModel {
+                                inference_id: "inf".into(),
+                                model: "m".into(),
+                                temperature: 0.0,
+                                max_context_tokens: 4096,
+                            },
+                        };
+                        store
+                            .save_agent(&external_agent)
+                            .expect("save external_agent");
+                        Some((
+                            Ok(Event::Key(KeyEvent::new(
+                                KeyCode::Char('l'),
+                                KeyModifiers::NONE,
+                            ))),
+                            (1, task_tx, shutdown_tx, store),
+                        ))
+                    }
+                    1 => Some((
+                        Ok(Event::Key(KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE))),
+                        (2, task_tx, shutdown_tx, store),
+                    )),
+                    _ => {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                        if let Some(tx) = task_tx.take() {
+                            let _ = tx.send(());
+                        }
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        if let Some(tx) = shutdown_tx.take() {
+                            let _ = tx.send(());
+                        }
+                        std::future::pending().await
+                    }
+                }
+            },
+        );
+        tokio::pin!(event_stream);
+
+        let res = tokio::time::timeout(
+            Duration::from_secs(5),
+            run_event_loop_with_poll_interval(
+                &mut terminal,
+                &mut app,
+                &mut controller,
+                &mut event_stream,
+                &mut shutdown_signal,
+                |_| Ok(()),
+                Duration::from_millis(10),
+            ),
+        )
+        .await
+        .expect("event loop timed out");
+
+        assert!(res.is_ok(), "event loop returned error: {res:?}");
+        assert!(
+            app.agents.iter().any(|a| a.agent_id == "external_agent"),
+            "expected external_agent to be reloaded after running task completed, got: {:?}",
+            app.agents.iter().map(|a| &a.agent_id).collect::<Vec<_>>()
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn set_theme_preserves_list_themes_warning() {
+        let (tmp, store, _app) = setup_project_dir(ValidationMode::Auto);
+        let themes_dir = store.orrery_dir().join("themes");
+        std::fs::create_dir_all(&themes_dir).expect("create themes dir");
+
+        let outside_file = tmp.path().join("outside.ron");
+        std::fs::write(&outside_file, "(palette: (primary: (1, 2, 3)))\n")
+            .expect("write outside theme");
+        std::os::unix::fs::symlink(&outside_file, themes_dir.join("escape.ron"))
+            .expect("symlink escape.ron");
+
+        let mut app = load_initial_app(&store, store.project_root())
+            .expect("load_initial_app should succeed with theme list error");
+        let list_warn = app
+            .theme_list_warning
+            .clone()
+            .expect("theme_list_warning should be populated");
+        assert!(
+            app.warnings.iter().any(|w| w == &list_warn),
+            "expected theme_list_warning in app.warnings: {:?}",
+            app.warnings
+        );
+
+        let driver = Arc::new(MockAgentDriver::new());
+        let mut controller = EngineController::new(
+            store.clone(),
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver) as _))),
+        );
+        controller
+            .handle(&AppAction::SetTheme(BUILTIN_THEME_NAME.into()), &mut app)
+            .await
+            .expect("setting default theme should succeed");
+        assert_eq!(app.theme_warning, None);
+        let list_warn_after = app
+            .theme_list_warning
+            .clone()
+            .expect("theme_list_warning should remain populated after SetTheme");
+        assert!(
+            app.warnings.iter().any(|w| w == &list_warn_after),
+            "expected theme_list_warning to remain in app.warnings: {:?}",
+            app.warnings
+        );
+
+        let mut cfg = store.load_project().expect("load project");
+        cfg.theme = Some("nonexistent".into());
+        store
+            .save_project(&cfg)
+            .expect("save project with missing theme");
+
+        let app_both = load_initial_app(&store, store.project_root())
+            .expect("load_initial_app should succeed with both theme and list warnings");
+        let theme_warn = app_both
+            .theme_warning
+            .as_ref()
+            .expect("theme_warning should be populated for missing theme");
+        let list_warn_both = app_both
+            .theme_list_warning
+            .as_ref()
+            .expect("theme_list_warning should be populated for symlink escape");
+        assert!(
+            app_both.warnings.iter().any(|w| w == theme_warn),
+            "expected theme_warning in app.warnings: {:?}",
+            app_both.warnings
+        );
+        assert!(
+            app_both.warnings.iter().any(|w| w == list_warn_both),
+            "expected theme_list_warning in app.warnings: {:?}",
+            app_both.warnings
         );
     }
 }

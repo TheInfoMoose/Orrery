@@ -158,6 +158,7 @@ pub struct App {
     pub theme: Theme,
     pub available_themes: Vec<String>,
     pub theme_warning: Option<String>,
+    pub theme_list_warning: Option<String>,
 }
 
 impl App {
@@ -199,6 +200,7 @@ impl App {
             theme: Theme::default(),
             available_themes: vec![orrery_core::theme::BUILTIN_THEME_NAME.to_string()],
             theme_warning: None,
+            theme_list_warning: None,
         };
         app.refresh_warnings();
         app
@@ -210,6 +212,9 @@ impl App {
             Err(e) => vec![orrery_core::render_error(&e)],
         };
         if let Some(warn) = &self.theme_warning {
+            self.warnings.push(warn.clone());
+        }
+        if let Some(warn) = &self.theme_list_warning {
             self.warnings.push(warn.clone());
         }
     }

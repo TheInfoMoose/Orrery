@@ -956,7 +956,7 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
 fn settings_paragraph(app: &App) -> Paragraph<'static> {
     let theme = &app.theme;
     let title = if app.warnings.is_empty() {
-        " Settings (read-only — edit via CLI) ".to_string()
+        " Settings ".to_string()
     } else {
         format!(" Settings — {} warning(s) ", app.warnings.len())
     };
@@ -2346,5 +2346,33 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn settings_modal_title_omits_read_only_when_no_warnings() {
+        let mut app = test_app();
+        app.warnings.clear();
+        app.modal = Modal::Settings;
+        let area = Rect::new(0, 0, 80, 24);
+        let modal_rect = centered_modal_rect(area);
+
+        let (buf, _) = draw_app(&app, area.width, area.height);
+        let text = rect_text(&buf, modal_rect);
+        assert!(
+            text.contains(" Settings "),
+            "expected ' Settings ' title in Settings modal, got:\n{text}"
+        );
+        assert!(
+            !text.contains("read-only"),
+            "did not expect 'read-only' in Settings modal title, got:\n{text}"
+        );
+
+        app.warnings.push("sample warning".into());
+        let (buf_warn, _) = draw_app(&app, area.width, area.height);
+        let text_warn = rect_text(&buf_warn, modal_rect);
+        assert!(
+            text_warn.contains(" Settings — 1 warning(s) "),
+            "expected ' Settings — 1 warning(s) ' title in Settings modal, got:\n{text_warn}"
+        );
     }
 }
