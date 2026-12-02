@@ -985,6 +985,6 @@ created_at = "2026-12-02T04:59:00Z"
 [[items.tasks]]
 id = "TASK-0161"
 title = 'Add ProjectConfig.theme, ProjectProfile.theme, SETTABLE_KEYS "theme", and symlink-safe layered ConfigStore theme loader/lister'
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-02T04:59:00Z"
