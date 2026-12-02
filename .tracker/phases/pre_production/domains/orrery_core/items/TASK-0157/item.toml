@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0157"
 type = "task"
 title = "Replace hardcoded total step count in acceptance_fixture_counts_plan_steps with structural invariants and add static_fixture_counts_exact_plan_steps (TASK-0156)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-02T01:03:00Z"
-updated_at = "2026-12-02T01:03:00Z"
+updated_at = "2026-12-02T01:34:40Z"
 source_ref = "STEP 224"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 2
 iteration_count = 1
+last_timer_session = "TASK-0157@2026-12-02T01:32:18Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-02"
+commit = "09c1245"
+summary = "STEP 224: Structural Acceptance Invariants for `acceptance_fixture_counts_plan_steps` (`TASK-0156`) (phased check PASS)"

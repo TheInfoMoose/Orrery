@@ -943,7 +943,7 @@ created_at = "2026-12-01T22:42:57Z"
 [[items.tasks]]
 id = "TASK-0157"
 title = "Replace hardcoded total step count in acceptance_fixture_counts_plan_steps with structural invariants and add static_fixture_counts_exact_plan_steps (TASK-0156)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-02T01:03:00Z"
 
