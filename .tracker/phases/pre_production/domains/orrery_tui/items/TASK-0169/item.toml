@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0169"
 type = "task"
 title = "Add Modal::CatalogList and Modal::CatalogForm state, validation, keyboard flows, and rendering for roles and inference (FEAT-0001)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-12-03T02:20:36Z"
-updated_at = "2026-12-03T02:20:36Z"
+updated_at = "2026-12-03T02:54:20Z"
 source_ref = "STEP 236"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 8
 iteration_count = 1
+last_timer_session = "TASK-0169@2026-12-03T02:45:24Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-03"
+commit = "5007071"
+summary = "STEP 236: TUI Catalog Browser & Role/Inference Editor Modals (`FEAT-0001`) (phased check PASS)"

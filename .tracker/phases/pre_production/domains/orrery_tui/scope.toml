@@ -416,7 +416,7 @@ created_at = "2026-12-03T02:20:36Z"
 [[items.tasks]]
 id = "TASK-0169"
 title = "Add Modal::CatalogList and Modal::CatalogForm state, validation, keyboard flows, and rendering for roles and inference (FEAT-0001)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-03T02:20:36Z"
 
