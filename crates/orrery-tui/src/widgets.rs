@@ -1632,9 +1632,74 @@ fn render_catalog_list_modal(
     frame.render_widget(Paragraph::new(lines).style(primary), middle_rect);
 }
 
+struct CatalogFormLayout {
+    fields_rect: Option<Rect>,
+    error_banner: Option<(Rect, Line<'static>)>,
+    bottom_rect: Option<Rect>,
+}
+
+fn catalog_form_layout(form: &CatalogFormState, inner: Rect, theme: &Theme) -> CatalogFormLayout {
+    if inner.width == 0 || inner.height == 0 {
+        return CatalogFormLayout {
+            fields_rect: None,
+            error_banner: None,
+            bottom_rect: None,
+        };
+    }
+
+    let bottom_rect = if inner.height >= 2 {
+        Some(Rect::new(
+            inner.x,
+            inner.y + inner.height - 1,
+            inner.width,
+            1,
+        ))
+    } else {
+        None
+    };
+
+    let avail = inner.height.saturating_sub(1);
+    let (error_h, error_line) = if let Some(err) = &form.error
+        && avail >= 2
+    {
+        let alert = Style::default().fg(theme.alert()).bg(theme.panel_bg());
+        let line = Line::from(Span::styled(
+            format!("Error: {}", sanitize_single_line(err)),
+            alert,
+        ));
+        let raw_err_rows = Paragraph::new(vec![line.clone()])
+            .wrap(Wrap { trim: false })
+            .line_count(inner.width);
+        let raw_err_rows = u16::try_from(raw_err_rows).unwrap_or(u16::MAX).max(1);
+        let max_err_h = (avail / 2).max(1).min(avail.saturating_sub(1));
+        (raw_err_rows.min(max_err_h), Some(line))
+    } else {
+        (0, None)
+    };
+
+    let fields_h = avail.saturating_sub(error_h);
+    let fields_rect = if fields_h > 0 {
+        Some(Rect::new(inner.x, inner.y, inner.width, fields_h))
+    } else {
+        None
+    };
+    let error_banner = error_line.map(|line| {
+        (
+            Rect::new(inner.x, inner.y + fields_h, inner.width, error_h),
+            line,
+        )
+    });
+
+    CatalogFormLayout {
+        fields_rect,
+        error_banner,
+        bottom_rect,
+    }
+}
+
 fn catalog_form_lines_and_scroll(
     form: &CatalogFormState,
-    middle_rect: Rect,
+    fields_rect: Rect,
     theme: &Theme,
 ) -> (Vec<Line<'static>>, usize, u16) {
     let is_edit = form.editing_id.is_some();
@@ -1840,9 +1905,7 @@ fn catalog_form_lines_and_scroll(
             ..
         }
     );
-    let mut lines = Vec::with_capacity(
-        field_count + usize::from(show_guardrail) + usize::from(form.error.is_some()),
-    );
+    let mut lines = Vec::with_capacity(field_count + usize::from(show_guardrail));
     for (idx, (label, value, is_choice)) in field_entries.iter().enumerate() {
         let is_locked = idx == 0 && is_edit;
         let is_focused = idx == form.focused_field;
@@ -1870,24 +1933,16 @@ fn catalog_form_lines_and_scroll(
         lines.push(Line::from(Span::styled(AGENT_CLI_GUARDRAIL_NOTE, alert)));
     }
 
-    if let Some(err) = &form.error {
-        lines.push(Line::from(Span::styled(
-            format!("Error: {}", sanitize_single_line(err)),
-            alert,
-        )));
-    }
-
-    let middle_height = usize::from(middle_rect.height);
-    let target_lines = if form.error.is_some() {
-        lines.clone()
+    let fields_height = usize::from(fields_rect.height);
+    let target_rows = if field_count == 0 {
+        0
     } else {
-        let last = form.focused_field.min(lines.len().saturating_sub(1));
-        lines[..=last].to_vec()
+        let last = form.focused_field.min(field_count.saturating_sub(1));
+        Paragraph::new(lines[..=last].to_vec())
+            .wrap(Wrap { trim: false })
+            .line_count(fields_rect.width)
     };
-    let target_rows = Paragraph::new(target_lines)
-        .wrap(Wrap { trim: false })
-        .line_count(middle_rect.width);
-    let scroll = u16::try_from(target_rows.saturating_sub(middle_height)).unwrap_or(u16::MAX);
+    let scroll = u16::try_from(target_rows.saturating_sub(fields_height)).unwrap_or(u16::MAX);
 
     (lines, field_count, scroll)
 }
@@ -1907,27 +1962,24 @@ pub(crate) fn catalog_form_geometry(
         };
     }
 
-    let buttons = if inner.height >= 2 {
-        let bottom_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
-        layout_button_row(bottom_rect, CATALOG_FORM_BUTTONS_SPEC)
-    } else {
-        Vec::new()
-    };
+    let layout = catalog_form_layout(form, inner, theme);
+    let buttons = layout
+        .bottom_rect
+        .map(|bottom_rect| layout_button_row(bottom_rect, CATALOG_FORM_BUTTONS_SPEC))
+        .unwrap_or_default();
 
     let mut fields = Vec::new();
-    let middle_h = inner.height.saturating_sub(1);
-    if middle_h > 0 {
-        let middle_rect = Rect::new(inner.x, inner.y, inner.width, middle_h);
-        let (lines, field_count, scroll) = catalog_form_lines_and_scroll(form, middle_rect, theme);
+    if let Some(fields_rect) = layout.fields_rect {
+        let (lines, field_count, scroll) = catalog_form_lines_and_scroll(form, fields_rect, theme);
         let scroll_usize = usize::from(scroll);
-        let middle_height = usize::from(middle_rect.height);
+        let fields_height = usize::from(fields_rect.height);
         let is_edit = form.editing_id.is_some();
 
         let mut row_cursor = 0usize;
         for (idx, line) in lines.iter().take(field_count).enumerate() {
             let line_rows = Paragraph::new(vec![line.clone()])
                 .wrap(Wrap { trim: false })
-                .line_count(middle_rect.width);
+                .line_count(fields_rect.width);
             let field_start = row_cursor;
             let field_end = row_cursor.saturating_add(line_rows);
             row_cursor = field_end;
@@ -1936,16 +1988,16 @@ pub(crate) fn catalog_form_geometry(
                 continue;
             }
             let vis_start = field_start.max(scroll_usize);
-            let vis_end = field_end.min(scroll_usize.saturating_add(middle_height));
+            let vis_end = field_end.min(scroll_usize.saturating_add(fields_height));
             if vis_start < vis_end {
                 let rel_y = u16::try_from(vis_start - scroll_usize).unwrap_or(0);
                 let vis_h = u16::try_from(vis_end - vis_start).unwrap_or(0);
                 fields.push((
                     idx,
                     Rect::new(
-                        middle_rect.x,
-                        middle_rect.y.saturating_add(rel_y),
-                        middle_rect.width,
+                        fields_rect.x,
+                        fields_rect.y.saturating_add(rel_y),
+                        fields_rect.width,
                         vis_h,
                     ),
                 ));
@@ -1987,9 +2039,10 @@ fn render_catalog_form_modal(
 
     let primary = Style::default().fg(theme.primary()).bg(theme.panel_bg());
     let dim = Style::default().fg(theme.dim()).bg(theme.panel_bg());
+    let alert = Style::default().fg(theme.alert()).bg(theme.panel_bg());
 
-    if inner.height >= 2 {
-        let bottom_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+    let layout = catalog_form_layout(form, inner, theme);
+    if let Some(bottom_rect) = layout.bottom_rect {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 join_button_labels(CATALOG_FORM_BUTTONS_SPEC),
@@ -2000,18 +2053,21 @@ fn render_catalog_form_modal(
         );
     }
 
-    let middle_h = inner.height.saturating_sub(1);
-    if middle_h == 0 {
-        return;
+    if let Some(fields_rect) = layout.fields_rect {
+        let (lines, _, scroll) = catalog_form_lines_and_scroll(form, fields_rect, theme);
+        let widget = Paragraph::new(lines)
+            .style(primary)
+            .wrap(Wrap { trim: false })
+            .scroll((scroll, 0));
+        frame.render_widget(widget, fields_rect);
     }
-    let middle_rect = Rect::new(inner.x, inner.y, inner.width, middle_h);
-    let (lines, _, scroll) = catalog_form_lines_and_scroll(form, middle_rect, theme);
 
-    let widget = Paragraph::new(lines)
-        .style(primary)
-        .wrap(Wrap { trim: false })
-        .scroll((scroll, 0));
-    frame.render_widget(widget, middle_rect);
+    if let Some((error_rect, error_line)) = layout.error_banner {
+        let error_widget = Paragraph::new(error_line)
+            .wrap(Wrap { trim: false })
+            .style(alert);
+        frame.render_widget(error_widget, error_rect);
+    }
 }
 
 #[cfg(test)]
@@ -3656,5 +3712,159 @@ mod tests {
             help_text.contains("r/a/m/i (Settings)"),
             "expected 'r/a/m/i (Settings)' in Help modal:\n{help_text}"
         );
+    }
+
+    #[test]
+    fn catalog_form_pinned_error_keeps_top_fields_visible_and_clickable_at_80x24() {
+        use crossterm::event::{
+            KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+        };
+
+        let area = Rect::new(0, 0, 80, 24);
+        let modal_rect = catalog_modal_rect(area);
+        let inner = inner_rect(modal_rect);
+
+        let err_msg = format!(
+            "\x1b[31mValidation failed:\x1b[0m {}PINNED_ERR_END",
+            "detail segment ".repeat(9)
+        );
+        assert!(sanitize_single_line(&err_msg).len() >= 137);
+
+        let long_account = format!("{}TAIL_MARK", "x".repeat(191));
+        assert_eq!(long_account.len(), 200);
+
+        let mut app = test_app();
+        app.modal = Modal::CatalogForm(Box::new(CatalogFormState {
+            editing_id: None,
+            focused_field: 10,
+            error: Some(err_msg),
+            kind: CatalogFormKind::Agent {
+                agent_id: "cli-worker".into(),
+                display_name: "CLI Worker".into(),
+                backend_kind: AgentBackendKind::AgentCli,
+                inference_id: String::new(),
+                endpoint_url: String::new(),
+                model: String::new(),
+                temperature: "0.1".into(),
+                max_context_tokens: "32768".into(),
+                image: "worker:1.0".into(),
+                command: "runner --prompt \"fix\"".into(),
+                workspace_mount: WorkspaceMount::ReadWrite,
+                memory_limit_mb: "4096".into(),
+                timeout_secs: "1800".into(),
+                secret_env: "API_TOKEN".into(),
+                keychain_service: "orrery".into(),
+                keychain_account: long_account,
+            },
+        }));
+
+        let assert_no_control_chars = |buf: &Buffer, label: &str| {
+            for y in 0..buf.area().height {
+                for x in 0..buf.area().width {
+                    for ch in buf[(x, y)].symbol().chars() {
+                        assert!(
+                            ch != '\x1b'
+                                && ch >= '\x20'
+                                && ch != '\x7f'
+                                && !('\u{0080}'..='\u{009f}').contains(&ch),
+                            "{label}: control char {ch:?} leaked at ({x}, {y})"
+                        );
+                    }
+                }
+            }
+        };
+
+        // 1. With focused_field = 10, fields scroll > 0 while pinned error and [Save] stay visible.
+        if let Modal::CatalogForm(form) = &app.modal {
+            let layout = catalog_form_layout(form, inner, &app.theme);
+            let fields_rect = layout.fields_rect.expect("fields_rect present");
+            let (error_rect, _) = layout.error_banner.expect("error_banner present");
+            assert_eq!(error_rect.height, 3);
+            let (_, _, scroll) = catalog_form_lines_and_scroll(form, fields_rect, &app.theme);
+            assert!(scroll > 0, "expected scroll > 0 for 200-char field 10");
+        }
+        let (buf_tail, _) = draw_app(&app, area.width, area.height);
+        assert_no_control_chars(&buf_tail, "CatalogForm(focused=10)");
+        let modal_text_tail = rect_text(&buf_tail, modal_rect);
+        let inner_text_tail = rect_text(&buf_tail, inner);
+        let unwrapped_tail: String = inner_text_tail.lines().map(str::trim_end).collect();
+        assert!(
+            inner_text_tail.contains("TAIL_MARK") || unwrapped_tail.contains("TAIL_MARK"),
+            "expected TAIL_MARK inside modal:\n{modal_text_tail}"
+        );
+        assert!(
+            inner_text_tail.contains("Validation failed:")
+                && unwrapped_tail.contains("PINNED_ERR_END"),
+            "expected pinned error text inside modal:\n{modal_text_tail}"
+        );
+        assert!(
+            inner_text_tail.contains("[Save]"),
+            "expected [Save] inside modal:\n{modal_text_tail}"
+        );
+
+        // 2. Tab wraps focus from field 10 -> field 0; top field, error, and [Save] stay visible.
+        app.handle_key_event(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+        let (field0_rect, error_rect, bottom_rect) = match &app.modal {
+            Modal::CatalogForm(form) => {
+                assert_eq!(form.focused_field, 0);
+                assert!(form.error.is_some());
+                let layout = catalog_form_layout(form, inner, &app.theme);
+                let (error_rect, _) = layout.error_banner.expect("error_banner present");
+                let bottom_rect = layout.bottom_rect.expect("bottom_rect present");
+                let geom = catalog_form_geometry(form, area, &app.theme);
+                let field0_rect = geom
+                    .fields
+                    .iter()
+                    .find_map(|(idx, r)| (*idx == 0).then_some(*r))
+                    .expect("field 0 must be present in catalog_form_geometry");
+                (field0_rect, error_rect, bottom_rect)
+            }
+            other => panic!("expected Modal::CatalogForm, got {other:?}"),
+        };
+
+        let (buf_top, regions_top) = draw_app(&app, area.width, area.height);
+        assert_no_control_chars(&buf_top, "CatalogForm(focused=0)");
+        let modal_text_top = rect_text(&buf_top, modal_rect);
+        let inner_text_top = rect_text(&buf_top, inner);
+        let unwrapped_top: String = inner_text_top.lines().map(str::trim_end).collect();
+        assert!(
+            inner_text_top.contains("> Agent ID:"),
+            "expected '> Agent ID:' inside modal:\n{modal_text_top}"
+        );
+        assert!(
+            inner_text_top.contains("Validation failed:")
+                && unwrapped_top.contains("PINNED_ERR_END"),
+            "expected pinned error text inside modal:\n{modal_text_top}"
+        );
+        assert!(
+            inner_text_top.contains("[Save]"),
+            "expected [Save] inside modal:\n{modal_text_top}"
+        );
+        assert!(
+            field0_rect.y + field0_rect.height <= error_rect.y,
+            "field 0 rect {field0_rect:?} must sit strictly above error_rect {error_rect:?}"
+        );
+        assert!(
+            error_rect.y + error_rect.height <= bottom_rect.y,
+            "error_rect {error_rect:?} must sit strictly above bottom_rect {bottom_rect:?}"
+        );
+
+        // 3. Move focus to field 3 and left-click field 0 -> focus returns to 0.
+        if let Modal::CatalogForm(form) = &mut app.modal {
+            form.focused_field = 3;
+        }
+        app.handle_mouse_event(
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: field0_rect.x,
+                row: field0_rect.y,
+                modifiers: KeyModifiers::NONE,
+            },
+            &regions_top,
+        );
+        match &app.modal {
+            Modal::CatalogForm(form) => assert_eq!(form.focused_field, 0),
+            other => panic!("expected Modal::CatalogForm, got {other:?}"),
+        }
     }
 }
