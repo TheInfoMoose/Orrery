@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0167"
 type = "task"
 title = "Harden ConfigStore subdirectory containment (BUG-0090), skip non-regular themes/*.ron dirs in read_theme_file (BUG-0091), and add role embedded-secret validation, parse_write_tool_spec, and load_inference_catalog (FEAT-0001)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-03T02:20:36Z"
-updated_at = "2026-12-03T02:20:36Z"
+updated_at = "2026-12-03T02:36:38Z"
 source_ref = "STEP 234"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 8
 iteration_count = 1
+last_timer_session = "TASK-0167@2026-12-03T02:28:22Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-03"
+commit = "0748ec7"
+summary = "STEP 234: Harden `ConfigStore` Subdirectory Containment, Theme Directory Parity & Catalog Helpers (`BUG-0090`, `BUG-0091`, `FEAT-0001`) (phased check PASS)"

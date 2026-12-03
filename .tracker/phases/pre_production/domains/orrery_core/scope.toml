@@ -1034,6 +1034,6 @@ created_at = "2026-12-02T12:13:57Z"
 [[items.tasks]]
 id = "TASK-0167"
 title = "Harden ConfigStore subdirectory containment (BUG-0090), skip non-regular themes/*.ron dirs in read_theme_file (BUG-0091), and add role embedded-secret validation, parse_write_tool_spec, and load_inference_catalog (FEAT-0001)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-03T02:20:36Z"
