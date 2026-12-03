@@ -13,8 +13,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
 use crate::app::{
-    App, CatalogFormKind, CatalogFormState, CatalogListState, CatalogTab, Focus,
-    InferenceLifecycleKind, Modal, RunStatus, Selector, SelectorKind,
+    AgentBackendKind, App, CatalogFormKind, CatalogFormState, CatalogListState, CatalogTab, Focus,
+    InferenceLifecycleKind, McpTransportKind, Modal, RunStatus, Selector, SelectorKind,
 };
 use crate::layout::{BANNER_MIN_HEIGHT, StageColumn, UiLayoutRegions, UiRegion, inner_rect};
 use crate::theme::Theme;
@@ -1438,6 +1438,10 @@ fn render_catalog_form_modal(
     let title = match (&form.kind, is_edit) {
         (CatalogFormKind::Role { .. }, false) => " Add Role ",
         (CatalogFormKind::Role { .. }, true) => " Edit Role ",
+        (CatalogFormKind::Agent { .. }, false) => " Add Agent ",
+        (CatalogFormKind::Agent { .. }, true) => " Edit Agent ",
+        (CatalogFormKind::McpServer { .. }, false) => " Add MCP Server ",
+        (CatalogFormKind::McpServer { .. }, true) => " Edit MCP Server ",
         (CatalogFormKind::Inference { .. }, false) => " Add Inference ",
         (CatalogFormKind::Inference { .. }, true) => " Edit Inference ",
     };
@@ -1489,6 +1493,125 @@ fn render_catalog_form_modal(
             ("Skills", sanitize_single_line(skills), false),
             ("Rules", sanitize_single_line(rules_markdown), false),
         ],
+        CatalogFormKind::Agent {
+            agent_id,
+            display_name,
+            backend_kind,
+            inference_id,
+            endpoint_url,
+            model,
+            temperature,
+            max_context_tokens,
+            image,
+            command,
+            workspace_mount,
+            memory_limit_mb,
+            timeout_secs,
+            secret_env,
+            keychain_service,
+            keychain_account,
+        } => {
+            let mut entries = vec![
+                ("Agent ID", sanitize_single_line(agent_id), false),
+                ("Display name", sanitize_single_line(display_name), false),
+                ("Backend", format!("{backend_kind:?}"), true),
+            ];
+            match backend_kind {
+                AgentBackendKind::LocalModel => {
+                    entries.push(("Inference ID", sanitize_single_line(inference_id), false));
+                    entries.push(("Model", sanitize_single_line(model), false));
+                    entries.push(("Temperature", sanitize_single_line(temperature), false));
+                    entries.push((
+                        "Max context tokens",
+                        sanitize_single_line(max_context_tokens),
+                        false,
+                    ));
+                }
+                AgentBackendKind::AgentCli => {
+                    entries.push(("Image", sanitize_single_line(image), false));
+                    entries.push(("Command", sanitize_single_line(command), false));
+                    entries.push(("Workspace mount", format!("{workspace_mount:?}"), true));
+                    entries.push((
+                        "Memory limit (MB)",
+                        sanitize_single_line(memory_limit_mb),
+                        false,
+                    ));
+                    entries.push(("Timeout (s)", sanitize_single_line(timeout_secs), false));
+                    entries.push((
+                        "Secret env (optional)",
+                        sanitize_single_line(secret_env),
+                        false,
+                    ));
+                    entries.push((
+                        "Keychain service (optional)",
+                        sanitize_single_line(keychain_service),
+                        false,
+                    ));
+                    entries.push((
+                        "Keychain account (optional)",
+                        sanitize_single_line(keychain_account),
+                        false,
+                    ));
+                }
+                AgentBackendKind::CloudApi => {
+                    entries.push(("Endpoint URL", sanitize_single_line(endpoint_url), false));
+                    entries.push(("Model", sanitize_single_line(model), false));
+                    entries.push(("Temperature", sanitize_single_line(temperature), false));
+                    entries.push((
+                        "Max context tokens",
+                        sanitize_single_line(max_context_tokens),
+                        false,
+                    ));
+                    entries.push((
+                        "Keychain service",
+                        sanitize_single_line(keychain_service),
+                        false,
+                    ));
+                    entries.push((
+                        "Keychain account",
+                        sanitize_single_line(keychain_account),
+                        false,
+                    ));
+                }
+            }
+            entries
+        }
+        CatalogFormKind::McpServer {
+            server_id,
+            transport_kind,
+            command,
+            args,
+            endpoint_url,
+            keychain_service,
+            keychain_account,
+            write_tools,
+        } => {
+            let mut entries = vec![
+                ("Server ID", sanitize_single_line(server_id), false),
+                ("Transport", format!("{transport_kind:?}"), true),
+            ];
+            match transport_kind {
+                McpTransportKind::Stdio => {
+                    entries.push(("Command", sanitize_single_line(command), false));
+                    entries.push(("Args", sanitize_single_line(args), false));
+                }
+                McpTransportKind::StreamableHttp => {
+                    entries.push(("Endpoint URL", sanitize_single_line(endpoint_url), false));
+                    entries.push((
+                        "Keychain service (optional)",
+                        sanitize_single_line(keychain_service),
+                        false,
+                    ));
+                    entries.push((
+                        "Keychain account (optional)",
+                        sanitize_single_line(keychain_account),
+                        false,
+                    ));
+                }
+            }
+            entries.push(("Write tools", sanitize_single_line(write_tools), false));
+            entries
+        }
         CatalogFormKind::Inference {
             inference_id,
             endpoint_url,
@@ -1538,7 +1661,16 @@ fn render_catalog_form_modal(
         }
     };
 
-    let mut lines = Vec::with_capacity(field_entries.len() + usize::from(form.error.is_some()));
+    let show_guardrail = matches!(
+        form.kind,
+        CatalogFormKind::Agent {
+            backend_kind: AgentBackendKind::AgentCli,
+            ..
+        }
+    );
+    let mut lines = Vec::with_capacity(
+        field_entries.len() + usize::from(show_guardrail) + usize::from(form.error.is_some()),
+    );
     for (idx, (label, value, is_choice)) in field_entries.iter().enumerate() {
         let is_locked = idx == 0 && is_edit;
         let is_focused = idx == form.focused_field;
@@ -1560,6 +1692,10 @@ fn render_catalog_form_modal(
             primary
         };
         lines.push(Line::from(Span::styled(text, style)));
+    }
+
+    if show_guardrail {
+        lines.push(Line::from(Span::styled(AGENT_CLI_GUARDRAIL_NOTE, alert)));
     }
 
     if let Some(err) = &form.error {
@@ -2023,6 +2159,78 @@ mod tests {
                 options: (0..15).map(|i| format!("role-{i}")).collect(),
                 index: 14,
             }),
+            Modal::CatalogList(CatalogListState {
+                tab: CatalogTab::Agents,
+                selected: 0,
+                scroll: 0,
+            }),
+            Modal::CatalogForm(Box::new(CatalogFormState {
+                editing_id: None,
+                focused_field: 0,
+                error: None,
+                kind: CatalogFormKind::Role {
+                    role_id: "reviewer".into(),
+                    display_name: "Reviewer".into(),
+                    kind: orrery_core::config::RoleKind::Validator,
+                    allowed_mcp_tools: "fs:read_file".into(),
+                    skills: "rust".into(),
+                    rules_markdown: "Review carefully.".into(),
+                },
+            })),
+            Modal::CatalogForm(Box::new(CatalogFormState {
+                editing_id: None,
+                focused_field: 0,
+                error: None,
+                kind: CatalogFormKind::Inference {
+                    inference_id: "local".into(),
+                    endpoint_url: "http://192.0.2.10:8080".into(),
+                    mode: orrery_core::config::InferenceMode::Single,
+                    lifecycle_kind: InferenceLifecycleKind::External,
+                    container_name: String::new(),
+                    compose_file: String::new(),
+                    compose_service: String::new(),
+                    unload_after_stage: true,
+                    startup_timeout_secs: "300".into(),
+                },
+            })),
+            Modal::CatalogForm(Box::new(CatalogFormState {
+                editing_id: None,
+                focused_field: 0,
+                error: None,
+                kind: CatalogFormKind::Agent {
+                    agent_id: "cli-worker".into(),
+                    display_name: "CLI Worker".into(),
+                    backend_kind: AgentBackendKind::AgentCli,
+                    inference_id: String::new(),
+                    endpoint_url: String::new(),
+                    model: String::new(),
+                    temperature: "0.1".into(),
+                    max_context_tokens: "32768".into(),
+                    image: "registry.example.com/worker:1.0".into(),
+                    command: "runner --prompt \"fix step 1\"".into(),
+                    workspace_mount: orrery_core::config::WorkspaceMount::ReadWrite,
+                    memory_limit_mb: "4096".into(),
+                    timeout_secs: "1800".into(),
+                    secret_env: String::new(),
+                    keychain_service: String::new(),
+                    keychain_account: String::new(),
+                },
+            })),
+            Modal::CatalogForm(Box::new(CatalogFormState {
+                editing_id: None,
+                focused_field: 0,
+                error: None,
+                kind: CatalogFormKind::McpServer {
+                    server_id: "mcp-http".into(),
+                    transport_kind: McpTransportKind::StreamableHttp,
+                    command: String::new(),
+                    args: String::new(),
+                    endpoint_url: "https://mcp.example.com/sse".into(),
+                    keychain_service: "orrery".into(),
+                    keychain_account: "mcp".into(),
+                    write_tools: "write_file:path".into(),
+                },
+            })),
         ];
 
         for focus in [
@@ -2820,5 +3028,157 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn agent_cli_and_mcp_forms_render_guardrail_and_errors_at_80x24() {
+        let area = Rect::new(0, 0, 80, 24);
+        let modal_rect = catalog_modal_rect(area);
+        let mut app = test_app();
+
+        // 1. AgentCli form with guardrail note and validation error
+        app.modal = Modal::CatalogForm(Box::new(CatalogFormState {
+            editing_id: None,
+            focused_field: 3,
+            error: Some("container image must not use :latest".into()),
+            kind: CatalogFormKind::Agent {
+                agent_id: "cli-worker".into(),
+                display_name: "CLI Worker".into(),
+                backend_kind: AgentBackendKind::AgentCli,
+                inference_id: String::new(),
+                endpoint_url: String::new(),
+                model: String::new(),
+                temperature: "0.1".into(),
+                max_context_tokens: "32768".into(),
+                image: "worker:latest".into(),
+                command: "runner --prompt \"fix step 1\"".into(),
+                workspace_mount: orrery_core::config::WorkspaceMount::ReadWrite,
+                memory_limit_mb: "4096".into(),
+                timeout_secs: "1800".into(),
+                secret_env: String::new(),
+                keychain_service: String::new(),
+                keychain_account: String::new(),
+            },
+        }));
+        let (buf_agent, _) = draw_app(&app, area.width, area.height);
+        let agent_text = rect_text(&buf_agent, modal_rect);
+        let guardrail_prefix = &AGENT_CLI_GUARDRAIL_NOTE[..30];
+        assert!(
+            agent_text.contains(" Add Agent "),
+            "expected ' Add Agent ' title:\n{agent_text}"
+        );
+        assert!(
+            agent_text.contains("[Save]"),
+            "expected '[Save]' in AgentCli form:\n{agent_text}"
+        );
+        assert!(
+            agent_text.contains(guardrail_prefix),
+            "expected AGENT_CLI_GUARDRAIL_NOTE prefix '{guardrail_prefix}' in AgentCli form:\n{agent_text}"
+        );
+        assert!(
+            agent_text.contains("must not use :latest"),
+            "expected error text in AgentCli form:\n{agent_text}"
+        );
+        let mut saw_alert_fg = false;
+        let mut outside_agent = String::new();
+        for y in 0..buf_agent.area().height {
+            for x in 0..buf_agent.area().width {
+                let cell = &buf_agent[(x, y)];
+                assert!(
+                    cell.bg == BG_BLACK || cell.bg == PANEL_BG,
+                    "AgentCli CatalogForm cell ({x}, {y}) had unexpected bg {:?}",
+                    cell.bg
+                );
+                assert!(
+                    !cell.symbol().contains('\x1b'),
+                    "unexpected ESC byte at ({x}, {y})"
+                );
+                let in_modal = x >= modal_rect.x
+                    && x < modal_rect.x + modal_rect.width
+                    && y >= modal_rect.y
+                    && y < modal_rect.y + modal_rect.height;
+                if in_modal && cell.fg == AMBER_ALERT && cell.bg == PANEL_BG {
+                    saw_alert_fg = true;
+                }
+                if !in_modal {
+                    outside_agent.push_str(cell.symbol());
+                }
+            }
+            outside_agent.push('\n');
+        }
+        assert!(
+            saw_alert_fg,
+            "expected alert-styled guardrail/error cells inside AgentCli modal"
+        );
+        assert!(
+            !outside_agent.contains(guardrail_prefix),
+            "guardrail note escaped catalog_modal_rect:\n{outside_agent}"
+        );
+        assert!(
+            !outside_agent.contains("must not use :latest"),
+            "error text escaped catalog_modal_rect:\n{outside_agent}"
+        );
+
+        // 2. McpServer StreamableHttp form with validation error
+        app.modal = Modal::CatalogForm(Box::new(CatalogFormState {
+            editing_id: Some("mcp-http".into()),
+            focused_field: 2,
+            error: Some("keychain_service and keychain_account must both be set".into()),
+            kind: CatalogFormKind::McpServer {
+                server_id: "mcp-http".into(),
+                transport_kind: McpTransportKind::StreamableHttp,
+                command: String::new(),
+                args: String::new(),
+                endpoint_url: "https://mcp.example.com/sse".into(),
+                keychain_service: "orrery".into(),
+                keychain_account: String::new(),
+                write_tools: "write_file:path".into(),
+            },
+        }));
+        let (buf_mcp, _) = draw_app(&app, area.width, area.height);
+        let mcp_text = rect_text(&buf_mcp, modal_rect);
+        assert!(
+            mcp_text.contains(" Edit MCP Server "),
+            "expected ' Edit MCP Server ' title:\n{mcp_text}"
+        );
+        assert!(
+            mcp_text.contains("[Save]"),
+            "expected '[Save]' in MCP form:\n{mcp_text}"
+        );
+        assert!(
+            mcp_text.contains("https://mcp.example.com/sse"),
+            "expected endpoint URL in MCP form:\n{mcp_text}"
+        );
+        assert!(
+            mcp_text.contains("must both be set"),
+            "expected error text in MCP form:\n{mcp_text}"
+        );
+        let mut outside_mcp = String::new();
+        for y in 0..buf_mcp.area().height {
+            for x in 0..buf_mcp.area().width {
+                let cell = &buf_mcp[(x, y)];
+                assert!(
+                    cell.bg == BG_BLACK || cell.bg == PANEL_BG,
+                    "MCP CatalogForm cell ({x}, {y}) had unexpected bg {:?}",
+                    cell.bg
+                );
+                assert!(
+                    !cell.symbol().contains('\x1b'),
+                    "unexpected ESC byte at ({x}, {y})"
+                );
+                let in_modal = x >= modal_rect.x
+                    && x < modal_rect.x + modal_rect.width
+                    && y >= modal_rect.y
+                    && y < modal_rect.y + modal_rect.height;
+                if !in_modal {
+                    outside_mcp.push_str(cell.symbol());
+                }
+            }
+            outside_mcp.push('\n');
+        }
+        assert!(
+            !outside_mcp.contains("must both be set"),
+            "MCP error text escaped catalog_modal_rect:\n{outside_mcp}"
+        );
     }
 }
