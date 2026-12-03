@@ -50,7 +50,7 @@ external_id = "FEAT-0010"
 
 [[external_tasks]]
 external_id = "STEPS-orrery_tui"
-title = "Completed 32 implementation steps"
+title = "Completed 34 implementation steps"
 status = "complete"
 
 [[external_tasks]]
@@ -181,14 +181,14 @@ status = "complete"
 [[external_tasks]]
 external_id = "BUG-0092"
 title = "Reconcile CatalogList.selected to saved item ID after restore_catalog_from_disk sorted reload"
-status = "pending"
+status = "complete"
 
 [[external_tasks]]
 external_id = "BUG-0093"
 title = "Pin CatalogForm error banner so focused top fields stay visible and clickable at 80x24"
-status = "pending"
+status = "complete"
 
 [[external_tasks]]
 external_id = "BUG-0094"
 title = "Keep CatalogForm open with form.error when bridge Save* or resolve_compose_file fails"
-status = "pending"
+status = "complete"

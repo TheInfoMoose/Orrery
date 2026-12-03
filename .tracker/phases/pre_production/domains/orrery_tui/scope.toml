@@ -171,21 +171,21 @@ created_at = "2026-12-02T11:52:01Z"
 [[items.bugs]]
 id = "BUG-0092"
 title = "Reconcile CatalogList.selected to saved item ID after restore_catalog_from_disk sorted reload"
-status = "pending"
+status = "closed"
 severity = "high"
 created_at = "2026-12-03T13:27:09Z"
 
 [[items.bugs]]
 id = "BUG-0093"
 title = "Pin CatalogForm error banner so focused top fields stay visible and clickable at 80x24"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-03T13:27:27Z"
 
 [[items.bugs]]
 id = "BUG-0094"
 title = "Keep CatalogForm open with form.error when bridge Save* or resolve_compose_file fails"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-03T13:27:41Z"
 

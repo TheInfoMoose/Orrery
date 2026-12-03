@@ -2,11 +2,11 @@
 id = "BUG-0094"
 type = "bug"
 title = "Keep CatalogForm open with form.error when bridge Save* or resolve_compose_file fails"
-status = "pending"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-12-03T13:27:41Z"
-updated_at = "2026-12-03T13:29:09Z"
+updated_at = "2026-12-03T14:49:15Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-03"
+commit = "07aa2a93"
+summary = "Resolved in STEP 239 (TASK-0172): pending_catalog_form snapshot reopens CatalogForm with form.error and preserved inputs on bridge failure or running-task block"
