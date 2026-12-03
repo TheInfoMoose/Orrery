@@ -143,28 +143,28 @@ created_at = "2026-11-29T17:16:13Z"
 [[items.bugs]]
 id = "BUG-0073"
 title = "Avoid refreshing disk_stamp when EngineController::handle blocks an edit while running"
-status = "pending"
+status = "closed"
 severity = "low"
 created_at = "2026-12-01T13:35:29Z"
 
 [[items.bugs]]
 id = "BUG-0084"
 title = "Refresh disk_stamp after AppAction::SetTheme in TUI run_event_loop"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-02T11:51:49Z"
 
 [[items.bugs]]
 id = "BUG-0088"
 title = "Update Settings modal title from read-only after adding TUI theme picker"
-status = "pending"
+status = "closed"
 severity = "low"
 created_at = "2026-12-02T11:51:59Z"
 
 [[items.bugs]]
 id = "BUG-0089"
 title = "Preserve active list_themes directory warning when AppAction::SetTheme succeeds"
-status = "pending"
+status = "closed"
 severity = "low"
 created_at = "2026-12-02T11:52:01Z"
 
