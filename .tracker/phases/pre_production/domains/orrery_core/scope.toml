@@ -411,14 +411,14 @@ created_at = "2026-12-02T11:51:57Z"
 [[items.bugs]]
 id = "BUG-0090"
 title = "Anchor load_skill, load_profile, save_profile, remove_agent, and skill_ids_in to their subdirectories"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-03T01:44:38Z"
 
 [[items.bugs]]
 id = "BUG-0091"
 title = "Reconcile list_themes skipping project *.ron directories with load_theme rejecting shadowed global themes"
-status = "pending"
+status = "closed"
 severity = "low"
 created_at = "2026-12-03T01:44:40Z"
 
@@ -428,6 +428,13 @@ title = "Run a phase queue from .orrery/phase.toml with operator user steps"
 status = "closed"
 severity = "high"
 created_at = "2026-11-20T01:36:38Z"
+
+[[items.features]]
+id = "FEAT-0009"
+title = "[Phase AK] Native phased lifecycle engine: Argon contract linter, AGY role-tier validation, rktb audit pre-staging gate, exit-code disambiguation, and SHA-256 blind-seal verification"
+status = "open"
+severity = "medium"
+created_at = "2026-12-03T03:14:40Z"
 
 [[items.tasks]]
 id = "TASK-0001"

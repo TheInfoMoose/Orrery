@@ -2,11 +2,11 @@
 id = "FEAT-0001"
 type = "feature"
 title = "Add catalog editing to the TUI"
-status = "pending"
+status = "closed"
 severity = "low"
 scope_ref = "orrery_tui"
 created_at = "2026-11-19T01:58:11Z"
-updated_at = "2026-11-19T01:58:11Z"
+updated_at = "2026-12-03T13:31:46Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-03"
+commit = "55abd3f"
+summary = "Delivered TUI catalog editing for roles, agents, MCP servers, and inference with mouse support, atomic bridge persistence, and tui_action_parity in STEPs 234-238; follow-ups filed as BUG-0092..0095"

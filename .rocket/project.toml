@@ -1,0 +1,68 @@
+name = "Orrery"
+description = "Linux workflow orchestrator executing stepped Markdown implementation plans across multi-stage agent pipelines via CLI and ratatui TUI, coordinating llama.cpp, containerized CLI agents, cloud APIs, and MCP servers."
+theme = "crt_amber"
+active_adapters = ["nebulous"]
+
+[grid]
+cols = 8
+rows = 6
+
+[[connections]]
+from = "orrery_tui"
+to = "orrery_core"
+kind = "depends_on"
+label = "config, plan, phase, theme & engine state"
+
+[[connections]]
+from = "orrery_cli"
+to = "orrery_core"
+kind = "depends_on"
+label = "engine, config, security, docker, mcp & llm"
+
+[[connections]]
+from = "orrery_cli"
+to = "orrery_tui"
+kind = "depends_on"
+label = "interactive TUI mode & tui_action_parity"
+
+[[connections]]
+from = "scripts"
+to = "orrery_cli"
+kind = "invokes"
+label = "phased-step.sh, validate-step.sh & neon-dispatch"
+
+[[connections]]
+from = "docs"
+to = "orrery_core"
+kind = "custom"
+label = "technical spec, plan parser & doc-wording rules"
+
+[[connections]]
+from = "docs"
+to = "orrery_cli"
+kind = "custom"
+label = "README CLI quickstart & CI gates"
+
+[[connections]]
+from = "docs"
+to = "orrery_tui"
+kind = "custom"
+label = "README TUI & RON theme documentation"
+
+[[connections]]
+from = "audit"
+to = "orrery_core"
+kind = "custom"
+label = "Phase G core subsystem audit reports"
+
+[[connections]]
+from = "audit"
+to = "orrery_tui"
+kind = "custom"
+label = "Phase G TUI audit report (63-tui.md)"
+
+[[connections]]
+from = "audit"
+to = "orrery_cli"
+kind = "custom"
+label = "Phase G CLI & README audit report (64-cli-readme.md)"

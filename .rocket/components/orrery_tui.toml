@@ -1,0 +1,194 @@
+id = "orrery_tui"
+name = "orrery-tui"
+kind = "ui_view"
+description = "Terminal user interface for Orrery built with `ratatui` and `crossterm`, providing live agent stream views, theme/settings selection, and catalog editing modals."
+relative_path = "crates/orrery-tui"
+tags = [
+    "tui",
+    "ratatui",
+    "crossterm",
+    "ui",
+]
+tech_stack = [
+    "rust",
+    "ratatui",
+    "crossterm",
+    "tokio",
+]
+files = [
+    "crates/orrery-tui/Cargo.toml",
+    "crates/orrery-tui/src/lib.rs",
+    "crates/orrery-tui/src/app.rs",
+    "crates/orrery-tui/src/bridge.rs",
+    "crates/orrery-tui/src/layout.rs",
+    "crates/orrery-tui/src/theme.rs",
+    "crates/orrery-tui/src/widgets.rs",
+]
+flags = []
+
+[position]
+col = 2
+row = 0
+
+[[features]]
+id = "tui_catalog_editing"
+title = "Add catalog editing to the TUI"
+pushed = true
+external_id = "FEAT-0001"
+
+[[features]]
+id = "cli_stream_live_lines"
+title = "Render CLI agent stream-json as readable, wrapped Live Stream lines"
+pushed = true
+external_id = "FEAT-0005"
+
+[[features]]
+id = "native_phased_lifecycle_tui"
+title = "[Phase AK] Native phased lifecycle TUI views: HITL Gate 1 plan approval, Gate 2 Finding Triage Cards, blind-seal status, and phase-issue resume controls"
+pushed = true
+external_id = "FEAT-0010"
+
+[[external_tasks]]
+external_id = "STEPS-orrery_tui"
+title = "Completed 32 implementation steps"
+status = "complete"
+
+[[external_tasks]]
+external_id = "FEAT-0001"
+title = "Add catalog editing to the TUI"
+status = "complete"
+
+[[external_tasks]]
+external_id = "FEAT-0005"
+title = "Render CLI agent stream-json as readable, wrapped Live Stream lines"
+status = "complete"
+
+[[external_tasks]]
+external_id = "FEAT-0010"
+title = "[Phase AK] Native phased lifecycle TUI views: HITL Gate 1 plan approval, Gate 2 Finding Triage Cards, blind-seal status, and phase-issue resume controls"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0003"
+title = "Keep the error source chain in TUI status messages"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0011"
+title = "Reset slot_scroll when the stage header is selected (F63-7)"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0015"
+title = "Stop TUI saves from overwriting project.toml changed on disk"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0023"
+title = "Live Stream scroll has no upper bound (dead zone past the top)"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0025"
+title = "Wrap typed text in Reject and Defer reason modals"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0027"
+title = "Help and Settings modals scroll past their content"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0028"
+title = "Fix Settings Hooks line omitting the step_defer hook"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0029"
+title = "Fix Ingest modal clipping long plan paths"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0042"
+title = "Fix unconditional needs_redraw = true 4 Hz idle redraw loop in bridge.rs"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0043"
+title = "Clamp stage_selected, stage_scroll, and slot_selected in reload_app_from_disk when stages shrink"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0044"
+title = "Handle SIGTERM gracefully in run_tui to restore terminal state and shut down containers"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0045"
+title = "Sanitize ANSI escape and C0/C1 control sequences in rendered TUI strings"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0046"
+title = "Surface recent_stream notices, handle Ok(Ok(outcome)) in apply_task_result, fix run_passed accounting, and make build_engine cancellable"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0047"
+title = "Block config/stage/ingest edits while running, reconcile offline operator decisions, and roll back failed disk saves"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0053"
+title = "Fix minor TUI layout/scroll/sync, Help modal keys, empty placeholders, helper duplication, and event-loop tests"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0062"
+title = "Roll back app.config when EngineController::handle blocks an edit while task is running"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0063"
+title = "Fail offline apply_operator_decision instead of skipping reconcile when plan fails to load"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0064"
+title = "Apply RunFinished fallback in apply_task_result when app.status is AwaitingOperator"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0073"
+title = "Avoid refreshing disk_stamp when EngineController::handle blocks an edit while running"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0084"
+title = "Refresh disk_stamp after AppAction::SetTheme in TUI run_event_loop"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0088"
+title = "Update Settings modal title from read-only after adding TUI theme picker"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0089"
+title = "Preserve active list_themes directory warning when AppAction::SetTheme succeeds"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0092"
+title = "Reconcile CatalogList.selected to saved item ID after restore_catalog_from_disk sorted reload"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0093"
+title = "Pin CatalogForm error banner so focused top fields stay visible and clickable at 80x24"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0094"
+title = "Keep CatalogForm open with form.error when bridge Save* or resolve_compose_file fails"
+status = "pending"

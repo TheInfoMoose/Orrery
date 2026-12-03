@@ -103,6 +103,13 @@ status = "closed"
 severity = "low"
 created_at = "2026-11-19T20:03:19Z"
 
+[[items.features]]
+id = "FEAT-0008"
+title = "[Phase AK] Native phased lifecycle CLI subcommands for plan contract linting, staged phase launch, blind-sealed review, and HITL Gate 1/Gate 2 triage"
+status = "open"
+severity = "medium"
+created_at = "2026-12-03T03:14:40Z"
+
 [[items.tasks]]
 id = "TASK-0005"
 title = "Document inference.toml in the README catalog layout (F64-6)"

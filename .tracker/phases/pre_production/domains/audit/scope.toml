@@ -15,4 +15,10 @@ tracked_files = [
 
 [items]
 bugs = []
-features = []
+
+[[items.features]]
+id = "FEAT-0006"
+title = "Phase G multi-subsystem codebase audit reports"
+status = "open"
+severity = "medium"
+created_at = "2026-12-03T03:14:40Z"

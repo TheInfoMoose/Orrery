@@ -1,0 +1,12 @@
+[scope]
+id = "docs"
+target = "docs"
+tech_stack = [
+    "markdown",
+    "github-actions",
+]
+description = "User and technical documentation (`README.md`, `CLAUDE.md`, `Orrery_Initial.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`), codebase audit report (`docs/codebase-audit-report.md`), and CI configuration."
+
+[items]
+bugs = []
+features = []

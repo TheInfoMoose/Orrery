@@ -1,0 +1,17 @@
+[item]
+id = "FEAT-0009"
+type = "feature"
+title = "[Phase AK] Native phased lifecycle engine: Argon contract linter, AGY role-tier validation, rktb audit pre-staging gate, exit-code disambiguation, and SHA-256 blind-seal verification"
+status = "open"
+severity = "medium"
+scope_ref = "orrery_core"
+created_at = "2026-12-03T03:14:40Z"
+updated_at = "2026-12-03T03:14:40Z"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

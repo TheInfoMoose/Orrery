@@ -1,0 +1,39 @@
+id = "docs"
+name = "docs"
+kind = "concept"
+description = "User and technical documentation (`README.md`, `CLAUDE.md`, `Orrery_Initial.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`), codebase audit report (`docs/codebase-audit-report.md`), and CI configuration."
+relative_path = "docs"
+tags = [
+    "docs",
+    "specification",
+    "ci",
+]
+tech_stack = [
+    "markdown",
+    "github-actions",
+]
+files = [
+    "README.md",
+    "CLAUDE.md",
+    "Orrery_Initial.md",
+    "ORRERY_TECHNICAL_SPECIFICATION.md",
+    "docs/codebase-audit-report.md",
+    ".github/workflows/ci.yml",
+    "deny.toml",
+]
+flags = []
+
+[position]
+col = 2
+row = 2
+
+[[features]]
+id = "technical_docs_and_ci"
+title = "Technical documentation, plain-prose checks, and cargo deny/llvm-cov CI gates"
+pushed = true
+external_id = "FEAT-0007"
+
+[[external_tasks]]
+external_id = "FEAT-0007"
+title = "Technical documentation, plain-prose checks, and cargo deny/llvm-cov CI gates"
+status = "pending"

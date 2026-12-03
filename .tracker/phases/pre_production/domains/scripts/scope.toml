@@ -8,7 +8,13 @@ tracked_files = ["scripts/validate-step.sh"]
 
 [items]
 bugs = []
-features = []
+
+[[items.features]]
+id = "FEAT-0011"
+title = "Phased-workflow step gate, amendment path, and agent dispatch scripts"
+status = "open"
+severity = "medium"
+created_at = "2026-12-03T03:14:40Z"
 
 [[items.tasks]]
 id = "TASK-0055"

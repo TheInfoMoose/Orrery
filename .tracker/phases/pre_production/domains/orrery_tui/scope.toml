@@ -168,10 +168,31 @@ status = "closed"
 severity = "low"
 created_at = "2026-12-02T11:52:01Z"
 
+[[items.bugs]]
+id = "BUG-0092"
+title = "Reconcile CatalogList.selected to saved item ID after restore_catalog_from_disk sorted reload"
+status = "pending"
+severity = "high"
+created_at = "2026-12-03T13:27:09Z"
+
+[[items.bugs]]
+id = "BUG-0093"
+title = "Pin CatalogForm error banner so focused top fields stay visible and clickable at 80x24"
+status = "pending"
+severity = "medium"
+created_at = "2026-12-03T13:27:27Z"
+
+[[items.bugs]]
+id = "BUG-0094"
+title = "Keep CatalogForm open with form.error when bridge Save* or resolve_compose_file fails"
+status = "pending"
+severity = "medium"
+created_at = "2026-12-03T13:27:41Z"
+
 [[items.features]]
 id = "FEAT-0001"
 title = "Add catalog editing to the TUI"
-status = "pending"
+status = "closed"
 severity = "low"
 created_at = "2026-11-19T01:58:11Z"
 
@@ -181,6 +202,13 @@ title = "Render CLI agent stream-json as readable, wrapped Live Stream lines"
 status = "closed"
 severity = "medium"
 created_at = "2026-11-20T22:03:17Z"
+
+[[items.features]]
+id = "FEAT-0010"
+title = "[Phase AK] Native phased lifecycle TUI views: HITL Gate 1 plan approval, Gate 2 Finding Triage Cards, blind-seal status, and phase-issue resume controls"
+status = "open"
+severity = "medium"
+created_at = "2026-12-03T03:14:40Z"
 
 [[items.tasks]]
 id = "TASK-0004"

@@ -1,0 +1,123 @@
+id = "orrery_cli"
+name = "orrery-cli"
+kind = "cli_tool"
+description = "Command-line interface and `orrery` binary entry point dispatching init, ingest, run, resume, approve/reject/defer, status, config, workflow, catalog, and MCP commands."
+relative_path = "crates/orrery-cli"
+tags = [
+    "cli",
+    "binary",
+    "clap",
+    "orrery",
+]
+tech_stack = [
+    "rust",
+    "clap",
+    "tokio",
+    "serde_json",
+    "toml",
+]
+files = [
+    "crates/orrery-cli/Cargo.toml",
+    "crates/orrery-cli/src/main.rs",
+    "crates/orrery-cli/src/args.rs",
+    "crates/orrery-cli/src/commands.rs",
+    "crates/orrery-cli/tests/cli_smoke.rs",
+]
+flags = ["binary"]
+
+[position]
+col = 4
+row = 0
+
+[[features]]
+id = "operator_mark_step_passed"
+title = "Let the operator mark a step Passed after host validation"
+pushed = true
+external_id = "FEAT-0002"
+
+[[features]]
+id = "config_show_default_limits"
+title = "Show effective default limits in orrery config show"
+pushed = true
+external_id = "FEAT-0003"
+
+[[features]]
+id = "native_phased_lifecycle_cli"
+title = "[Phase AK] Native phased lifecycle CLI subcommands for plan contract linting, staged phase launch, blind-sealed review, and HITL Gate 1/Gate 2 triage"
+pushed = true
+external_id = "FEAT-0008"
+
+[[external_tasks]]
+external_id = "STEPS-orrery_cli"
+title = "Completed 16 implementation steps"
+status = "complete"
+
+[[external_tasks]]
+external_id = "FEAT-0002"
+title = "Let the operator mark a step Passed after host validation"
+status = "complete"
+
+[[external_tasks]]
+external_id = "FEAT-0003"
+title = "Show effective default limits in orrery config show"
+status = "complete"
+
+[[external_tasks]]
+external_id = "FEAT-0008"
+title = "[Phase AK] Native phased lifecycle CLI subcommands for plan contract linting, staged phase launch, blind-sealed review, and HITL Gate 1/Gate 2 triage"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0002"
+title = "Isolate CLI tests from the operator's global agent catalog"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0012"
+title = "Query ctx.secrets instead of probing OsKeyringStore directly (F64-4)"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0013"
+title = "Refuse orrery init on an already-initialized project"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0020"
+title = "Warn when a saved profile names project-only skills"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0048"
+title = "Lazily initialize OsKeyringStore, decouple orrery mcp from Docker/project.toml, and propagate CliContext.config_home"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0049"
+title = "Handle SIGTERM in dispatch_run and logs --follow, clean up on stdout write error, and redact pre-engine dispatch_run errors"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0054"
+title = "Fix minor CLI flag/dispatch edge cases, secret input validation, Debug formatting, and main.rs/cli_smoke.rs coverage"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0065"
+title = "Shut down connected MCP transports if dispatch_run fails writing recent_stream notices"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0067"
+title = "Redact secret patterns in main.rs fallback error output for non-run CLI commands"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0071"
+title = "Reconcile checkpoint against current plan in CLI dispatch_operator_decision"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0072"
+title = "Reject explicit --project . combined with positional PATH in Cli::validate"
+status = "pending"

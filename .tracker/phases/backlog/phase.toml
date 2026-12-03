@@ -1,0 +1,19 @@
+[phase]
+id = "backlog"
+title = "Backlog"
+status = "planned"
+start_date = "2026-12-03"
+
+[[scopes.manifest]]
+id = "inbox"
+type = "inbox"
+path = "domains/inbox"
+
+[[scopes.manifest]]
+id = "orrery_tui"
+type = "rust_crate"
+path = "domains/orrery_tui"
+
+[summary]
+total_items = 1
+completed_items = 0

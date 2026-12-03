@@ -1,0 +1,35 @@
+id = "audit"
+name = "audit"
+kind = "concept"
+description = "Phase G multi-subsystem audit reports (`audit/59-engine-checkpoint.md` through `audit/64-cli-readme.md`) covering core, TUI, CLI, and documentation."
+relative_path = "audit"
+tags = [
+    "audit",
+    "review",
+    "reports",
+]
+tech_stack = ["markdown"]
+files = [
+    "audit/59-engine-checkpoint.md",
+    "audit/60-config-security-plan.md",
+    "audit/61-docker-llm.md",
+    "audit/62-mcp-stream.md",
+    "audit/63-tui.md",
+    "audit/64-cli-readme.md",
+]
+flags = []
+
+[position]
+col = 4
+row = 2
+
+[[features]]
+id = "phase_g_audit_reports"
+title = "Phase G multi-subsystem codebase audit reports"
+pushed = true
+external_id = "FEAT-0006"
+
+[[external_tasks]]
+external_id = "FEAT-0006"
+title = "Phase G multi-subsystem codebase audit reports"
+status = "pending"

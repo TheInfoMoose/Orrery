@@ -2,11 +2,11 @@
 id = "BUG-0091"
 type = "bug"
 title = "Reconcile list_themes skipping project *.ron directories with load_theme rejecting shadowed global themes"
-status = "pending"
+status = "closed"
 severity = "low"
 scope_ref = "orrery_core"
 created_at = "2026-12-03T01:44:40Z"
-updated_at = "2026-12-03T01:45:01Z"
+updated_at = "2026-12-03T13:31:31Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-03"
+commit = "0748ec7"
+summary = "Skipped non-regular *.ron directories in ConfigStore::read_theme_file to match list_themes in STEP 234"

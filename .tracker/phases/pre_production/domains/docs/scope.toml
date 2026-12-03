@@ -1,0 +1,18 @@
+[scope]
+id = "docs"
+target = "docs"
+tech_stack = [
+    "markdown",
+    "github-actions",
+]
+description = "User and technical documentation (`README.md`, `CLAUDE.md`, `Orrery_Initial.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`), codebase audit report (`docs/codebase-audit-report.md`), and CI configuration."
+
+[items]
+bugs = []
+
+[[items.features]]
+id = "FEAT-0007"
+title = "Technical documentation, plain-prose checks, and cargo deny/llvm-cov CI gates"
+status = "open"
+severity = "medium"
+created_at = "2026-12-03T03:14:40Z"

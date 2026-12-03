@@ -1,0 +1,37 @@
+id = "scripts"
+name = "scripts"
+kind = "custom"
+description = "Phased-workflow step gate (`scripts/phased-step.sh`), agent dispatch (`scripts/neon-dispatch`), and step validation (`scripts/validate-step.sh`) scripts."
+relative_path = "scripts"
+tags = [
+    "scripts",
+    "phased-workflow",
+    "gates",
+]
+tech_stack = ["shell"]
+files = [
+    "scripts/phased-step.sh",
+    "scripts/neon-dispatch",
+    "scripts/validate-step.sh",
+]
+flags = []
+
+[position]
+col = 0
+row = 2
+
+[[features]]
+id = "phased_step_gate_scripts"
+title = "Phased-workflow step gate, amendment path, and agent dispatch scripts"
+pushed = true
+external_id = "FEAT-0011"
+
+[[external_tasks]]
+external_id = "FEAT-0011"
+title = "Phased-workflow step gate, amendment path, and agent dispatch scripts"
+status = "pending"
+
+[[external_tasks]]
+external_id = "TASK-0084"
+title = "Add an amendment path for phased runs under Orrery"
+status = "pending"

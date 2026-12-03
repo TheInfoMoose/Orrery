@@ -1,0 +1,376 @@
+id = "orrery_core"
+name = "orrery-core"
+kind = "service_core"
+description = "Core library for Orrery: configuration store, OS keychain & secret redaction, plan & phase queue parsing, checkpoints, Docker/LLM/MCP drivers, RON themes, and workflow execution engine."
+relative_path = "crates/orrery-core"
+tags = [
+    "core",
+    "engine",
+    "docker",
+    "mcp",
+    "llm",
+    "security",
+]
+tech_stack = [
+    "rust",
+    "tokio",
+    "bollard",
+    "reqwest",
+    "rmcp",
+    "serde",
+    "toml",
+    "ron",
+]
+files = [
+    "crates/orrery-core/Cargo.toml",
+    "crates/orrery-core/src/lib.rs",
+    "crates/orrery-core/src/checkpoint.rs",
+    "crates/orrery-core/src/cli_stream.rs",
+    "crates/orrery-core/src/config.rs",
+    "crates/orrery-core/src/docker.rs",
+    "crates/orrery-core/src/engine.rs",
+    "crates/orrery-core/src/llm.rs",
+    "crates/orrery-core/src/mcp.rs",
+    "crates/orrery-core/src/phase.rs",
+    "crates/orrery-core/src/plan.rs",
+    "crates/orrery-core/src/security.rs",
+    "crates/orrery-core/src/stream_log.rs",
+    "crates/orrery-core/src/theme.rs",
+]
+flags = []
+
+[position]
+col = 0
+row = 0
+
+[[features]]
+id = "phase_queue_user_steps"
+title = "Run a phase queue from .orrery/phase.toml with operator user steps"
+pushed = true
+external_id = "FEAT-0004"
+
+[[features]]
+id = "native_phased_lifecycle_core"
+title = "[Phase AK] Native phased lifecycle engine: Argon contract linter, AGY role-tier validation, rktb audit pre-staging gate, exit-code disambiguation, and SHA-256 blind-seal verification"
+pushed = true
+external_id = "FEAT-0009"
+
+[[external_tasks]]
+external_id = "STEPS-orrery_core"
+title = "Completed 75 implementation steps"
+status = "complete"
+
+[[external_tasks]]
+external_id = "FEAT-0004"
+title = "Run a phase queue from .orrery/phase.toml with operator user steps"
+status = "complete"
+
+[[external_tasks]]
+external_id = "FEAT-0009"
+title = "[Phase AK] Native phased lifecycle engine: Argon contract linter, AGY role-tier validation, rktb audit pre-staging gate, exit-code disambiguation, and SHA-256 blind-seal verification"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0001"
+title = "Use the plan's step IDs instead of positional step numbers"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0004"
+title = "Define gate-failure counters on resume from AwaitingOperator (F59-2)"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0005"
+title = "Reject reserved role IDs (F60-3)"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0006"
+title = "Apply project inference overrides before resolving Compose paths (F60-5)"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0007"
+title = "Report step-number overflow instead of treating it as unnumbered (F60-6)"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0008"
+title = "Define handling of tool calls after submit_report in one batch (F61-5)"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0009"
+title = "Emit live-stream writer errors from the writer thread (F62-7)"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0010"
+title = "Close LogFollower rotation gap (F62-8)"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0014"
+title = "Add a gate-failure rule to the Agents-mode orchestrator protocol"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0016"
+title = "Reject embedded secret patterns in hook and gate args"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0017"
+title = "Profile saved from a project with custom-role skills cannot be applied"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0018"
+title = "Start ingest with already-completed steps marked Passed"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0019"
+title = "Reject checkpoints whose step_ids length differs from step_statuses"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0021"
+title = "Decide how a step_pass commit hook handles a step with nothing new to commit"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0022"
+title = "Keyutils keyring test fails inside agent containers (PermissionDenied)"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0024"
+title = "Stream-json lines over 4 KB reach the decoder in pieces and show raw"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0030"
+title = "Fix RUSTSEC-2026-0592 by updating url from 2.5.8 to >=2.5.9 in Cargo.lock"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0031"
+title = "Bypass HTTP proxy for loopback endpoints in reqwest clients"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0032"
+title = "Harden CliContainerDriver report.toml read against symlinks/special files and check exit status"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0033"
+title = "Add xox Slack redaction and pre-prefix boundary checks to secret redactor and validator"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0034"
+title = "Persist EnginePhase::Done on queue completion and fix sole/trailing User and Loop deferral outcomes"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0035"
+title = "Fix handle_cancel overwriting StepStatus::Passed back to InProgress during StepPass/halt hooks"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0036"
+title = "Preserve StepRunState::notes for retries_exhausted_reason and persist PassCheck rejection state across restarts"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0037"
+title = "Add unload HTTP timeout, best-effort end_stage/shutdown cleanup, and Created container cleanup on attach/start failure"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0038"
+title = "Close ConfigStore symlink containment gaps in load_skill, profiles, roles, and sorted_toml_entries"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0039"
+title = "Tighten AgentConfig and McpServerConfig validation (URL scheme, embedded secrets, secret_env chars, finite temperature)"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0040"
+title = "Fix HttpChatDriver reprompt role alternation, SSE error payloads, non-2xx bodies, and MCP isError handling"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0041"
+title = "Pass active SecretRedactor to DockerComposeCli::run_compose and add explicit shutdown/handle tracking to RmcpTransport"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0050"
+title = "Scope build_engine skill, MCP, and keychain loading to active project.stages and validate gate_tools/hooks server IDs"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0051"
+title = "Key CheckpointManager report directories by step_id across phases and fix parallel report persistence and Failed reconciliation"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0052"
+title = "Fix plan.rs inline backtick fence parsing, stream_log.rs unchecked addition/UUIDv4 tie-break, and config.rs unreachable!()"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0055"
+title = "Clear pending_notes and reset_last_stage_run only after round commits (not on orchestrator Ok)"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0056"
+title = "handle_cancel preserving StepStatus::Passed silently skips interrupted or failed on_step_pass hooks"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0057"
+title = "Handle legacy positional step_NNN report directories when resuming pre-migration checkpoints"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0058"
+title = "Preserve fatal error priority and reconstruct_step_history consistency on partial parallel stage failures"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0059"
+title = "Skip reading discarded non-2xx body before transient HTTP retry and test 4 KiB truncation and retry exhaustion"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0060"
+title = "Harden MCP shutdown path (non-fatal inference notice, bounded cancel timeout, and RmcpTransport shutdown/drop test)"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0061"
+title = "Allow DockerComposeCli::attach_redactor to replace an existing redactor instead of silently ignoring via OnceLock"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0066"
+title = "Shut down already-connected MCP transports when build_engine fails mid-setup"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0068"
+title = "resolve_stdio_command_with_pathext exact-match shadows PATHEXT shims on Windows and accepts degenerate PATHEXT entries"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0069"
+title = "LogFollower::poll duplicates intermediate rotated files if File::open returns NotFound mid-rotation"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0070"
+title = "BollardContainerBackend::run_to_completion waits on stdin writer after on_output error"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0074"
+title = "reconstruct_step_history drops valid subset-allocated non-Validator stage turns on resume"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0075"
+title = "on_halt hook skipped when on_step_pass fails after PassCheck or StepPassHook Approve"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0076"
+title = "Cancel during run_halt_hook in enter_awaiting_operator leaves stale pending_notes and reset_last_stage_run"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0077"
+title = "LogFollower::poll mutates self.partial before intermediate rotated reads and active read_to_end complete"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0078"
+title = "enter_awaiting_operator clears state.reset_last_stage_run without syncing step_state.last_stage_run"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0079"
+title = "max_step_retries = 0 deadlocks on HaltOrEscalation Approve/Reject and StepPassHook Reject"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0080"
+title = "Cancel during HookEvent::StepDefer after OperatorDecision::Defer wipes awaiting_reason and misclassifies PassCheck/StepPassHook"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0081"
+title = "Cancel during HookEvent::StepPass and HookEvent::StepDefer Halt skip on_halt and ignore wait_for_operator"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0082"
+title = "Retry count increments before stage commit, burning recovery retries on mid-stage cancel or protocol violation"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0083"
+title = "await_operator_decision does not reset stage_ran_since_gate_failure to match stop-and-resume"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0085"
+title = "Filter non-regular entries in sorted_entries_with_ext so list_themes skips *.ron directories"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0086"
+title = "Anchor read_theme_file symlink containment to the themes/ subdirectory"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0087"
+title = "Reject ANSI/control-only compact_header in ThemeConfig::validate"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0090"
+title = "Anchor load_skill, load_profile, save_profile, remove_agent, and skill_ids_in to their subdirectories"
+status = "complete"
+
+[[external_tasks]]
+external_id = "BUG-0091"
+title = "Reconcile list_themes skipping project *.ron directories with load_theme rejecting shadowed global themes"
+status = "complete"
+
+[[external_tasks]]
+external_id = "TASK-0100"
+title = "Add non-loopback proxy routing and no_proxy test coverage for build_http_client_with_env"
+status = "pending"
+
+[[external_tasks]]
+external_id = "TASK-0101"
+title = "Add test verifying invalid regular-file report.toml does not leak raw contents into retry prompts"
+status = "pending"
+
+[[external_tasks]]
+external_id = "TASK-0138"
+title = "Assert read-only write failure in live_cli_driver_reads_workspace_readonly"
+status = "pending"
+
+[[external_tasks]]
+external_id = "TASK-0139"
+title = "Avoid failing live_stdio_list_and_call when tools[0] requires arguments"
+status = "pending"
