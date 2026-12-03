@@ -1,7 +1,9 @@
 use std::collections::VecDeque;
 
 use orrery_core::checkpoint::StepStatus;
-use orrery_core::config::{AGENT_CLI_GUARDRAIL_NOTE, AgentBackend, ExecutionMode, HookEvent};
+use orrery_core::config::{
+    AGENT_CLI_GUARDRAIL_NOTE, AgentBackend, CatalogKind, CatalogSource, ExecutionMode, HookEvent,
+};
 use orrery_core::stream_log::{StreamEvent, StreamEventKind};
 use orrery_core::theme::BUILTIN_THEME_NAME;
 use ratatui::Frame;
@@ -10,7 +12,10 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
-use crate::app::{App, Focus, Modal, RunStatus, Selector, SelectorKind};
+use crate::app::{
+    App, CatalogFormKind, CatalogFormState, CatalogListState, CatalogTab, Focus,
+    InferenceLifecycleKind, Modal, RunStatus, Selector, SelectorKind,
+};
 use crate::layout::{BANNER_MIN_HEIGHT, StageColumn, UiLayoutRegions, UiRegion, inner_rect};
 use crate::theme::Theme;
 
@@ -793,13 +798,26 @@ fn centered_modal_rect(area: Rect) -> Rect {
     Rect::new(x, y, w, h)
 }
 
+pub(crate) fn catalog_modal_rect(area: Rect) -> Rect {
+    let w_pct = u16::try_from((u32::from(area.width) * 85) / 100).unwrap_or(60);
+    let h_pct = u16::try_from((u32::from(area.height) * 75) / 100).unwrap_or(16);
+    let w = w_pct.max(60).min(area.width);
+    let h = h_pct.max(16).min(area.height);
+    let x = area.x + area.width.saturating_sub(w) / 2;
+    let y = area.y + area.height.saturating_sub(h) / 2;
+    Rect::new(x, y, w, h)
+}
+
 fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
     if app.modal == Modal::None {
         return;
     }
 
     let theme = &app.theme;
-    let modal_rect = centered_modal_rect(area);
+    let modal_rect = match &app.modal {
+        Modal::CatalogList(_) | Modal::CatalogForm(_) => catalog_modal_rect(area),
+        _ => centered_modal_rect(area),
+    };
     frame.render_widget(Clear, modal_rect);
 
     match &app.modal {
@@ -949,6 +967,12 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
         Modal::Selector(selector) => {
             render_selector_modal(frame, selector, modal_rect, theme);
         }
+        Modal::CatalogList(list) => {
+            render_catalog_list_modal(frame, app, list, modal_rect);
+        }
+        Modal::CatalogForm(form) => {
+            render_catalog_form_modal(frame, form, modal_rect, theme);
+        }
     }
 }
 
@@ -1097,8 +1121,22 @@ fn settings_paragraph(app: &App) -> Paragraph<'static> {
         }
     }
 
+    let inference_list: String = if app.inference.is_empty() {
+        "(none)".to_string()
+    } else {
+        app.inference
+            .iter()
+            .map(|inf| sanitize_single_line(&inf.inference_id))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+
     lines.push(Line::from(Span::styled(
         format!("MCP servers: {mcp_list}"),
+        primary,
+    )));
+    lines.push(Line::from(Span::styled(
+        format!("Inference: {inference_list}"),
         primary,
     )));
     lines.push(Line::from(Span::styled(
@@ -1116,7 +1154,7 @@ fn settings_paragraph(app: &App) -> Paragraph<'static> {
         primary,
     )));
     lines.push(Line::from(Span::styled(
-        "Press t to change theme; Esc, Enter, or q to close",
+        "r/a/m/i: edit catalog | t: theme | Esc/Enter/q: close",
         dim,
     )));
 
@@ -1245,6 +1283,309 @@ fn render_selector_modal(frame: &mut Frame, selector: &Selector, modal_rect: Rec
         .block(block)
         .style(Style::default().fg(theme.primary()).bg(theme.panel_bg()));
     frame.render_widget(widget, modal_rect);
+}
+
+fn catalog_source_tag(app: &App, kind: CatalogKind, id: &str) -> &'static str {
+    match app.catalog_sources.get(&(kind, id.to_string())) {
+        Some(CatalogSource::Global) => "[global]",
+        Some(CatalogSource::ProjectOverridesGlobal) => "[override]",
+        Some(CatalogSource::Project) | None => "[project]",
+    }
+}
+
+fn render_catalog_list_modal(
+    frame: &mut Frame,
+    app: &App,
+    list: &CatalogListState,
+    modal_rect: Rect,
+) {
+    let theme = &app.theme;
+    let block = theme.focused_block().title(" Catalog ");
+    let inner = block.inner(modal_rect);
+    frame.render_widget(block, modal_rect);
+
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
+
+    let primary = Style::default().fg(theme.primary()).bg(theme.panel_bg());
+    let dim = Style::default().fg(theme.dim()).bg(theme.panel_bg());
+    let highlight = theme.highlight().bg(theme.panel_bg());
+
+    // Top inner row: tabs [Roles] [Agents] [MCP] [Inference]
+    let tabs = [
+        (CatalogTab::Roles, "[Roles]"),
+        (CatalogTab::Agents, "[Agents]"),
+        (CatalogTab::McpServers, "[MCP]"),
+        (CatalogTab::Inference, "[Inference]"),
+    ];
+    let mut tab_spans = Vec::with_capacity(tabs.len() * 2);
+    for (idx, (tab, label)) in tabs.into_iter().enumerate() {
+        if idx > 0 {
+            tab_spans.push(Span::styled(" ", primary));
+        }
+        let style = if tab == list.tab { highlight } else { dim };
+        tab_spans.push(Span::styled(label, style));
+    }
+    let top_rect = Rect::new(inner.x, inner.y, inner.width, 1);
+    frame.render_widget(
+        Paragraph::new(Line::from(tab_spans)).style(primary),
+        top_rect,
+    );
+
+    if inner.height < 2 {
+        return;
+    }
+
+    // Bottom inner row: [+ Add] [Edit] [Remove] [Back]
+    let bottom_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            "[+ Add] [Edit] [Remove] [Back]",
+            dim,
+        )))
+        .style(dim),
+        bottom_rect,
+    );
+
+    if inner.height < 3 {
+        return;
+    }
+
+    // Middle rows: sanitized item entries
+    let middle_rect = Rect::new(inner.x, inner.y + 1, inner.width, inner.height - 2);
+    let entries: Vec<String> = match list.tab {
+        CatalogTab::Roles => app
+            .roles
+            .iter()
+            .map(|r| {
+                let src = catalog_source_tag(app, CatalogKind::Role, &r.role_id);
+                format!(
+                    "{} ({:?}) - {} {src}",
+                    sanitize_single_line(&r.role_id),
+                    r.kind,
+                    sanitize_single_line(&r.display_name),
+                )
+            })
+            .collect(),
+        CatalogTab::Agents => app
+            .agents
+            .iter()
+            .map(|a| {
+                let src = catalog_source_tag(app, CatalogKind::Agent, &a.agent_id);
+                let tag = agent_backend_tag(&a.backend);
+                format!(
+                    "{} [{tag}] {} {src}",
+                    sanitize_single_line(&a.agent_id),
+                    sanitize_single_line(&a.display_name),
+                )
+            })
+            .collect(),
+        CatalogTab::McpServers => app
+            .mcp_servers
+            .iter()
+            .map(|m| {
+                let src = catalog_source_tag(app, CatalogKind::McpServer, &m.server_id);
+                format!("{} {src}", sanitize_single_line(&m.server_id))
+            })
+            .collect(),
+        CatalogTab::Inference => app
+            .inference
+            .iter()
+            .map(|inf| {
+                let src = catalog_source_tag(app, CatalogKind::Inference, &inf.inference_id);
+                format!(
+                    "{} ({:?}) {} {src}",
+                    sanitize_single_line(&inf.inference_id),
+                    inf.mode,
+                    sanitize_single_line(&inf.endpoint_url),
+                )
+            })
+            .collect(),
+    };
+
+    let mut lines = Vec::new();
+    if entries.is_empty() {
+        lines.push(Line::from(Span::styled("(none)", dim)));
+    } else {
+        let visible_h = usize::from(middle_rect.height).max(1);
+        let selected = list.selected.min(entries.len() - 1);
+        let mut scroll = list.scroll.min(entries.len().saturating_sub(visible_h));
+        if selected < scroll {
+            scroll = selected;
+        } else if selected >= scroll + visible_h {
+            scroll = selected + 1 - visible_h;
+        }
+        for (idx, entry) in entries.iter().enumerate().skip(scroll).take(visible_h) {
+            if idx == selected {
+                lines.push(Line::from(Span::styled(format!("> {entry}"), highlight)));
+            } else {
+                lines.push(Line::from(Span::styled(format!("  {entry}"), primary)));
+            }
+        }
+    }
+
+    frame.render_widget(Paragraph::new(lines).style(primary), middle_rect);
+}
+
+fn render_catalog_form_modal(
+    frame: &mut Frame,
+    form: &CatalogFormState,
+    modal_rect: Rect,
+    theme: &Theme,
+) {
+    let is_edit = form.editing_id.is_some();
+    let title = match (&form.kind, is_edit) {
+        (CatalogFormKind::Role { .. }, false) => " Add Role ",
+        (CatalogFormKind::Role { .. }, true) => " Edit Role ",
+        (CatalogFormKind::Inference { .. }, false) => " Add Inference ",
+        (CatalogFormKind::Inference { .. }, true) => " Edit Inference ",
+    };
+    let block = theme.focused_block().title(title);
+    let inner = block.inner(modal_rect);
+    frame.render_widget(block, modal_rect);
+
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
+
+    let primary = Style::default().fg(theme.primary()).bg(theme.panel_bg());
+    let dim = Style::default().fg(theme.dim()).bg(theme.panel_bg());
+    let highlight = theme.highlight().bg(theme.panel_bg());
+    let alert = Style::default().fg(theme.alert()).bg(theme.panel_bg());
+
+    if inner.height >= 2 {
+        let bottom_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled("[Save] [Next] [Cancel]", dim))).style(dim),
+            bottom_rect,
+        );
+    }
+
+    let middle_h = inner.height.saturating_sub(1);
+    if middle_h == 0 {
+        return;
+    }
+    let middle_rect = Rect::new(inner.x, inner.y, inner.width, middle_h);
+
+    // Collect (label, display_value, is_enum_or_bool) for each visible field.
+    let field_entries: Vec<(&str, String, bool)> = match &form.kind {
+        CatalogFormKind::Role {
+            role_id,
+            display_name,
+            kind,
+            allowed_mcp_tools,
+            skills,
+            rules_markdown,
+        } => vec![
+            ("Role ID", sanitize_single_line(role_id), false),
+            ("Display name", sanitize_single_line(display_name), false),
+            ("Kind", format!("{kind:?}"), true),
+            (
+                "Allowed MCP tools",
+                sanitize_single_line(allowed_mcp_tools),
+                false,
+            ),
+            ("Skills", sanitize_single_line(skills), false),
+            ("Rules", sanitize_single_line(rules_markdown), false),
+        ],
+        CatalogFormKind::Inference {
+            inference_id,
+            endpoint_url,
+            mode,
+            lifecycle_kind,
+            container_name,
+            compose_file,
+            compose_service,
+            unload_after_stage,
+            startup_timeout_secs,
+        } => {
+            let mut entries = vec![
+                ("Inference ID", sanitize_single_line(inference_id), false),
+                ("Endpoint URL", sanitize_single_line(endpoint_url), false),
+                ("Mode", format!("{mode:?}"), true),
+                ("Lifecycle", format!("{lifecycle_kind:?}"), true),
+            ];
+            match lifecycle_kind {
+                InferenceLifecycleKind::External => {}
+                InferenceLifecycleKind::Container => {
+                    entries.push((
+                        "Container name",
+                        sanitize_single_line(container_name),
+                        false,
+                    ));
+                }
+                InferenceLifecycleKind::Compose => {
+                    entries.push(("Compose file", sanitize_single_line(compose_file), false));
+                    entries.push((
+                        "Compose service",
+                        sanitize_single_line(compose_service),
+                        false,
+                    ));
+                }
+            }
+            entries.push((
+                "Unload after stage",
+                if *unload_after_stage { "true" } else { "false" }.to_string(),
+                true,
+            ));
+            entries.push((
+                "Startup timeout (s)",
+                sanitize_single_line(startup_timeout_secs),
+                false,
+            ));
+            entries
+        }
+    };
+
+    let mut lines = Vec::with_capacity(field_entries.len() + usize::from(form.error.is_some()));
+    for (idx, (label, value, is_choice)) in field_entries.iter().enumerate() {
+        let is_locked = idx == 0 && is_edit;
+        let is_focused = idx == form.focused_field;
+        let prefix = if is_focused { "> " } else { "  " };
+        let text = if is_locked {
+            format!("{prefix}{label}: {value} (read-only)")
+        } else if *is_choice {
+            format!("{prefix}{label}: <{value}>")
+        } else if is_focused {
+            format!("{prefix}{label}: {value}_")
+        } else {
+            format!("{prefix}{label}: {value}")
+        };
+        let style = if is_focused {
+            highlight
+        } else if is_locked {
+            dim
+        } else {
+            primary
+        };
+        lines.push(Line::from(Span::styled(text, style)));
+    }
+
+    if let Some(err) = &form.error {
+        lines.push(Line::from(Span::styled(
+            format!("Error: {}", sanitize_single_line(err)),
+            alert,
+        )));
+    }
+
+    let middle_height = usize::from(middle_rect.height);
+    let target_lines = if form.error.is_some() {
+        lines.clone()
+    } else {
+        let last = form.focused_field.min(lines.len().saturating_sub(1));
+        lines[..=last].to_vec()
+    };
+    let target_rows = Paragraph::new(target_lines)
+        .wrap(Wrap { trim: false })
+        .line_count(middle_rect.width);
+    let scroll = u16::try_from(target_rows.saturating_sub(middle_height)).unwrap_or(u16::MAX);
+
+    let widget = Paragraph::new(lines)
+        .style(primary)
+        .wrap(Wrap { trim: false })
+        .scroll((scroll, 0));
+    frame.render_widget(widget, middle_rect);
 }
 
 #[cfg(test)]
@@ -2374,5 +2715,110 @@ mod tests {
             text_warn.contains(" Settings — 1 warning(s) "),
             "expected ' Settings — 1 warning(s) ' title in Settings modal, got:\n{text_warn}"
         );
+    }
+
+    #[test]
+    fn catalog_list_and_role_inference_forms_render_at_80x24() {
+        let area = Rect::new(0, 0, 80, 24);
+        let modal_rect = catalog_modal_rect(area);
+        let mut app = test_app();
+
+        // 1. Render Modal::CatalogList
+        app.modal = Modal::CatalogList(CatalogListState {
+            tab: CatalogTab::Roles,
+            selected: 0,
+            scroll: 0,
+        });
+        let (buf_list, _) = draw_app(&app, area.width, area.height);
+        let list_text = rect_text(&buf_list, modal_rect);
+        assert!(
+            list_text.contains(" Catalog "),
+            "expected ' Catalog ' title inside catalog_modal_rect:\n{list_text}"
+        );
+        for y in 0..buf_list.area().height {
+            for x in 0..buf_list.area().width {
+                let bg = buf_list[(x, y)].bg;
+                assert!(
+                    bg == BG_BLACK || bg == PANEL_BG,
+                    "CatalogList cell ({x}, {y}) had unexpected bg {bg:?}"
+                );
+            }
+        }
+
+        // 2. Render Modal::CatalogForm (Role with validation error)
+        app.modal = Modal::CatalogForm(Box::new(CatalogFormState {
+            editing_id: None,
+            focused_field: 0,
+            error: Some("role_id 'user' is reserved".into()),
+            kind: CatalogFormKind::Role {
+                role_id: "user".into(),
+                display_name: "User".into(),
+                kind: orrery_core::config::RoleKind::Implementer,
+                allowed_mcp_tools: String::new(),
+                skills: String::new(),
+                rules_markdown: "Rules".into(),
+            },
+        }));
+        let (buf_role, _) = draw_app(&app, area.width, area.height);
+        let role_text = rect_text(&buf_role, modal_rect);
+        assert!(
+            role_text.contains("[Save]"),
+            "expected '[Save]' in Role form:\n{role_text}"
+        );
+        assert!(
+            role_text.contains("reserved"),
+            "expected validation error in Role form:\n{role_text}"
+        );
+        for y in 0..buf_role.area().height {
+            for x in 0..buf_role.area().width {
+                let bg = buf_role[(x, y)].bg;
+                assert!(
+                    bg == BG_BLACK || bg == PANEL_BG,
+                    "Role CatalogForm cell ({x}, {y}) had unexpected bg {bg:?}"
+                );
+            }
+        }
+
+        // 3. Render Modal::CatalogForm (Inference with 120-char endpoint URL focused)
+        let prefix = "http://192.0.2.10:8080/";
+        let suffix = "END_URL";
+        let pad_len = 120usize.saturating_sub(prefix.len() + suffix.len());
+        let long_url = format!("{prefix}{}{suffix}", "a".repeat(pad_len));
+        assert_eq!(long_url.len(), 120);
+        app.modal = Modal::CatalogForm(Box::new(CatalogFormState {
+            editing_id: None,
+            focused_field: 1,
+            error: None,
+            kind: CatalogFormKind::Inference {
+                inference_id: "local".into(),
+                endpoint_url: long_url,
+                mode: orrery_core::config::InferenceMode::Single,
+                lifecycle_kind: InferenceLifecycleKind::External,
+                container_name: String::new(),
+                compose_file: String::new(),
+                compose_service: String::new(),
+                unload_after_stage: true,
+                startup_timeout_secs: "300".into(),
+            },
+        }));
+        let (buf_inf, _) = draw_app(&app, area.width, area.height);
+        let inf_text = rect_text(&buf_inf, modal_rect);
+        assert!(
+            inf_text.contains("END_URL"),
+            "expected 'END_URL' tail in Inference form:\n{inf_text}"
+        );
+        assert!(
+            inf_text.contains("[Save]"),
+            "expected '[Save]' in Inference form:\n{inf_text}"
+        );
+        for y in 0..buf_inf.area().height {
+            for x in 0..buf_inf.area().width {
+                let bg = buf_inf[(x, y)].bg;
+                assert!(
+                    bg == BG_BLACK || bg == PANEL_BG,
+                    "Inference CatalogForm cell ({x}, {y}) had unexpected bg {bg:?}"
+                );
+            }
+        }
     }
 }

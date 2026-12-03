@@ -6,8 +6,9 @@ use crossterm::event::{
 };
 use orrery_core::checkpoint::{EnginePhase, StepStatus};
 use orrery_core::config::{
-    AgentConfig, CatalogKind, CatalogSource, ExecutionMode, InferenceConfig, MAX_STAGE_AGENTS,
-    MAX_STAGES, MIN_STAGES, McpServerConfig, ProjectConfig, RoleConfig,
+    AgentConfig, CatalogKind, CatalogSource, ExecutionMode, InferenceConfig, InferenceLifecycle,
+    InferenceMode, MAX_STAGE_AGENTS, MAX_STAGES, MIN_STAGES, McpServerConfig, ProjectConfig,
+    RoleConfig, RoleKind, validate_role_rules,
 };
 use orrery_core::engine::{EngineEvent, RunOutcome};
 use orrery_core::plan::ImplementationPlan;
@@ -81,6 +82,211 @@ pub struct Selector {
     pub index: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogTab {
+    Roles,
+    Agents,
+    McpServers,
+    Inference,
+}
+
+impl CatalogTab {
+    pub(crate) fn next(self) -> Self {
+        match self {
+            Self::Roles => Self::Agents,
+            Self::Agents => Self::McpServers,
+            Self::McpServers => Self::Inference,
+            Self::Inference => Self::Roles,
+        }
+    }
+
+    pub(crate) fn prev(self) -> Self {
+        match self {
+            Self::Roles => Self::Inference,
+            Self::Agents => Self::Roles,
+            Self::McpServers => Self::Agents,
+            Self::Inference => Self::McpServers,
+        }
+    }
+
+    pub(crate) fn catalog_kind(self) -> CatalogKind {
+        match self {
+            Self::Roles => CatalogKind::Role,
+            Self::Agents => CatalogKind::Agent,
+            Self::McpServers => CatalogKind::McpServer,
+            Self::Inference => CatalogKind::Inference,
+        }
+    }
+
+    pub(crate) fn kind_label(self) -> &'static str {
+        match self {
+            Self::Roles => "role",
+            Self::Agents => "agent",
+            Self::McpServers => "MCP server",
+            Self::Inference => "inference",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogListState {
+    pub tab: CatalogTab,
+    pub selected: usize,
+    pub scroll: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InferenceLifecycleKind {
+    External,
+    Container,
+    Compose,
+}
+
+impl InferenceLifecycleKind {
+    fn next(self) -> Self {
+        match self {
+            Self::External => Self::Container,
+            Self::Container => Self::Compose,
+            Self::Compose => Self::External,
+        }
+    }
+
+    fn prev(self) -> Self {
+        match self {
+            Self::External => Self::Compose,
+            Self::Container => Self::External,
+            Self::Compose => Self::Container,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CatalogFormKind {
+    Role {
+        role_id: String,
+        display_name: String,
+        kind: RoleKind,
+        allowed_mcp_tools: String,
+        skills: String,
+        rules_markdown: String,
+    },
+    Inference {
+        inference_id: String,
+        endpoint_url: String,
+        mode: InferenceMode,
+        lifecycle_kind: InferenceLifecycleKind,
+        container_name: String,
+        compose_file: String,
+        compose_service: String,
+        unload_after_stage: bool,
+        startup_timeout_secs: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogFormState {
+    pub editing_id: Option<String>,
+    pub focused_field: usize,
+    pub error: Option<String>,
+    pub kind: CatalogFormKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CatalogFormField {
+    RoleId,
+    RoleDisplayName,
+    RoleKind,
+    RoleAllowedMcpTools,
+    RoleSkills,
+    RoleRulesMarkdown,
+    InferenceId,
+    InferenceEndpointUrl,
+    InferenceMode,
+    InferenceLifecycleKind,
+    InferenceContainerName,
+    InferenceComposeFile,
+    InferenceComposeService,
+    InferenceUnloadAfterStage,
+    InferenceStartupTimeoutSecs,
+}
+
+impl CatalogFormState {
+    pub fn tab(&self) -> CatalogTab {
+        match self.kind {
+            CatalogFormKind::Role { .. } => CatalogTab::Roles,
+            CatalogFormKind::Inference { .. } => CatalogTab::Inference,
+        }
+    }
+
+    fn visible_fields(&self) -> Vec<CatalogFormField> {
+        match &self.kind {
+            CatalogFormKind::Role { .. } => vec![
+                CatalogFormField::RoleId,
+                CatalogFormField::RoleDisplayName,
+                CatalogFormField::RoleKind,
+                CatalogFormField::RoleAllowedMcpTools,
+                CatalogFormField::RoleSkills,
+                CatalogFormField::RoleRulesMarkdown,
+            ],
+            CatalogFormKind::Inference { lifecycle_kind, .. } => {
+                let mut fields = vec![
+                    CatalogFormField::InferenceId,
+                    CatalogFormField::InferenceEndpointUrl,
+                    CatalogFormField::InferenceMode,
+                    CatalogFormField::InferenceLifecycleKind,
+                ];
+                match lifecycle_kind {
+                    InferenceLifecycleKind::External => {}
+                    InferenceLifecycleKind::Container => {
+                        fields.push(CatalogFormField::InferenceContainerName);
+                    }
+                    InferenceLifecycleKind::Compose => {
+                        fields.push(CatalogFormField::InferenceComposeFile);
+                        fields.push(CatalogFormField::InferenceComposeService);
+                    }
+                }
+                fields.push(CatalogFormField::InferenceUnloadAfterStage);
+                fields.push(CatalogFormField::InferenceStartupTimeoutSecs);
+                fields
+            }
+        }
+    }
+
+    fn min_focused_field(&self) -> usize {
+        usize::from(self.editing_id.is_some())
+    }
+
+    fn clamp_focus(&mut self) {
+        let len = self.visible_fields().len();
+        let min = self.min_focused_field().min(len.saturating_sub(1));
+        if self.focused_field < min {
+            self.focused_field = min;
+        } else if self.focused_field >= len {
+            self.focused_field = len.saturating_sub(1);
+        }
+    }
+
+    fn focus_next(&mut self) {
+        let len = self.visible_fields().len();
+        let min = self.min_focused_field().min(len.saturating_sub(1));
+        if self.focused_field + 1 < len {
+            self.focused_field += 1;
+        } else {
+            self.focused_field = min;
+        }
+    }
+
+    fn focus_prev(&mut self) {
+        let len = self.visible_fields().len();
+        let min = self.min_focused_field().min(len.saturating_sub(1));
+        if self.focused_field > min {
+            self.focused_field -= 1;
+        } else {
+            self.focused_field = len.saturating_sub(1);
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Modal {
     #[default]
@@ -103,6 +309,8 @@ pub enum Modal {
         input: String,
     },
     Selector(Selector),
+    CatalogList(CatalogListState),
+    CatalogForm(Box<CatalogFormState>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -645,6 +853,30 @@ impl App {
                         self.settings_scroll = self.settings_scroll.saturating_add(1).min(500);
                         Vec::new()
                     }
+                    KeyCode::Char('r') => {
+                        if self.block_edit_while_running() {
+                            return Vec::new();
+                        }
+                        self.settings_scroll = 0;
+                        self.modal = Modal::CatalogList(CatalogListState {
+                            tab: CatalogTab::Roles,
+                            selected: 0,
+                            scroll: 0,
+                        });
+                        Vec::new()
+                    }
+                    KeyCode::Char('i') => {
+                        if self.block_edit_while_running() {
+                            return Vec::new();
+                        }
+                        self.settings_scroll = 0;
+                        self.modal = Modal::CatalogList(CatalogListState {
+                            tab: CatalogTab::Inference,
+                            selected: 0,
+                            scroll: 0,
+                        });
+                        Vec::new()
+                    }
                     KeyCode::Char('t') => {
                         if self.block_edit_while_running() {
                             return Vec::new();
@@ -673,6 +905,12 @@ impl App {
                     }
                     _ => Vec::new(),
                 };
+            }
+            Modal::CatalogList(_) => {
+                return self.handle_catalog_list_key(key.code);
+            }
+            Modal::CatalogForm(_) => {
+                return self.handle_catalog_form_key(key.code);
             }
             Modal::None => {}
         }
@@ -1218,11 +1456,644 @@ impl App {
     /// Caps the Help / Settings scroll at the last row of their text for a
     /// terminal of size `area`, so Up moves the text right after a long Down.
     pub fn clamp_modal_scroll(&mut self, area: ratatui::layout::Rect) {
-        let max = crate::widgets::modal_scroll_max(self, area);
-        match self.modal {
-            Modal::Help => self.help_scroll = self.help_scroll.min(max),
-            Modal::Settings => self.settings_scroll = self.settings_scroll.min(max),
+        match &mut self.modal {
+            Modal::Help => {
+                let max = crate::widgets::modal_scroll_max(self, area);
+                self.help_scroll = self.help_scroll.min(max);
+            }
+            Modal::Settings => {
+                let max = crate::widgets::modal_scroll_max(self, area);
+                self.settings_scroll = self.settings_scroll.min(max);
+            }
+            Modal::CatalogList(list) => {
+                let len = match list.tab {
+                    CatalogTab::Roles => self.roles.len(),
+                    CatalogTab::Agents => self.agents.len(),
+                    CatalogTab::McpServers => self.mcp_servers.len(),
+                    CatalogTab::Inference => self.inference.len(),
+                };
+                let rect = crate::widgets::catalog_modal_rect(area);
+                let visible = usize::from(rect.height.saturating_sub(4)).max(1);
+                if len == 0 {
+                    list.selected = 0;
+                    list.scroll = 0;
+                } else {
+                    list.selected = list.selected.min(len - 1);
+                    if list.selected < list.scroll {
+                        list.scroll = list.selected;
+                    } else if list.selected >= list.scroll + visible {
+                        list.scroll = list.selected + 1 - visible;
+                    }
+                    list.scroll = list.scroll.min(len.saturating_sub(visible));
+                }
+            }
             _ => {}
+        }
+    }
+
+    fn catalog_tab_len(&self, tab: CatalogTab) -> usize {
+        match tab {
+            CatalogTab::Roles => self.roles.len(),
+            CatalogTab::Agents => self.agents.len(),
+            CatalogTab::McpServers => self.mcp_servers.len(),
+            CatalogTab::Inference => self.inference.len(),
+        }
+    }
+
+    fn catalog_item_id(&self, tab: CatalogTab, index: usize) -> Option<String> {
+        match tab {
+            CatalogTab::Roles => self.roles.get(index).map(|r| r.role_id.clone()),
+            CatalogTab::Agents => self.agents.get(index).map(|a| a.agent_id.clone()),
+            CatalogTab::McpServers => self.mcp_servers.get(index).map(|m| m.server_id.clone()),
+            CatalogTab::Inference => self.inference.get(index).map(|i| i.inference_id.clone()),
+        }
+    }
+
+    fn handle_catalog_list_key(&mut self, code: KeyCode) -> Vec<AppAction> {
+        let (tab, selected) = match &self.modal {
+            Modal::CatalogList(list) => (list.tab, list.selected),
+            _ => return Vec::new(),
+        };
+
+        match code {
+            KeyCode::Left => {
+                if let Modal::CatalogList(list) = &mut self.modal {
+                    list.tab = list.tab.prev();
+                    list.selected = 0;
+                    list.scroll = 0;
+                }
+                Vec::new()
+            }
+            KeyCode::Right => {
+                if let Modal::CatalogList(list) = &mut self.modal {
+                    list.tab = list.tab.next();
+                    list.selected = 0;
+                    list.scroll = 0;
+                }
+                Vec::new()
+            }
+            KeyCode::Char('1') => {
+                if let Modal::CatalogList(list) = &mut self.modal {
+                    list.tab = CatalogTab::Roles;
+                    list.selected = 0;
+                    list.scroll = 0;
+                }
+                Vec::new()
+            }
+            KeyCode::Char('2') => {
+                if let Modal::CatalogList(list) = &mut self.modal {
+                    list.tab = CatalogTab::Agents;
+                    list.selected = 0;
+                    list.scroll = 0;
+                }
+                Vec::new()
+            }
+            KeyCode::Char('3') => {
+                if let Modal::CatalogList(list) = &mut self.modal {
+                    list.tab = CatalogTab::McpServers;
+                    list.selected = 0;
+                    list.scroll = 0;
+                }
+                Vec::new()
+            }
+            KeyCode::Char('4') => {
+                if let Modal::CatalogList(list) = &mut self.modal {
+                    list.tab = CatalogTab::Inference;
+                    list.selected = 0;
+                    list.scroll = 0;
+                }
+                Vec::new()
+            }
+            KeyCode::Up => {
+                if let Modal::CatalogList(list) = &mut self.modal {
+                    list.selected = list.selected.saturating_sub(1);
+                }
+                Vec::new()
+            }
+            KeyCode::Down => {
+                let len = self.catalog_tab_len(tab);
+                if let Modal::CatalogList(list) = &mut self.modal
+                    && len > 0
+                    && list.selected + 1 < len
+                {
+                    list.selected += 1;
+                }
+                Vec::new()
+            }
+            KeyCode::Esc | KeyCode::Char('q') => {
+                self.modal = Modal::Settings;
+                Vec::new()
+            }
+            KeyCode::Char('a' | '+') => {
+                if !matches!(tab, CatalogTab::Roles | CatalogTab::Inference) {
+                    return Vec::new();
+                }
+                if self.block_edit_while_running() {
+                    return Vec::new();
+                }
+                let kind = match tab {
+                    CatalogTab::Roles => CatalogFormKind::Role {
+                        role_id: String::new(),
+                        display_name: String::new(),
+                        kind: RoleKind::Implementer,
+                        allowed_mcp_tools: String::new(),
+                        skills: String::new(),
+                        rules_markdown: String::new(),
+                    },
+                    CatalogTab::Inference => CatalogFormKind::Inference {
+                        inference_id: String::new(),
+                        endpoint_url: String::new(),
+                        mode: InferenceMode::Single,
+                        lifecycle_kind: InferenceLifecycleKind::External,
+                        container_name: String::new(),
+                        compose_file: String::new(),
+                        compose_service: String::new(),
+                        unload_after_stage: true,
+                        startup_timeout_secs: "300".to_string(),
+                    },
+                    CatalogTab::Agents | CatalogTab::McpServers => return Vec::new(),
+                };
+                self.modal = Modal::CatalogForm(Box::new(CatalogFormState {
+                    editing_id: None,
+                    focused_field: 0,
+                    error: None,
+                    kind,
+                }));
+                Vec::new()
+            }
+            KeyCode::Char('e') | KeyCode::Enter => {
+                if !matches!(tab, CatalogTab::Roles | CatalogTab::Inference) {
+                    return Vec::new();
+                }
+                if self.block_edit_while_running() {
+                    return Vec::new();
+                }
+                match tab {
+                    CatalogTab::Roles => {
+                        let Some(role) = self.roles.get(selected) else {
+                            return Vec::new();
+                        };
+                        let rules_markdown = self
+                            .role_rules
+                            .get(&role.role_id)
+                            .cloned()
+                            .unwrap_or_default();
+                        let editing_id = role.role_id.clone();
+                        self.modal = Modal::CatalogForm(Box::new(CatalogFormState {
+                            editing_id: Some(editing_id),
+                            focused_field: 1,
+                            error: None,
+                            kind: CatalogFormKind::Role {
+                                role_id: role.role_id.clone(),
+                                display_name: role.display_name.clone(),
+                                kind: role.kind,
+                                allowed_mcp_tools: role.allowed_mcp_tools.join(", "),
+                                skills: role.skills.join(", "),
+                                rules_markdown,
+                            },
+                        }));
+                    }
+                    CatalogTab::Inference => {
+                        let Some(inf) = self.inference.get(selected) else {
+                            return Vec::new();
+                        };
+                        let (lifecycle_kind, container_name, compose_file, compose_service) =
+                            match &inf.lifecycle {
+                                InferenceLifecycle::External => (
+                                    InferenceLifecycleKind::External,
+                                    String::new(),
+                                    String::new(),
+                                    String::new(),
+                                ),
+                                InferenceLifecycle::Container { name } => (
+                                    InferenceLifecycleKind::Container,
+                                    name.clone(),
+                                    String::new(),
+                                    String::new(),
+                                ),
+                                InferenceLifecycle::Compose { file, service } => (
+                                    InferenceLifecycleKind::Compose,
+                                    String::new(),
+                                    file.to_string_lossy().into_owned(),
+                                    service.clone().unwrap_or_default(),
+                                ),
+                            };
+                        let editing_id = inf.inference_id.clone();
+                        self.modal = Modal::CatalogForm(Box::new(CatalogFormState {
+                            editing_id: Some(editing_id),
+                            focused_field: 1,
+                            error: None,
+                            kind: CatalogFormKind::Inference {
+                                inference_id: inf.inference_id.clone(),
+                                endpoint_url: inf.endpoint_url.clone(),
+                                mode: inf.mode,
+                                lifecycle_kind,
+                                container_name,
+                                compose_file,
+                                compose_service,
+                                unload_after_stage: inf.unload_after_stage,
+                                startup_timeout_secs: inf.startup_timeout_secs.to_string(),
+                            },
+                        }));
+                    }
+                    CatalogTab::Agents | CatalogTab::McpServers => {}
+                }
+                Vec::new()
+            }
+            KeyCode::Char('d') | KeyCode::Delete => {
+                if self.block_edit_while_running() {
+                    return Vec::new();
+                }
+                let Some(id) = self.catalog_item_id(tab, selected) else {
+                    return Vec::new();
+                };
+                let catalog_kind = tab.catalog_kind();
+                if self.catalog_sources.get(&(catalog_kind, id.clone()))
+                    == Some(&CatalogSource::Global)
+                {
+                    self.status_message = Some(format!(
+                        "cannot remove global {} '{id}' from project catalog",
+                        tab.kind_label()
+                    ));
+                    return Vec::new();
+                }
+                let action = match tab {
+                    CatalogTab::Roles => {
+                        self.roles.remove(selected);
+                        self.role_rules.remove(&id);
+                        AppAction::RemoveRole(id.clone())
+                    }
+                    CatalogTab::Agents => {
+                        self.agents.remove(selected);
+                        AppAction::RemoveAgent(id.clone())
+                    }
+                    CatalogTab::McpServers => {
+                        self.mcp_servers.remove(selected);
+                        AppAction::RemoveMcpServer(id.clone())
+                    }
+                    CatalogTab::Inference => {
+                        self.inference.remove(selected);
+                        AppAction::RemoveInference(id.clone())
+                    }
+                };
+                self.catalog_sources.remove(&(catalog_kind, id));
+                let new_len = self.catalog_tab_len(tab);
+                if let Modal::CatalogList(list) = &mut self.modal {
+                    if new_len == 0 {
+                        list.selected = 0;
+                        list.scroll = 0;
+                    } else if list.selected >= new_len {
+                        list.selected = new_len - 1;
+                    }
+                }
+                self.refresh_warnings();
+                vec![action]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn handle_catalog_form_key(&mut self, code: KeyCode) -> Vec<AppAction> {
+        match code {
+            KeyCode::Tab | KeyCode::Down => {
+                if let Modal::CatalogForm(form) = &mut self.modal {
+                    form.focus_next();
+                }
+                return Vec::new();
+            }
+            KeyCode::BackTab | KeyCode::Up => {
+                if let Modal::CatalogForm(form) = &mut self.modal {
+                    form.focus_prev();
+                }
+                return Vec::new();
+            }
+            KeyCode::Esc => {
+                if let Modal::CatalogForm(form) = &self.modal {
+                    let tab = form.tab();
+                    self.modal = Modal::CatalogList(CatalogListState {
+                        tab,
+                        selected: 0,
+                        scroll: 0,
+                    });
+                }
+                return Vec::new();
+            }
+            KeyCode::Enter => {
+                return self.submit_catalog_form();
+            }
+            _ => {}
+        }
+
+        let Modal::CatalogForm(form) = &mut self.modal else {
+            return Vec::new();
+        };
+        let fields = form.visible_fields();
+        let Some(&field) = fields.get(form.focused_field) else {
+            return Vec::new();
+        };
+
+        // Enum / bool fields cycle with Left, Right, or Space.
+        match field {
+            CatalogFormField::RoleKind => {
+                if matches!(code, KeyCode::Left | KeyCode::Right | KeyCode::Char(' '))
+                    && let CatalogFormKind::Role { kind, .. } = &mut form.kind
+                {
+                    *kind = match (code, *kind) {
+                        (KeyCode::Left, RoleKind::Orchestrator) => RoleKind::Validator,
+                        (KeyCode::Left, RoleKind::Implementer) => RoleKind::Orchestrator,
+                        (KeyCode::Left, RoleKind::Validator) => RoleKind::Implementer,
+                        (_, RoleKind::Orchestrator) => RoleKind::Implementer,
+                        (_, RoleKind::Implementer) => RoleKind::Validator,
+                        (_, RoleKind::Validator) => RoleKind::Orchestrator,
+                    };
+                    form.error = None;
+                }
+                return Vec::new();
+            }
+            CatalogFormField::InferenceMode => {
+                if matches!(code, KeyCode::Left | KeyCode::Right | KeyCode::Char(' '))
+                    && let CatalogFormKind::Inference { mode, .. } = &mut form.kind
+                {
+                    *mode = match *mode {
+                        InferenceMode::Single => InferenceMode::Router,
+                        InferenceMode::Router => InferenceMode::Single,
+                    };
+                    form.error = None;
+                }
+                return Vec::new();
+            }
+            CatalogFormField::InferenceLifecycleKind => {
+                if matches!(code, KeyCode::Left | KeyCode::Right | KeyCode::Char(' ')) {
+                    if let CatalogFormKind::Inference { lifecycle_kind, .. } = &mut form.kind {
+                        *lifecycle_kind = if code == KeyCode::Left {
+                            lifecycle_kind.prev()
+                        } else {
+                            lifecycle_kind.next()
+                        };
+                    }
+                    form.clamp_focus();
+                    form.error = None;
+                }
+                return Vec::new();
+            }
+            CatalogFormField::InferenceUnloadAfterStage => {
+                if matches!(code, KeyCode::Left | KeyCode::Right | KeyCode::Char(' '))
+                    && let CatalogFormKind::Inference {
+                        unload_after_stage, ..
+                    } = &mut form.kind
+                {
+                    *unload_after_stage = !*unload_after_stage;
+                    form.error = None;
+                }
+                return Vec::new();
+            }
+            _ => {}
+        }
+
+        // Read-only ID field when editing.
+        if form.editing_id.is_some()
+            && matches!(
+                field,
+                CatalogFormField::RoleId | CatalogFormField::InferenceId
+            )
+        {
+            return Vec::new();
+        }
+
+        // Text fields accept printable characters (including Space) and Backspace.
+        let target: Option<&mut String> = match (&mut form.kind, field) {
+            (CatalogFormKind::Role { role_id, .. }, CatalogFormField::RoleId) => Some(role_id),
+            (CatalogFormKind::Role { display_name, .. }, CatalogFormField::RoleDisplayName) => {
+                Some(display_name)
+            }
+            (
+                CatalogFormKind::Role {
+                    allowed_mcp_tools, ..
+                },
+                CatalogFormField::RoleAllowedMcpTools,
+            ) => Some(allowed_mcp_tools),
+            (CatalogFormKind::Role { skills, .. }, CatalogFormField::RoleSkills) => Some(skills),
+            (CatalogFormKind::Role { rules_markdown, .. }, CatalogFormField::RoleRulesMarkdown) => {
+                Some(rules_markdown)
+            }
+            (CatalogFormKind::Inference { inference_id, .. }, CatalogFormField::InferenceId) => {
+                Some(inference_id)
+            }
+            (
+                CatalogFormKind::Inference { endpoint_url, .. },
+                CatalogFormField::InferenceEndpointUrl,
+            ) => Some(endpoint_url),
+            (
+                CatalogFormKind::Inference { container_name, .. },
+                CatalogFormField::InferenceContainerName,
+            ) => Some(container_name),
+            (
+                CatalogFormKind::Inference { compose_file, .. },
+                CatalogFormField::InferenceComposeFile,
+            ) => Some(compose_file),
+            (
+                CatalogFormKind::Inference {
+                    compose_service, ..
+                },
+                CatalogFormField::InferenceComposeService,
+            ) => Some(compose_service),
+            (
+                CatalogFormKind::Inference {
+                    startup_timeout_secs,
+                    ..
+                },
+                CatalogFormField::InferenceStartupTimeoutSecs,
+            ) => Some(startup_timeout_secs),
+            _ => None,
+        };
+
+        if let Some(buf) = target {
+            match code {
+                KeyCode::Char(c) if !c.is_control() => {
+                    buf.push(c);
+                    form.error = None;
+                }
+                KeyCode::Backspace => {
+                    buf.pop();
+                    form.error = None;
+                }
+                _ => {}
+            }
+        }
+        Vec::new()
+    }
+
+    fn submit_catalog_form(&mut self) -> Vec<AppAction> {
+        if self.block_edit_while_running() {
+            return Vec::new();
+        }
+        let Modal::CatalogForm(form) = &self.modal else {
+            return Vec::new();
+        };
+        let editing_id = form.editing_id.clone();
+
+        match &form.kind {
+            CatalogFormKind::Role {
+                role_id,
+                display_name,
+                kind,
+                allowed_mcp_tools,
+                skills,
+                rules_markdown,
+            } => {
+                let role_id = role_id.trim().to_string();
+                let display_name = display_name.trim().to_string();
+                let allowed_mcp_tools: Vec<String> = allowed_mcp_tools
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string)
+                    .collect();
+                let skills: Vec<String> = skills
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string)
+                    .collect();
+                let rules_file = if editing_id.is_some() {
+                    self.roles
+                        .iter()
+                        .find(|r| r.role_id == role_id)
+                        .map_or_else(|| format!("{role_id}.md"), |r| r.rules_file.clone())
+                } else {
+                    format!("{role_id}.md")
+                };
+                let role = RoleConfig {
+                    role_id: role_id.clone(),
+                    display_name,
+                    kind: *kind,
+                    rules_file,
+                    allowed_mcp_tools,
+                    skills,
+                };
+                let rules_markdown = rules_markdown.clone();
+                if let Err(err) = role
+                    .validate()
+                    .and_then(|()| validate_role_rules(&rules_markdown))
+                {
+                    let msg = orrery_core::render_error(&err);
+                    if let Modal::CatalogForm(form) = &mut self.modal {
+                        form.error = Some(msg.clone());
+                    }
+                    self.status_message = Some(msg);
+                    return Vec::new();
+                }
+
+                let idx = if let Some(pos) = self.roles.iter().position(|r| r.role_id == role_id) {
+                    self.roles[pos] = role.clone();
+                    pos
+                } else {
+                    self.roles.push(role.clone());
+                    self.roles.len() - 1
+                };
+                self.role_rules
+                    .insert(role_id.clone(), rules_markdown.clone());
+                let key = (CatalogKind::Role, role_id);
+                let source = match self.catalog_sources.get(&key) {
+                    Some(CatalogSource::Global | CatalogSource::ProjectOverridesGlobal) => {
+                        CatalogSource::ProjectOverridesGlobal
+                    }
+                    _ => CatalogSource::Project,
+                };
+                self.catalog_sources.insert(key, source);
+                self.refresh_warnings();
+                self.modal = Modal::CatalogList(CatalogListState {
+                    tab: CatalogTab::Roles,
+                    selected: idx,
+                    scroll: 0,
+                });
+                vec![AppAction::SaveRole {
+                    role,
+                    rules_markdown,
+                }]
+            }
+            CatalogFormKind::Inference {
+                inference_id,
+                endpoint_url,
+                mode,
+                lifecycle_kind,
+                container_name,
+                compose_file,
+                compose_service,
+                unload_after_stage,
+                startup_timeout_secs,
+            } => {
+                let Ok(timeout) = startup_timeout_secs.trim().parse::<u64>() else {
+                    let msg = "startup_timeout_secs must be a positive integer".to_string();
+                    if let Modal::CatalogForm(form) = &mut self.modal {
+                        form.error = Some(msg.clone());
+                    }
+                    self.status_message = Some(msg);
+                    return Vec::new();
+                };
+                let inference_id = inference_id.trim().to_string();
+                let endpoint_url = endpoint_url.trim().to_string();
+                let lifecycle = match lifecycle_kind {
+                    InferenceLifecycleKind::External => InferenceLifecycle::External,
+                    InferenceLifecycleKind::Container => InferenceLifecycle::Container {
+                        name: container_name.trim().to_string(),
+                    },
+                    InferenceLifecycleKind::Compose => {
+                        let svc = compose_service.trim();
+                        InferenceLifecycle::Compose {
+                            file: PathBuf::from(compose_file.trim()),
+                            service: if svc.is_empty() {
+                                None
+                            } else {
+                                Some(svc.to_string())
+                            },
+                        }
+                    }
+                };
+                let inf = InferenceConfig {
+                    inference_id: inference_id.clone(),
+                    endpoint_url,
+                    mode: *mode,
+                    lifecycle,
+                    unload_after_stage: *unload_after_stage,
+                    startup_timeout_secs: timeout,
+                };
+                if let Err(err) = inf.validate().and_then(|()| inf.validate_project_scope()) {
+                    let msg = orrery_core::render_error(&err);
+                    if let Modal::CatalogForm(form) = &mut self.modal {
+                        form.error = Some(msg.clone());
+                    }
+                    self.status_message = Some(msg);
+                    return Vec::new();
+                }
+
+                let idx = if let Some(pos) = self
+                    .inference
+                    .iter()
+                    .position(|i| i.inference_id == inference_id)
+                {
+                    self.inference[pos] = inf.clone();
+                    pos
+                } else {
+                    self.inference.push(inf.clone());
+                    self.inference.len() - 1
+                };
+                let key = (CatalogKind::Inference, inference_id);
+                let source = match self.catalog_sources.get(&key) {
+                    Some(CatalogSource::Global | CatalogSource::ProjectOverridesGlobal) => {
+                        CatalogSource::ProjectOverridesGlobal
+                    }
+                    _ => CatalogSource::Project,
+                };
+                self.catalog_sources.insert(key, source);
+                self.refresh_warnings();
+                self.modal = Modal::CatalogList(CatalogListState {
+                    tab: CatalogTab::Inference,
+                    selected: idx,
+                    scroll: 0,
+                });
+                vec![AppAction::SaveInference(inf)]
+            }
         }
     }
 
@@ -3171,5 +4042,374 @@ mod tests {
         assert_eq!(app.modal, Modal::None);
         assert_eq!(app.config.theme, None);
         assert_eq!(actions, vec![AppAction::SetTheme("default".into())]);
+    }
+
+    fn type_text(app: &mut App, text: &str) {
+        for ch in text.chars() {
+            let actions = app.handle_key_event(key(KeyCode::Char(ch)));
+            assert!(
+                actions.is_empty(),
+                "typing '{ch}' should not emit actions: {actions:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn catalog_role_and_inference_flows_add_edit_remove_and_guard_global() {
+        let mut app = make_app();
+        app.modal = Modal::Settings;
+
+        // Open Catalog on Roles via 'r'.
+        assert!(app.handle_key_event(key(KeyCode::Char('r'))).is_empty());
+        assert_eq!(
+            app.modal,
+            Modal::CatalogList(CatalogListState {
+                tab: CatalogTab::Roles,
+                selected: 0,
+                scroll: 0,
+            })
+        );
+
+        // Open Add Role form via 'a'.
+        assert!(app.handle_key_event(key(KeyCode::Char('a'))).is_empty());
+        assert!(matches!(app.modal, Modal::CatalogForm(_)));
+
+        // Fill Role ID = "reviewer"
+        type_text(&mut app, "reviewer");
+        app.handle_key_event(key(KeyCode::Tab));
+        // Fill Display name = "Code Reviewer" (with space!)
+        type_text(&mut app, "Code Reviewer");
+        app.handle_key_event(key(KeyCode::Tab));
+        // Cycle RoleKind from default Implementer -> Validator
+        app.handle_key_event(key(KeyCode::Right));
+        app.handle_key_event(key(KeyCode::Tab));
+        // Allowed MCP tools
+        type_text(&mut app, "fs:read_file, git:diff");
+        app.handle_key_event(key(KeyCode::Tab));
+        // Skills
+        type_text(&mut app, "rust");
+        app.handle_key_event(key(KeyCode::Tab));
+        // Rules markdown
+        type_text(&mut app, "Review changes carefully.");
+
+        let actions = app.handle_key_event(key(KeyCode::Enter));
+        let expected_role = RoleConfig {
+            role_id: "reviewer".into(),
+            display_name: "Code Reviewer".into(),
+            kind: RoleKind::Validator,
+            rules_file: "reviewer.md".into(),
+            allowed_mcp_tools: vec!["fs:read_file".into(), "git:diff".into()],
+            skills: vec!["rust".into()],
+        };
+        assert_eq!(
+            actions,
+            vec![AppAction::SaveRole {
+                role: expected_role.clone(),
+                rules_markdown: "Review changes carefully.".into(),
+            }]
+        );
+        assert!(app.roles.contains(&expected_role));
+        assert_eq!(
+            app.role_rules.get("reviewer").map(String::as_str),
+            Some("Review changes carefully.")
+        );
+        assert!(matches!(
+            app.modal,
+            Modal::CatalogList(CatalogListState {
+                tab: CatalogTab::Roles,
+                ..
+            })
+        ));
+
+        // Put multiline rules_markdown into app.role_rules, then edit display_name
+        // and verify multiline rules_markdown is preserved.
+        app.role_rules
+            .insert("reviewer".into(), "Line 1\nLine 2\nLine 3".into());
+        assert!(app.handle_key_event(key(KeyCode::Char('e'))).is_empty());
+        if let Modal::CatalogForm(ref form) = app.modal {
+            assert_eq!(form.editing_id.as_deref(), Some("reviewer"));
+            assert_eq!(form.focused_field, 1);
+        } else {
+            panic!("expected CatalogForm in edit mode");
+        }
+        type_text(&mut app, " v2");
+        let actions = app.handle_key_event(key(KeyCode::Enter));
+        assert_eq!(
+            actions,
+            vec![AppAction::SaveRole {
+                role: RoleConfig {
+                    display_name: "Code Reviewer v2".into(),
+                    ..expected_role
+                },
+                rules_markdown: "Line 1\nLine 2\nLine 3".into(),
+            }]
+        );
+        assert_eq!(
+            app.role_rules.get("reviewer").map(String::as_str),
+            Some("Line 1\nLine 2\nLine 3")
+        );
+
+        // Switch to Inference tab via '4' and add a Compose inference.
+        assert!(app.handle_key_event(key(KeyCode::Char('4'))).is_empty());
+        assert_eq!(
+            app.modal,
+            Modal::CatalogList(CatalogListState {
+                tab: CatalogTab::Inference,
+                selected: 0,
+                scroll: 0,
+            })
+        );
+        assert!(app.handle_key_event(key(KeyCode::Char('+'))).is_empty());
+        // inference_id
+        type_text(&mut app, "local-llm");
+        app.handle_key_event(key(KeyCode::Tab));
+        // endpoint_url
+        type_text(&mut app, "http://192.0.2.10:8080");
+        app.handle_key_event(key(KeyCode::Tab));
+        // mode stays Single; advance to lifecycle
+        app.handle_key_event(key(KeyCode::Tab));
+        // lifecycle: External -> Container -> Compose
+        app.handle_key_event(key(KeyCode::Right));
+        app.handle_key_event(key(KeyCode::Right));
+        app.handle_key_event(key(KeyCode::Tab));
+        // compose_file
+        type_text(&mut app, "compose.yml");
+        app.handle_key_event(key(KeyCode::Tab));
+        // compose_service
+        type_text(&mut app, "llm");
+        app.handle_key_event(key(KeyCode::Tab));
+        // unload_after_stage: toggle true -> false
+        app.handle_key_event(key(KeyCode::Char(' ')));
+        app.handle_key_event(key(KeyCode::Tab));
+        // startup_timeout_secs: clear "300" and type "120"
+        for _ in 0..3 {
+            app.handle_key_event(key(KeyCode::Backspace));
+        }
+        type_text(&mut app, "120");
+
+        let actions = app.handle_key_event(key(KeyCode::Enter));
+        let expected_inf = InferenceConfig {
+            inference_id: "local-llm".into(),
+            endpoint_url: "http://192.0.2.10:8080".into(),
+            mode: InferenceMode::Single,
+            lifecycle: InferenceLifecycle::Compose {
+                file: PathBuf::from("compose.yml"),
+                service: Some("llm".into()),
+            },
+            unload_after_stage: false,
+            startup_timeout_secs: 120,
+        };
+        assert_eq!(
+            actions,
+            vec![AppAction::SaveInference(expected_inf.clone())]
+        );
+        assert_eq!(app.inference, vec![expected_inf]);
+
+        // Guard removal of a Global item.
+        app.catalog_sources.insert(
+            (CatalogKind::Inference, "local-llm".into()),
+            CatalogSource::Global,
+        );
+        let actions = app.handle_key_event(key(KeyCode::Char('d')));
+        assert!(actions.is_empty());
+        assert_eq!(app.inference.len(), 1);
+        assert!(
+            app.status_message
+                .as_deref()
+                .is_some_and(|m| m.contains("cannot remove global")),
+            "expected global guard message, got {:?}",
+            app.status_message
+        );
+
+        // Allow removal of a Project item.
+        app.catalog_sources.insert(
+            (CatalogKind::Inference, "local-llm".into()),
+            CatalogSource::Project,
+        );
+        let actions = app.handle_key_event(key(KeyCode::Char('d')));
+        assert_eq!(
+            actions,
+            vec![AppAction::RemoveInference("local-llm".into())]
+        );
+        assert!(app.inference.is_empty());
+    }
+
+    #[test]
+    fn catalog_role_and_inference_validation_errors_keep_form_open_and_block_when_running() {
+        let mut app = make_app();
+
+        // While Running, 'r' and 'i' in Settings are blocked.
+        app.status = RunStatus::Running;
+        app.modal = Modal::Settings;
+        for ch in ['r', 'i'] {
+            app.status_message = None;
+            let actions = app.handle_key_event(key(KeyCode::Char(ch)));
+            assert!(actions.is_empty());
+            assert_eq!(app.modal, Modal::Settings);
+            assert_eq!(
+                app.status_message.as_deref(),
+                Some(EDIT_BLOCKED_WHILE_RUNNING)
+            );
+        }
+
+        app.status = RunStatus::Idle;
+        app.status_message = None;
+
+        // 1. Reserved role_id = "__orrery_hooks" (from RESERVED_ROLE_IDS in config.rs)
+        app.modal = Modal::CatalogForm(Box::new(CatalogFormState {
+            editing_id: None,
+            focused_field: 0,
+            error: None,
+            kind: CatalogFormKind::Role {
+                role_id: "__orrery_hooks".into(),
+                display_name: "Hooks Role".into(),
+                kind: RoleKind::Implementer,
+                allowed_mcp_tools: String::new(),
+                skills: String::new(),
+                rules_markdown: "Some rules".into(),
+            },
+        }));
+        assert!(app.handle_key_event(key(KeyCode::Enter)).is_empty());
+        match &app.modal {
+            Modal::CatalogForm(form) => {
+                assert!(form.error.is_some(), "expected reserved role_id error");
+                match &form.kind {
+                    CatalogFormKind::Role {
+                        role_id,
+                        display_name,
+                        ..
+                    } => {
+                        assert_eq!(role_id, "__orrery_hooks");
+                        assert_eq!(display_name, "Hooks Role");
+                    }
+                    _ => panic!("expected Role form"),
+                }
+            }
+            other => panic!("expected CatalogForm to stay open, got {other:?}"),
+        }
+
+        // 2. Embedded secret in rules_markdown
+        app.modal = Modal::CatalogForm(Box::new(CatalogFormState {
+            editing_id: None,
+            focused_field: 5,
+            error: None,
+            kind: CatalogFormKind::Role {
+                role_id: "reviewer".into(),
+                display_name: "Reviewer".into(),
+                kind: RoleKind::Validator,
+                allowed_mcp_tools: String::new(),
+                skills: String::new(),
+                rules_markdown: "token sk-secret1234567890abcdef".into(),
+            },
+        }));
+        assert!(app.handle_key_event(key(KeyCode::Enter)).is_empty());
+        match &app.modal {
+            Modal::CatalogForm(form) => {
+                assert!(form.error.is_some(), "expected embedded secret error");
+                match &form.kind {
+                    CatalogFormKind::Role { rules_markdown, .. } => {
+                        assert_eq!(rules_markdown, "token sk-secret1234567890abcdef");
+                    }
+                    _ => panic!("expected Role form"),
+                }
+            }
+            other => panic!("expected CatalogForm to stay open, got {other:?}"),
+        }
+
+        // 3. Non-HTTP endpoint_url
+        app.modal = Modal::CatalogForm(Box::new(CatalogFormState {
+            editing_id: None,
+            focused_field: 1,
+            error: None,
+            kind: CatalogFormKind::Inference {
+                inference_id: "srv1".into(),
+                endpoint_url: "ftp://192.0.2.10:8080".into(),
+                mode: InferenceMode::Single,
+                lifecycle_kind: InferenceLifecycleKind::External,
+                container_name: String::new(),
+                compose_file: String::new(),
+                compose_service: String::new(),
+                unload_after_stage: true,
+                startup_timeout_secs: "300".into(),
+            },
+        }));
+        assert!(app.handle_key_event(key(KeyCode::Enter)).is_empty());
+        match &app.modal {
+            Modal::CatalogForm(form) => {
+                assert!(form.error.is_some(), "expected non-HTTP endpoint error");
+                match &form.kind {
+                    CatalogFormKind::Inference { endpoint_url, .. } => {
+                        assert_eq!(endpoint_url, "ftp://192.0.2.10:8080");
+                    }
+                    _ => panic!("expected Inference form"),
+                }
+            }
+            other => panic!("expected CatalogForm to stay open, got {other:?}"),
+        }
+
+        // 4. Absolute compose path "/etc/compose.yml"
+        app.modal = Modal::CatalogForm(Box::new(CatalogFormState {
+            editing_id: None,
+            focused_field: 4,
+            error: None,
+            kind: CatalogFormKind::Inference {
+                inference_id: "srv2".into(),
+                endpoint_url: "http://192.0.2.10:8080".into(),
+                mode: InferenceMode::Single,
+                lifecycle_kind: InferenceLifecycleKind::Compose,
+                container_name: String::new(),
+                compose_file: "/etc/compose.yml".into(),
+                compose_service: "llm".into(),
+                unload_after_stage: true,
+                startup_timeout_secs: "300".into(),
+            },
+        }));
+        assert!(app.handle_key_event(key(KeyCode::Enter)).is_empty());
+        match &app.modal {
+            Modal::CatalogForm(form) => {
+                assert!(form.error.is_some(), "expected absolute compose path error");
+                match &form.kind {
+                    CatalogFormKind::Inference { compose_file, .. } => {
+                        assert_eq!(compose_file, "/etc/compose.yml");
+                    }
+                    _ => panic!("expected Inference form"),
+                }
+            }
+            other => panic!("expected CatalogForm to stay open, got {other:?}"),
+        }
+
+        // 5. Non-numeric startup_timeout_secs = "abc"
+        app.modal = Modal::CatalogForm(Box::new(CatalogFormState {
+            editing_id: None,
+            focused_field: 5,
+            error: None,
+            kind: CatalogFormKind::Inference {
+                inference_id: "srv3".into(),
+                endpoint_url: "http://192.0.2.10:8080".into(),
+                mode: InferenceMode::Single,
+                lifecycle_kind: InferenceLifecycleKind::External,
+                container_name: String::new(),
+                compose_file: String::new(),
+                compose_service: String::new(),
+                unload_after_stage: true,
+                startup_timeout_secs: "abc".into(),
+            },
+        }));
+        assert!(app.handle_key_event(key(KeyCode::Enter)).is_empty());
+        match &app.modal {
+            Modal::CatalogForm(form) => {
+                assert!(form.error.is_some(), "expected non-numeric timeout error");
+                match &form.kind {
+                    CatalogFormKind::Inference {
+                        startup_timeout_secs,
+                        ..
+                    } => {
+                        assert_eq!(startup_timeout_secs, "abc");
+                    }
+                    _ => panic!("expected Inference form"),
+                }
+            }
+            other => panic!("expected CatalogForm to stay open, got {other:?}"),
+        }
     }
 }
