@@ -964,6 +964,7 @@ impl RoleConfig {
     }
 
     pub fn validate(&self) -> Result<()> {
+        check_no_embedded_secret("role_id", &self.role_id)?;
         validate_config_file_id(&self.role_id, "role_id")?;
         if self.role_id.trim().is_empty() {
             return Err(Error::Validation {
@@ -983,16 +984,22 @@ impl RoleConfig {
                 message: "display_name must not be empty".to_string(),
             });
         }
+        check_no_embedded_secret("display_name", &self.display_name)?;
+        check_no_embedded_secret("rules_file", &self.rules_file)?;
         validate_safe_relative_path(Path::new(&self.rules_file), "rules_file")?;
 
         for (idx, pattern) in self.allowed_mcp_tools.iter().enumerate() {
-            validate_role_tool_pattern(pattern, &format!("allowed_mcp_tools[{idx}]"))?;
+            let field = format!("allowed_mcp_tools[{idx}]");
+            check_no_embedded_secret(&field, pattern)?;
+            validate_role_tool_pattern(pattern, &field)?;
         }
         for (idx, name) in self.skills.iter().enumerate() {
-            validate_config_file_id(name, &format!("skills[{idx}]"))?;
+            let field = format!("skills[{idx}]");
+            check_no_embedded_secret(&field, name)?;
+            validate_config_file_id(name, &field)?;
             if self.skills[..idx].contains(name) {
                 return Err(Error::Validation {
-                    field: format!("skills[{idx}]"),
+                    field,
                     message: format!("duplicate skill '{name}'"),
                 });
             }
@@ -1906,6 +1913,37 @@ fn check_no_embedded_secret(field: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn validate_role_rules(rules_markdown: &str) -> Result<()> {
+    check_no_embedded_secret("rules_markdown", rules_markdown)
+}
+
+pub fn parse_write_tool_spec(raw: &str) -> Result<WriteToolSpec> {
+    let invalid = || Error::Validation {
+        field: "write_tools".to_string(),
+        message: format!("expected '<tool>:<arg>[,<arg>]' in '{raw}'"),
+    };
+    let (tool_raw, args_raw) = raw.split_once(':').ok_or_else(invalid)?;
+    let tool = tool_raw.trim();
+    if tool.is_empty() {
+        return Err(invalid());
+    }
+    let mut path_args = Vec::new();
+    for part in args_raw.split(',') {
+        let arg = part.trim();
+        if arg.is_empty() {
+            return Err(invalid());
+        }
+        path_args.push(arg.to_string());
+    }
+    if path_args.is_empty() {
+        return Err(invalid());
+    }
+    Ok(WriteToolSpec {
+        tool: tool.to_string(),
+        path_args,
+    })
+}
+
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path.parent().ok_or_else(|| Error::Validation {
         field: "path".to_string(),
@@ -2278,39 +2316,55 @@ impl ConfigStore {
         })
     }
 
+    fn try_load_skill_from_base(base_dir: &Path, name: &str) -> Result<Option<String>> {
+        if !base_dir_exists(base_dir)? {
+            return Ok(None);
+        }
+        let skills_dir = resolve_safe_within_dir(base_dir, Path::new("skills"), "skills")?;
+        match fs::symlink_metadata(&skills_dir) {
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => {
+                return Err(Error::Io {
+                    path: skills_dir,
+                    source,
+                });
+            }
+        }
+        let file_name = format!("{name}.md");
+        resolve_safe_within_dir(
+            base_dir,
+            &PathBuf::from("skills").join(&file_name),
+            "skills",
+        )?;
+        let path = resolve_safe_within_dir(&skills_dir, Path::new(&file_name), "skills")?;
+        let meta = match fs::metadata(&path) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => return Err(Error::Io { path, source }),
+        };
+        if !meta.is_file() {
+            return Ok(None);
+        }
+        match fs::read_to_string(&path) {
+            Ok(content) => Ok(Some(content)),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(source) => Err(Error::Io { path, source }),
+        }
+    }
+
     pub fn load_skill(&self, name: &str) -> Result<String> {
         validate_config_file_id(name, "skill")?;
-        let rel = PathBuf::from("skills").join(format!("{name}.md"));
 
         let orrery_dir = self.orrery_dir();
-        if base_dir_exists(&orrery_dir)? {
-            let project_path = resolve_safe_within_dir(&orrery_dir, &rel, "skills")?;
-            match fs::read_to_string(&project_path) {
-                Ok(content) => return Ok(content),
-                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-                Err(source) => {
-                    return Err(Error::Io {
-                        path: project_path,
-                        source,
-                    });
-                }
-            }
+        if let Some(content) = Self::try_load_skill_from_base(&orrery_dir, name)? {
+            return Ok(content);
         }
 
         if let Some(global_dir) = self.global_dir()
-            && base_dir_exists(&global_dir)?
+            && let Some(content) = Self::try_load_skill_from_base(&global_dir, name)?
         {
-            let global_path = resolve_safe_within_dir(&global_dir, &rel, "skills")?;
-            match fs::read_to_string(&global_path) {
-                Ok(content) => return Ok(content),
-                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-                Err(source) => {
-                    return Err(Error::Io {
-                        path: global_path,
-                        source,
-                    });
-                }
-            }
+            return Ok(content);
         }
 
         Err(Error::Validation {
@@ -2328,23 +2382,43 @@ impl ConfigStore {
             message: "no global config directory; profiles live in <config>/orrery/profiles/"
                 .to_string(),
         })?;
-        let profiles_dir = global_dir.join("profiles");
+        let raw_profiles_dir = global_dir.join("profiles");
+        let not_found = || Error::Validation {
+            field: "profile".to_string(),
+            message: format!(
+                "profile '{name}' not found in {}",
+                raw_profiles_dir.display()
+            ),
+        };
         if !base_dir_exists(&global_dir)? {
-            return Err(Error::Validation {
-                field: "profile".to_string(),
-                message: format!("profile '{name}' not found in {}", profiles_dir.display()),
-            });
+            return Err(not_found());
         }
-        let rel = PathBuf::from("profiles").join(format!("{name}.toml"));
-        let path = resolve_safe_within_dir(&global_dir, &rel, "profile")?;
-        let content = match fs::read_to_string(&path) {
-            Ok(content) => content,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                return Err(Error::Validation {
-                    field: "profile".to_string(),
-                    message: format!("profile '{name}' not found in {}", profiles_dir.display()),
+        let profiles_dir = resolve_safe_within_dir(&global_dir, Path::new("profiles"), "profile")?;
+        match fs::symlink_metadata(&profiles_dir) {
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(not_found()),
+            Err(source) => {
+                return Err(Error::Io {
+                    path: profiles_dir,
+                    source,
                 });
             }
+        }
+        let file_name = format!("{name}.toml");
+        let rel = PathBuf::from("profiles").join(&file_name);
+        resolve_safe_within_dir(&global_dir, &rel, "profile")?;
+        let path = resolve_safe_within_dir(&profiles_dir, Path::new(&file_name), "profile")?;
+        let meta = match fs::metadata(&path) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(not_found()),
+            Err(source) => return Err(Error::Io { path, source }),
+        };
+        if !meta.is_file() {
+            return Err(not_found());
+        }
+        let content = match fs::read_to_string(&path) {
+            Ok(content) => content,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(not_found()),
             Err(source) => return Err(Error::Io { path, source }),
         };
         toml::from_str(&content).map_err(|source| Error::TomlDe { path, source })
@@ -2368,8 +2442,10 @@ impl ConfigStore {
             path: profiles_dir.clone(),
             source,
         })?;
-        let rel = PathBuf::from("profiles").join(format!("{name}.toml"));
-        let path = resolve_safe_within_dir(&global_dir, &rel, "profile")?;
+        let file_name = format!("{name}.toml");
+        let rel = PathBuf::from("profiles").join(&file_name);
+        resolve_safe_within_dir(&global_dir, &rel, "profile")?;
+        let path = resolve_safe_within_dir(&profiles_dir, Path::new(&file_name), "profile")?;
         let serialized = toml::to_string_pretty(profile)?;
         atomic_write(&path, serialized.as_bytes())?;
         Ok(path)
@@ -2473,6 +2549,7 @@ impl ConfigStore {
     pub fn save_role(&self, role: &RoleConfig, rules_markdown: &str) -> Result<()> {
         validate_config_file_id(&role.role_id, "role_id")?;
         role.validate()?;
+        validate_role_rules(rules_markdown)?;
 
         let orrery_dir = self.orrery_dir();
         if !base_dir_exists(&orrery_dir)? {
@@ -2512,32 +2589,36 @@ impl ConfigStore {
         let orrery_dir = self.orrery_dir();
         let role_file = format!("{role_id}.toml");
         let raw_role_toml_path = orrery_dir.join("roles").join(&role_file);
+        let not_found = || Error::Io {
+            path: raw_role_toml_path.clone(),
+            source: io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("role '{role_id}' not found in project"),
+            ),
+        };
         if !base_dir_exists(&orrery_dir)? {
-            return Err(Error::Io {
-                path: raw_role_toml_path,
-                source: io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("role '{role_id}' not found in project"),
-                ),
-            });
+            return Err(not_found());
         }
         let roles_dir = resolve_safe_within_dir(&orrery_dir, Path::new("roles"), "roles")?;
-        let role_toml_path = resolve_safe_within_dir(
+        match fs::symlink_metadata(&roles_dir) {
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(not_found()),
+            Err(source) => {
+                return Err(Error::Io {
+                    path: roles_dir,
+                    source,
+                });
+            }
+        }
+        resolve_safe_within_dir(
             &orrery_dir,
             &PathBuf::from("roles").join(&role_file),
             "role_id",
         )?;
+        let role_toml_path = resolve_safe_within_dir(&roles_dir, Path::new(&role_file), "role_id")?;
         match fs::symlink_metadata(&role_toml_path) {
             Ok(_) => {}
-            Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                return Err(Error::Io {
-                    path: raw_role_toml_path,
-                    source: io::Error::new(
-                        io::ErrorKind::NotFound,
-                        format!("role '{role_id}' not found in project"),
-                    ),
-                });
-            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(not_found()),
             Err(source) => {
                 return Err(Error::Io {
                     path: role_toml_path,
@@ -2624,32 +2705,37 @@ impl ConfigStore {
         let orrery_dir = self.orrery_dir();
         let agent_file = format!("{agent_id}.toml");
         let raw_agent_toml_path = orrery_dir.join("agents").join(&agent_file);
+        let not_found = || Error::Io {
+            path: raw_agent_toml_path.clone(),
+            source: io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("agent '{agent_id}' not found in project"),
+            ),
+        };
         if !base_dir_exists(&orrery_dir)? {
-            return Err(Error::Io {
-                path: raw_agent_toml_path,
-                source: io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("agent '{agent_id}' not found in project"),
-                ),
-            });
+            return Err(not_found());
         }
-        resolve_safe_within_dir(&orrery_dir, Path::new("agents"), "agents")?;
-        let agent_toml_path = resolve_safe_within_dir(
+        let agents_dir = resolve_safe_within_dir(&orrery_dir, Path::new("agents"), "agents")?;
+        match fs::symlink_metadata(&agents_dir) {
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(not_found()),
+            Err(source) => {
+                return Err(Error::Io {
+                    path: agents_dir,
+                    source,
+                });
+            }
+        }
+        resolve_safe_within_dir(
             &orrery_dir,
             &PathBuf::from("agents").join(&agent_file),
             "agent_id",
         )?;
+        let agent_toml_path =
+            resolve_safe_within_dir(&agents_dir, Path::new(&agent_file), "agent_id")?;
         match fs::symlink_metadata(&agent_toml_path) {
             Ok(_) => {}
-            Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                return Err(Error::Io {
-                    path: raw_agent_toml_path,
-                    source: io::Error::new(
-                        io::ErrorKind::NotFound,
-                        format!("agent '{agent_id}' not found in project"),
-                    ),
-                });
-            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(not_found()),
             Err(source) => {
                 return Err(Error::Io {
                     path: agent_toml_path,
@@ -2687,12 +2773,24 @@ impl ConfigStore {
         server.validate()?;
         server.validate_project_scope()?;
         let project_orrery = self.orrery_dir();
-        let mcp_dir = project_orrery.join("mcp");
+        if !base_dir_exists(&project_orrery)? {
+            fs::create_dir_all(&project_orrery).map_err(|source| Error::Io {
+                path: project_orrery.clone(),
+                source,
+            })?;
+        }
+        let mcp_dir = resolve_safe_within_dir(&project_orrery, Path::new("mcp"), "mcp")?;
         fs::create_dir_all(&mcp_dir).map_err(|source| Error::Io {
             path: mcp_dir.clone(),
             source,
         })?;
-        let servers_path = mcp_dir.join("servers.toml");
+        resolve_safe_within_dir(
+            &project_orrery,
+            Path::new("mcp/servers.toml"),
+            "mcp/servers.toml",
+        )?;
+        let servers_path =
+            resolve_safe_within_dir(&mcp_dir, Path::new("servers.toml"), "mcp/servers.toml")?;
 
         let mut servers = Self::read_mcp_servers_file(&project_orrery, &servers_path)?;
         upsert_by_key(&mut servers, server.clone(), |s| &s.server_id);
@@ -2709,15 +2807,44 @@ impl ConfigStore {
     pub fn remove_mcp_server(&self, server_id: &str) -> Result<()> {
         validate_config_file_id(server_id, "server_id")?;
         let project_orrery = self.orrery_dir();
-        let servers_path = project_orrery.join("mcp").join("servers.toml");
-        if !servers_path.exists() {
-            return Err(Error::Io {
-                path: servers_path,
-                source: io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("MCP server '{server_id}' not found in project"),
-                ),
-            });
+        let raw_servers_path = project_orrery.join("mcp").join("servers.toml");
+        let not_found = || Error::Io {
+            path: raw_servers_path.clone(),
+            source: io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("MCP server '{server_id}' not found in project"),
+            ),
+        };
+        if !base_dir_exists(&project_orrery)? {
+            return Err(not_found());
+        }
+        let mcp_dir = resolve_safe_within_dir(&project_orrery, Path::new("mcp"), "mcp")?;
+        match fs::symlink_metadata(&mcp_dir) {
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(not_found()),
+            Err(source) => {
+                return Err(Error::Io {
+                    path: mcp_dir,
+                    source,
+                });
+            }
+        }
+        resolve_safe_within_dir(
+            &project_orrery,
+            Path::new("mcp/servers.toml"),
+            "mcp/servers.toml",
+        )?;
+        let servers_path =
+            resolve_safe_within_dir(&mcp_dir, Path::new("servers.toml"), "mcp/servers.toml")?;
+        match fs::symlink_metadata(&servers_path) {
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(not_found()),
+            Err(source) => {
+                return Err(Error::Io {
+                    path: servers_path,
+                    source,
+                });
+            }
         }
 
         let mut servers = Self::read_mcp_servers_file(&project_orrery, &servers_path)?;
@@ -2735,13 +2862,10 @@ impl ConfigStore {
         atomic_write(&servers_path, serialized.as_bytes())
     }
 
-    pub fn load_inference(&self) -> Result<Vec<InferenceConfig>> {
-        // Layer first, resolve Compose paths after: an entry a later layer
-        // overrides is never resolved, so its missing file can't fail the load.
+    fn load_inference_layered(&self) -> Result<Vec<(InferenceConfig, ConfigScope)>> {
         let mut layered: Vec<(InferenceConfig, ConfigScope)> = Vec::new();
-        let global_dir = self.global_dir();
 
-        if let Some(ref gdir) = global_dir {
+        if let Some(ref gdir) = self.global_dir() {
             let global_inf_path = gdir.join("inference.toml");
             for inf in Self::read_inference_file(gdir, &global_inf_path)? {
                 upsert_by_key(&mut layered, (inf, ConfigScope::Machine), |entry| {
@@ -2753,6 +2877,7 @@ impl ConfigStore {
         let project_orrery = self.orrery_dir();
         let project_inf_path = project_orrery.join("inference.toml");
         for inf in Self::read_inference_file(&project_orrery, &project_inf_path)? {
+            inf.validate()?;
             inf.validate_project_scope()?;
             upsert_by_key(&mut layered, (inf, ConfigScope::Project), |entry| {
                 &entry.0.inference_id
@@ -2763,12 +2888,30 @@ impl ConfigStore {
         if project_toml_path.exists() {
             let project = self.load_project()?;
             for inf in project.inference {
+                inf.validate()?;
                 inf.validate_project_scope()?;
                 upsert_by_key(&mut layered, (inf, ConfigScope::Project), |entry| {
                     &entry.0.inference_id
                 });
             }
         }
+
+        Ok(layered)
+    }
+
+    pub fn load_inference_catalog(&self) -> Result<Vec<InferenceConfig>> {
+        Ok(self
+            .load_inference_layered()?
+            .into_iter()
+            .map(|(inf, _)| inf)
+            .collect())
+    }
+
+    pub fn load_inference(&self) -> Result<Vec<InferenceConfig>> {
+        // Layer first, resolve Compose paths after: an entry a later layer
+        // overrides is never resolved, so its missing file can't fail the load.
+        let global_dir = self.global_dir();
+        let layered = self.load_inference_layered()?;
 
         let mut resolved = Vec::with_capacity(layered.len());
         for (mut inf, scope) in layered {
@@ -2867,7 +3010,16 @@ impl ConfigStore {
                     .into_iter()
                     .map(|r| r.role_id)
                     .collect();
-                let skills = Self::skill_ids_in(&gdir.join("skills"))?;
+                let skills: Vec<String> =
+                    Self::sorted_entries_with_ext(gdir, Path::new("skills"), "md")?
+                        .into_iter()
+                        .filter_map(|path| {
+                            let stem = path.file_stem()?.to_str()?;
+                            validate_config_file_id(stem, "skill")
+                                .ok()
+                                .map(|()| stem.to_string())
+                        })
+                        .collect();
                 let mcp: Vec<String> =
                     Self::read_mcp_servers_file(gdir, &gdir.join("mcp").join("servers.toml"))?
                         .into_iter()
@@ -2891,7 +3043,16 @@ impl ConfigStore {
             .into_iter()
             .map(|r| r.role_id)
             .collect();
-        let project_skills = Self::skill_ids_in(&project_orrery.join("skills"))?;
+        let project_skills: Vec<String> =
+            Self::sorted_entries_with_ext(&project_orrery, Path::new("skills"), "md")?
+                .into_iter()
+                .filter_map(|path| {
+                    let stem = path.file_stem()?.to_str()?;
+                    validate_config_file_id(stem, "skill")
+                        .ok()
+                        .map(|()| stem.to_string())
+                })
+                .collect();
         let project_mcp: Vec<String> = Self::read_mcp_servers_file(
             &project_orrery,
             &project_orrery.join("mcp").join("servers.toml"),
@@ -2941,34 +3102,6 @@ impl ConfigStore {
         Ok(entries)
     }
 
-    fn skill_ids_in(dir: &Path) -> Result<Vec<String>> {
-        if !dir.exists() {
-            return Ok(Vec::new());
-        }
-        let entries = fs::read_dir(dir).map_err(|source| Error::Io {
-            path: dir.to_path_buf(),
-            source,
-        })?;
-        let mut ids = Vec::new();
-        for entry_res in entries {
-            let entry = entry_res.map_err(|source| Error::Io {
-                path: dir.to_path_buf(),
-                source,
-            })?;
-            let path = entry.path();
-            if path.extension() != Some(OsStr::new("md")) {
-                continue;
-            }
-            if let Some(stem) = path.file_stem().and_then(OsStr::to_str)
-                && validate_config_file_id(stem, "skill").is_ok()
-            {
-                ids.push(stem.to_string());
-            }
-        }
-        ids.sort();
-        Ok(ids)
-    }
-
     fn ensure_file_within_project(&self, path: &Path) -> Result<()> {
         if let Ok(rel) = path.strip_prefix(&self.project_root) {
             self.resolve_safe_path(rel)?;
@@ -2980,8 +3113,24 @@ impl ConfigStore {
         if !base_dir_exists(base_dir)? {
             return Ok(None);
         }
-        let role_rel = PathBuf::from("roles").join(format!("{role_id}.toml"));
-        let role_toml = resolve_safe_within_dir(base_dir, &role_rel, "role_id")?;
+        let roles_dir = resolve_safe_within_dir(base_dir, Path::new("roles"), "roles")?;
+        match fs::symlink_metadata(&roles_dir) {
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => {
+                return Err(Error::Io {
+                    path: roles_dir,
+                    source,
+                });
+            }
+        }
+        let role_file = format!("{role_id}.toml");
+        resolve_safe_within_dir(
+            base_dir,
+            &PathBuf::from("roles").join(&role_file),
+            "role_id",
+        )?;
+        let role_toml = resolve_safe_within_dir(&roles_dir, Path::new(&role_file), "role_id")?;
         match fs::symlink_metadata(&role_toml) {
             Ok(_) => {}
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -2994,7 +3143,6 @@ impl ConfigStore {
         }
 
         let role = Self::read_single_role(base_dir, &role_toml)?;
-        let roles_dir = resolve_safe_within_dir(base_dir, Path::new("roles"), "roles")?;
         resolve_safe_within_dir(
             base_dir,
             &PathBuf::from("roles").join(&role.rules_file),
@@ -3033,10 +3181,7 @@ impl ConfigStore {
             Err(source) => return Err(Error::Io { path, source }),
         };
         if !meta.is_file() {
-            return Err(Error::Validation {
-                field: "theme".to_string(),
-                message: format!("theme path '{}' is not a regular file", path.display()),
-            });
+            return Ok(None);
         }
         if meta.len() > MAX_THEME_FILE_BYTES {
             return Err(Error::Validation {
@@ -3246,26 +3391,47 @@ impl ConfigStore {
     }
 
     fn read_mcp_servers_file(base_dir: &Path, path: &Path) -> Result<Vec<McpServerConfig>> {
-        if !path.exists() {
-            if fs::symlink_metadata(path)
-                .map(|m| m.file_type().is_symlink())
-                .unwrap_or(false)
-            {
-                return Err(Error::PathTraversal {
-                    path: path.to_path_buf(),
-                });
-            }
+        if !base_dir_exists(base_dir)? {
             return Ok(Vec::new());
         }
-        if let Ok(rel) = path.strip_prefix(base_dir) {
-            resolve_safe_within_dir(base_dir, rel, "mcp/servers.toml")?;
+        let file_name = path.file_name().ok_or_else(|| Error::Validation {
+            field: "mcp/servers.toml".to_string(),
+            message: "invalid MCP servers file path".to_string(),
+        })?;
+        let mcp_dir = resolve_safe_within_dir(base_dir, Path::new("mcp"), "mcp")?;
+        match fs::symlink_metadata(&mcp_dir) {
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(source) => {
+                return Err(Error::Io {
+                    path: mcp_dir,
+                    source,
+                });
+            }
         }
-        let content = fs::read_to_string(path).map_err(|source| Error::Io {
-            path: path.to_path_buf(),
+        resolve_safe_within_dir(
+            base_dir,
+            &PathBuf::from("mcp").join(file_name),
+            "mcp/servers.toml",
+        )?;
+        let servers_path =
+            resolve_safe_within_dir(&mcp_dir, Path::new(file_name), "mcp/servers.toml")?;
+        match fs::symlink_metadata(&servers_path) {
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(source) => {
+                return Err(Error::Io {
+                    path: servers_path,
+                    source,
+                });
+            }
+        }
+        let content = fs::read_to_string(&servers_path).map_err(|source| Error::Io {
+            path: servers_path.clone(),
             source,
         })?;
         let file: McpServersFile = toml::from_str(&content).map_err(|source| Error::TomlDe {
-            path: path.to_path_buf(),
+            path: servers_path,
             source,
         })?;
         file.validate()?;
@@ -7024,5 +7190,255 @@ max_context_tokens = 1024
         .unwrap();
         let loaded_global = store2.load_theme("global_only").unwrap();
         assert_eq!(loaded_global.palette.primary.channels(), (77, 88, 99));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn config_store_anchors_skills_profiles_agents_roles_mcp_to_subdirs() {
+        let project = tempfile::TempDir::new().unwrap();
+        let global = tempfile::TempDir::new().unwrap();
+        let store = ConfigStore::new(project.path(), Some(global.path().to_path_buf())).unwrap();
+        store.init_project("t").unwrap();
+
+        let project_orrery = project.path().join(".orrery");
+        let global_orrery = global.path().join("orrery");
+        let project_skills = project_orrery.join("skills");
+        let global_profiles = global_orrery.join("profiles");
+        let project_agents = project_orrery.join("agents");
+        let project_roles = project_orrery.join("roles");
+        let project_mcp = project_orrery.join("mcp");
+
+        fs::create_dir_all(&project_skills).unwrap();
+        fs::create_dir_all(&global_profiles).unwrap();
+        fs::create_dir_all(&project_agents).unwrap();
+        fs::create_dir_all(&project_roles).unwrap();
+        fs::create_dir_all(&project_mcp).unwrap();
+
+        let global_inf_path = global_orrery.join("inference.toml");
+        let other_toml_path = project_orrery.join("other.toml");
+        let project_toml_path = project_orrery.join("project.toml");
+
+        fs::write(&global_inf_path, "inference = []\n").unwrap();
+        fs::write(&other_toml_path, "marker = \"untouched\"\n").unwrap();
+
+        let orig_project_toml = fs::read_to_string(&project_toml_path).unwrap();
+        let orig_other_toml = fs::read_to_string(&other_toml_path).unwrap();
+        let orig_global_inf = fs::read_to_string(&global_inf_path).unwrap();
+
+        let skill_link = project_skills.join("escape.md");
+        let profile_link = global_profiles.join("escape.toml");
+        let agent_link = project_agents.join("escape.toml");
+        let role_link = project_roles.join("escape.toml");
+        let mcp_link = project_mcp.join("servers.toml");
+
+        std::os::unix::fs::symlink("../project.toml", &skill_link).unwrap();
+        std::os::unix::fs::symlink("../inference.toml", &profile_link).unwrap();
+        std::os::unix::fs::symlink("../project.toml", &agent_link).unwrap();
+        std::os::unix::fs::symlink("../other.toml", &role_link).unwrap();
+        std::os::unix::fs::symlink("../project.toml", &mcp_link).unwrap();
+
+        let profile = ProjectProfile::default();
+        let server = McpServerConfig {
+            server_id: "fs".to_string(),
+            transport: McpTransportConfig::Stdio {
+                command: "npx".to_string(),
+                args: vec!["-y".to_string(), "server".to_string()],
+            },
+            write_tools: Vec::new(),
+        };
+
+        assert!(matches!(
+            store.load_skill("escape"),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.load_profile("escape"),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.save_profile("escape", &profile),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.remove_agent("escape"),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.remove_role("escape"),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.load_role_rules("escape"),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.load_mcp_servers(),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.save_mcp_server(&server),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.remove_mcp_server("fs"),
+            Err(Error::PathTraversal { .. })
+        ));
+        assert!(matches!(
+            store.catalog_entries(),
+            Err(Error::PathTraversal { .. })
+        ));
+
+        assert_eq!(
+            fs::read_to_string(&project_toml_path).unwrap(),
+            orig_project_toml
+        );
+        assert_eq!(
+            fs::read_to_string(&other_toml_path).unwrap(),
+            orig_other_toml
+        );
+        assert_eq!(
+            fs::read_to_string(&global_inf_path).unwrap(),
+            orig_global_inf
+        );
+
+        fs::remove_file(&skill_link).unwrap();
+        fs::remove_file(&profile_link).unwrap();
+        fs::remove_file(&agent_link).unwrap();
+        fs::remove_file(&role_link).unwrap();
+        fs::remove_file(&mcp_link).unwrap();
+
+        fs::create_dir_all(project_skills.join("dir_skill.md")).unwrap();
+        fs::write(project_skills.join("valid_skill.md"), "# Valid skill\n").unwrap();
+
+        let entries = store.catalog_entries().unwrap();
+        let skill_ids: Vec<&str> = entries
+            .iter()
+            .filter(|e| e.kind == CatalogKind::Skill)
+            .map(|e| e.id.as_str())
+            .collect();
+        assert!(skill_ids.contains(&"valid_skill"));
+        assert!(!skill_ids.contains(&"dir_skill"));
+        assert!(matches!(
+            store.load_skill("dir_skill"),
+            Err(Error::Validation { .. })
+        ));
+    }
+
+    #[test]
+    fn load_theme_skips_project_ron_directory_to_match_list_themes() {
+        let project = tempfile::TempDir::new().unwrap();
+        let global = tempfile::TempDir::new().unwrap();
+        let store = ConfigStore::new(project.path(), Some(global.path().to_path_buf())).unwrap();
+        store.init_project("t").unwrap();
+
+        let global_themes = global.path().join("orrery").join("themes");
+        let project_themes = project.path().join(".orrery").join("themes");
+        fs::create_dir_all(&global_themes).unwrap();
+        fs::create_dir_all(project_themes.join("solar.ron")).unwrap();
+        fs::write(
+            global_themes.join("solar.ron"),
+            "(palette: (primary: (12, 34, 56)))",
+        )
+        .unwrap();
+
+        let listed = store.list_themes().unwrap();
+        assert!(listed.contains(&ThemeEntry {
+            name: "solar".to_string(),
+            source: ThemeSource::Global,
+        }));
+
+        let loaded = store.load_theme("solar").unwrap();
+        assert_eq!(loaded.palette.primary.channels(), (12, 34, 56));
+    }
+
+    #[test]
+    fn role_validation_and_inference_catalog_preserve_relative_compose() {
+        let project = tempfile::TempDir::new().unwrap();
+        let global = tempfile::TempDir::new().unwrap();
+        let store = ConfigStore::new(project.path(), Some(global.path().to_path_buf())).unwrap();
+        store.init_project("t").unwrap();
+
+        let mut bad_display_role = sample_roles().into_iter().next().unwrap();
+        bad_display_role.display_name = "sk-testsecret1234567890abcdef".to_string();
+        assert!(matches!(
+            bad_display_role.validate(),
+            Err(Error::Security { .. })
+        ));
+
+        let mut bad_tool_role = sample_roles().into_iter().next().unwrap();
+        bad_tool_role.allowed_mcp_tools = vec!["fs:sk-testsecret1234567890abcdef".to_string()];
+        assert!(matches!(
+            bad_tool_role.validate(),
+            Err(Error::Security { .. })
+        ));
+
+        let secret_rules = "token = ghp_1234567890abcdefghijklmnopqrstuv";
+        assert!(matches!(
+            validate_role_rules(secret_rules),
+            Err(Error::Security { .. })
+        ));
+        let valid_role = sample_roles().into_iter().next().unwrap();
+        assert!(matches!(
+            store.save_role(&valid_role, secret_rules),
+            Err(Error::Security { .. })
+        ));
+
+        assert_eq!(
+            parse_write_tool_spec("write_file:path,dest").unwrap(),
+            WriteToolSpec {
+                tool: "write_file".to_string(),
+                path_args: vec!["path".to_string(), "dest".to_string()],
+            }
+        );
+        assert!(matches!(
+            parse_write_tool_spec("write_file"),
+            Err(Error::Validation { ref field, .. }) if field == "write_tools"
+        ));
+        assert!(matches!(
+            parse_write_tool_spec("write_file:path,"),
+            Err(Error::Validation { ref field, .. }) if field == "write_tools"
+        ));
+
+        let compose_path = project.path().join(".orrery").join("compose.yml");
+        fs::write(&compose_path, "services: {}\n").unwrap();
+        let inf = InferenceConfig {
+            inference_id: "local-compose".to_string(),
+            endpoint_url: "http://127.0.0.1:8080".to_string(),
+            mode: InferenceMode::Single,
+            lifecycle: InferenceLifecycle::Compose {
+                file: PathBuf::from("compose.yml"),
+                service: Some("llm".to_string()),
+            },
+            unload_after_stage: true,
+            startup_timeout_secs: 60,
+        };
+        store.save_inference(&inf).unwrap();
+
+        let catalog = store.load_inference_catalog().unwrap();
+        let catalog_entry = catalog
+            .iter()
+            .find(|i| i.inference_id == "local-compose")
+            .unwrap();
+        assert_eq!(
+            catalog_entry.lifecycle,
+            InferenceLifecycle::Compose {
+                file: PathBuf::from("compose.yml"),
+                service: Some("llm".to_string()),
+            }
+        );
+
+        let resolved = store.load_inference().unwrap();
+        let resolved_entry = resolved
+            .iter()
+            .find(|i| i.inference_id == "local-compose")
+            .unwrap();
+        let expected_canonical = fs::canonicalize(&compose_path).unwrap();
+        assert_eq!(
+            resolved_entry.lifecycle,
+            InferenceLifecycle::Compose {
+                file: expected_canonical,
+                service: Some("llm".to_string()),
+            }
+        );
     }
 }
