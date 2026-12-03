@@ -425,6 +425,21 @@ enum CatalogFormField {
     InferenceStartupTimeoutSecs,
 }
 
+impl CatalogFormField {
+    fn is_enum_or_bool(self) -> bool {
+        matches!(
+            self,
+            Self::RoleKind
+                | Self::AgentBackendKind
+                | Self::AgentWorkspaceMount
+                | Self::McpTransportKind
+                | Self::InferenceMode
+                | Self::InferenceLifecycleKind
+                | Self::InferenceUnloadAfterStage
+        )
+    }
+}
+
 impl CatalogFormState {
     pub fn tab(&self) -> CatalogTab {
         match self.kind {
@@ -1115,91 +1130,7 @@ impl App {
                 };
             }
             Modal::Settings => {
-                return match key.code {
-                    KeyCode::Up => {
-                        self.settings_scroll = self.settings_scroll.saturating_sub(1);
-                        Vec::new()
-                    }
-                    KeyCode::Down => {
-                        self.settings_scroll = self.settings_scroll.saturating_add(1).min(500);
-                        Vec::new()
-                    }
-                    KeyCode::Char('r') => {
-                        if self.block_edit_while_running() {
-                            return Vec::new();
-                        }
-                        self.settings_scroll = 0;
-                        self.modal = Modal::CatalogList(CatalogListState {
-                            tab: CatalogTab::Roles,
-                            selected: 0,
-                            scroll: 0,
-                        });
-                        Vec::new()
-                    }
-                    KeyCode::Char('a') => {
-                        if self.block_edit_while_running() {
-                            return Vec::new();
-                        }
-                        self.settings_scroll = 0;
-                        self.modal = Modal::CatalogList(CatalogListState {
-                            tab: CatalogTab::Agents,
-                            selected: 0,
-                            scroll: 0,
-                        });
-                        Vec::new()
-                    }
-                    KeyCode::Char('m') => {
-                        if self.block_edit_while_running() {
-                            return Vec::new();
-                        }
-                        self.settings_scroll = 0;
-                        self.modal = Modal::CatalogList(CatalogListState {
-                            tab: CatalogTab::McpServers,
-                            selected: 0,
-                            scroll: 0,
-                        });
-                        Vec::new()
-                    }
-                    KeyCode::Char('i') => {
-                        if self.block_edit_while_running() {
-                            return Vec::new();
-                        }
-                        self.settings_scroll = 0;
-                        self.modal = Modal::CatalogList(CatalogListState {
-                            tab: CatalogTab::Inference,
-                            selected: 0,
-                            scroll: 0,
-                        });
-                        Vec::new()
-                    }
-                    KeyCode::Char('t') => {
-                        if self.block_edit_while_running() {
-                            return Vec::new();
-                        }
-                        let options = if self.available_themes.is_empty() {
-                            vec![BUILTIN_THEME_NAME.to_string()]
-                        } else {
-                            self.available_themes.clone()
-                        };
-                        let active = self.config.theme.as_deref().unwrap_or(BUILTIN_THEME_NAME);
-                        let index = options.iter().position(|opt| opt == active).unwrap_or(0);
-                        self.settings_scroll = 0;
-                        self.modal = Modal::Selector(Selector {
-                            stage: 0,
-                            slot: 0,
-                            kind: SelectorKind::Theme,
-                            options,
-                            index,
-                        });
-                        Vec::new()
-                    }
-                    KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => {
-                        self.modal = Modal::None;
-                        self.settings_scroll = 0;
-                        Vec::new()
-                    }
-                    _ => Vec::new(),
-                };
+                return self.handle_settings_key(key.code);
             }
             Modal::CatalogList(_) => {
                 return self.handle_catalog_list_key(key.code);
@@ -2959,13 +2890,260 @@ impl App {
         }
     }
 
+    fn handle_settings_key(&mut self, code: KeyCode) -> Vec<AppAction> {
+        match code {
+            KeyCode::Up => {
+                self.settings_scroll = self.settings_scroll.saturating_sub(1);
+                Vec::new()
+            }
+            KeyCode::Down => {
+                self.settings_scroll = self.settings_scroll.saturating_add(1).min(500);
+                Vec::new()
+            }
+            KeyCode::Char('r') => {
+                if self.block_edit_while_running() {
+                    return Vec::new();
+                }
+                self.settings_scroll = 0;
+                self.modal = Modal::CatalogList(CatalogListState {
+                    tab: CatalogTab::Roles,
+                    selected: 0,
+                    scroll: 0,
+                });
+                Vec::new()
+            }
+            KeyCode::Char('a') => {
+                if self.block_edit_while_running() {
+                    return Vec::new();
+                }
+                self.settings_scroll = 0;
+                self.modal = Modal::CatalogList(CatalogListState {
+                    tab: CatalogTab::Agents,
+                    selected: 0,
+                    scroll: 0,
+                });
+                Vec::new()
+            }
+            KeyCode::Char('m') => {
+                if self.block_edit_while_running() {
+                    return Vec::new();
+                }
+                self.settings_scroll = 0;
+                self.modal = Modal::CatalogList(CatalogListState {
+                    tab: CatalogTab::McpServers,
+                    selected: 0,
+                    scroll: 0,
+                });
+                Vec::new()
+            }
+            KeyCode::Char('i') => {
+                if self.block_edit_while_running() {
+                    return Vec::new();
+                }
+                self.settings_scroll = 0;
+                self.modal = Modal::CatalogList(CatalogListState {
+                    tab: CatalogTab::Inference,
+                    selected: 0,
+                    scroll: 0,
+                });
+                Vec::new()
+            }
+            KeyCode::Char('t') => {
+                if self.block_edit_while_running() {
+                    return Vec::new();
+                }
+                let options = if self.available_themes.is_empty() {
+                    vec![BUILTIN_THEME_NAME.to_string()]
+                } else {
+                    self.available_themes.clone()
+                };
+                let active = self.config.theme.as_deref().unwrap_or(BUILTIN_THEME_NAME);
+                let index = options.iter().position(|opt| opt == active).unwrap_or(0);
+                self.settings_scroll = 0;
+                self.modal = Modal::Selector(Selector {
+                    stage: 0,
+                    slot: 0,
+                    kind: SelectorKind::Theme,
+                    options,
+                    index,
+                });
+                Vec::new()
+            }
+            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => {
+                self.modal = Modal::None;
+                self.settings_scroll = 0;
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn handle_modal_mouse_event(
+        &mut self,
+        mouse: MouseEvent,
+        area: ratatui::layout::Rect,
+    ) -> Vec<AppAction> {
+        let col = mouse.column;
+        let row = mouse.row;
+        match &self.modal {
+            Modal::Help => {
+                let rect = crate::widgets::centered_modal_rect(area);
+                if !crate::layout::contains(rect, col, row) {
+                    return Vec::new();
+                }
+                match mouse.kind {
+                    MouseEventKind::ScrollUp => {
+                        self.help_scroll = self.help_scroll.saturating_sub(1);
+                    }
+                    MouseEventKind::ScrollDown => {
+                        self.help_scroll = self.help_scroll.saturating_add(1).min(500);
+                    }
+                    _ => {}
+                }
+                Vec::new()
+            }
+            Modal::Settings => {
+                let rect = crate::widgets::centered_modal_rect(area);
+                if !crate::layout::contains(rect, col, row) {
+                    return Vec::new();
+                }
+                match mouse.kind {
+                    MouseEventKind::ScrollUp => self.handle_settings_key(KeyCode::Up),
+                    MouseEventKind::ScrollDown => self.handle_settings_key(KeyCode::Down),
+                    MouseEventKind::Down(MouseButton::Left) => {
+                        for (action, btn_rect) in crate::widgets::settings_footer_rects(area) {
+                            if crate::layout::contains(btn_rect, col, row) {
+                                let ch = match action {
+                                    crate::widgets::SettingsFooterAction::Roles => 'r',
+                                    crate::widgets::SettingsFooterAction::Agents => 'a',
+                                    crate::widgets::SettingsFooterAction::McpServers => 'm',
+                                    crate::widgets::SettingsFooterAction::Inference => 'i',
+                                    crate::widgets::SettingsFooterAction::Theme => 't',
+                                };
+                                return self.handle_settings_key(KeyCode::Char(ch));
+                            }
+                        }
+                        Vec::new()
+                    }
+                    _ => Vec::new(),
+                }
+            }
+            Modal::CatalogList(list) => {
+                let geom = crate::widgets::catalog_list_geometry(self, list, area);
+                if !crate::layout::contains(geom.modal_rect, col, row) {
+                    return Vec::new();
+                }
+                match mouse.kind {
+                    MouseEventKind::ScrollUp => self.handle_catalog_list_key(KeyCode::Up),
+                    MouseEventKind::ScrollDown => self.handle_catalog_list_key(KeyCode::Down),
+                    MouseEventKind::Down(MouseButton::Left) => {
+                        for (tab, tab_rect) in geom.tabs {
+                            if crate::layout::contains(tab_rect, col, row) {
+                                if let Modal::CatalogList(list) = &mut self.modal {
+                                    list.tab = tab;
+                                    list.selected = 0;
+                                    list.scroll = 0;
+                                }
+                                return Vec::new();
+                            }
+                        }
+                        for (item_idx, item_rect) in geom.items {
+                            if crate::layout::contains(item_rect, col, row) {
+                                let already_selected = matches!(
+                                    &self.modal,
+                                    Modal::CatalogList(list) if list.selected == item_idx
+                                );
+                                if already_selected {
+                                    return self.handle_catalog_list_key(KeyCode::Char('e'));
+                                }
+                                if let Modal::CatalogList(list) = &mut self.modal {
+                                    list.selected = item_idx;
+                                }
+                                return Vec::new();
+                            }
+                        }
+                        for (action, btn_rect) in geom.buttons {
+                            if crate::layout::contains(btn_rect, col, row) {
+                                let code = match action {
+                                    crate::widgets::CatalogListAction::Add => KeyCode::Char('a'),
+                                    crate::widgets::CatalogListAction::Edit => KeyCode::Char('e'),
+                                    crate::widgets::CatalogListAction::Remove => KeyCode::Char('d'),
+                                    crate::widgets::CatalogListAction::Back => KeyCode::Esc,
+                                };
+                                return self.handle_catalog_list_key(code);
+                            }
+                        }
+                        Vec::new()
+                    }
+                    _ => Vec::new(),
+                }
+            }
+            Modal::CatalogForm(form) => {
+                let geom = crate::widgets::catalog_form_geometry(form, area, &self.theme);
+                if !crate::layout::contains(geom.modal_rect, col, row) {
+                    return Vec::new();
+                }
+                match mouse.kind {
+                    MouseEventKind::ScrollUp => self.handle_catalog_form_key(KeyCode::Up),
+                    MouseEventKind::ScrollDown => self.handle_catalog_form_key(KeyCode::Down),
+                    MouseEventKind::Down(MouseButton::Left) => {
+                        for (field_idx, field_rect) in geom.fields {
+                            if crate::layout::contains(field_rect, col, row) {
+                                let (already_focused, is_choice) =
+                                    if let Modal::CatalogForm(form) = &self.modal {
+                                        let already = form.focused_field == field_idx;
+                                        let choice = form
+                                            .visible_fields()
+                                            .get(field_idx)
+                                            .is_some_and(|f| f.is_enum_or_bool());
+                                        (already, choice)
+                                    } else {
+                                        (false, false)
+                                    };
+                                if already_focused {
+                                    if is_choice {
+                                        return self.handle_catalog_form_key(KeyCode::Char(' '));
+                                    }
+                                    return Vec::new();
+                                }
+                                if let Modal::CatalogForm(form) = &mut self.modal {
+                                    form.focused_field = field_idx;
+                                }
+                                return Vec::new();
+                            }
+                        }
+                        for (action, btn_rect) in geom.buttons {
+                            if crate::layout::contains(btn_rect, col, row) {
+                                let code = match action {
+                                    crate::widgets::CatalogFormAction::Save => KeyCode::Enter,
+                                    crate::widgets::CatalogFormAction::Next => KeyCode::Tab,
+                                    crate::widgets::CatalogFormAction::Cancel => KeyCode::Esc,
+                                };
+                                return self.handle_catalog_form_key(code);
+                            }
+                        }
+                        Vec::new()
+                    }
+                    _ => Vec::new(),
+                }
+            }
+            _ => Vec::new(),
+        }
+    }
+
     pub fn handle_mouse_event(
         &mut self,
         mouse: MouseEvent,
         regions: &UiLayoutRegions,
     ) -> Vec<AppAction> {
-        if !self.mouse_capture || !matches!(self.modal, Modal::None) {
+        if !self.mouse_capture {
             return Vec::new();
+        }
+        let Some(area) = regions.viewport() else {
+            return Vec::new();
+        };
+        if self.modal != Modal::None {
+            return self.handle_modal_mouse_event(mouse, area);
         }
         let Some(region) = regions.region_at(mouse.column, mouse.row) else {
             return Vec::new();
@@ -5649,6 +5827,266 @@ mod tests {
                 keychain_account: String::new(),
             },
             "NaN temperature",
+        );
+    }
+
+    #[test]
+    fn catalog_mouse_clicks_and_wheel_navigate_settings_list_and_form() {
+        let mut app = make_app();
+        app.mouse_capture = true;
+        app.inference.push(InferenceConfig {
+            inference_id: "local-llm".into(),
+            endpoint_url: "http://127.0.0.1:8080/v1".into(),
+            mode: InferenceMode::Single,
+            lifecycle: InferenceLifecycle::External,
+            unload_after_stage: false,
+            startup_timeout_secs: 60,
+        });
+        app.mcp_servers = vec![
+            McpServerConfig {
+                server_id: "mcp-alpha".into(),
+                transport: McpTransportConfig::Stdio {
+                    command: "mcp-alpha".into(),
+                    args: Vec::new(),
+                },
+                write_tools: Vec::new(),
+            },
+            McpServerConfig {
+                server_id: "mcp-beta".into(),
+                transport: McpTransportConfig::Stdio {
+                    command: "mcp-beta".into(),
+                    args: Vec::new(),
+                },
+                write_tools: Vec::new(),
+            },
+        ];
+
+        let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+        let regions = UiLayoutRegions::compute(area, app.config.stages.len(), 0, 0);
+        assert_eq!(regions.viewport(), Some(area));
+
+        let click_at = |app: &mut App, x: u16, y: u16| -> Vec<AppAction> {
+            app.handle_mouse_event(
+                MouseEvent {
+                    kind: MouseEventKind::Down(MouseButton::Left),
+                    column: x,
+                    row: y,
+                    modifiers: KeyModifiers::NONE,
+                },
+                &regions,
+            )
+        };
+        let wheel_at = |app: &mut App, kind: MouseEventKind, x: u16, y: u16| -> Vec<AppAction> {
+            app.handle_mouse_event(
+                MouseEvent {
+                    kind,
+                    column: x,
+                    row: y,
+                    modifiers: KeyModifiers::NONE,
+                },
+                &regions,
+            )
+        };
+        let type_text = |app: &mut App, text: &str| {
+            for ch in text.chars() {
+                app.handle_key_event(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
+            }
+        };
+
+        // 1. Click [Settings] in footer -> Modal::Settings
+        let (_, settings_btn) = regions
+            .footer_items
+            .iter()
+            .find(|(r, _)| *r == UiRegion::SettingsButton)
+            .copied()
+            .expect("SettingsButton rect");
+        assert!(click_at(&mut app, settings_btn.x, settings_btn.y).is_empty());
+        assert_eq!(app.modal, Modal::Settings);
+
+        // 2. Click [Agents] in Settings footer -> Modal::CatalogList(Agents)
+        let settings_footer = crate::widgets::settings_footer_rects(area);
+        let (_, agents_btn) = settings_footer
+            .iter()
+            .find(|(a, _)| *a == crate::widgets::SettingsFooterAction::Agents)
+            .copied()
+            .expect("Settings [Agents] rect");
+        assert!(click_at(&mut app, agents_btn.x, agents_btn.y).is_empty());
+        assert!(matches!(
+            app.modal,
+            Modal::CatalogList(CatalogListState {
+                tab: CatalogTab::Agents,
+                selected: 0,
+                scroll: 0,
+            })
+        ));
+
+        // 3. Clicking RunStopButton outside modal while CatalogList is open is a no-op
+        let (_, run_btn) = regions
+            .footer_items
+            .iter()
+            .find(|(r, _)| *r == UiRegion::RunStopButton)
+            .copied()
+            .expect("RunStopButton rect");
+        let outside_actions = click_at(&mut app, run_btn.x, run_btn.y);
+        assert!(
+            outside_actions.is_empty(),
+            "click outside modal must not trigger background action: {outside_actions:?}"
+        );
+        assert!(matches!(app.modal, Modal::CatalogList(_)));
+
+        // 4. Click [+ Add] in CatalogList -> Modal::CatalogForm(Agent)
+        let list_geom = match &app.modal {
+            Modal::CatalogList(list) => crate::widgets::catalog_list_geometry(&app, list, area),
+            other => panic!("expected CatalogList, got {other:?}"),
+        };
+        let (_, add_btn) = list_geom
+            .buttons
+            .iter()
+            .find(|(a, _)| *a == crate::widgets::CatalogListAction::Add)
+            .copied()
+            .expect("[+ Add] rect");
+        assert!(click_at(&mut app, add_btn.x, add_btn.y).is_empty());
+        assert!(matches!(
+            app.modal,
+            Modal::CatalogForm(ref form) if matches!(form.kind, CatalogFormKind::Agent { .. })
+        ));
+
+        // 5. Click [Save] on empty form -> invalid save stays open with error
+        let form_geom = match &app.modal {
+            Modal::CatalogForm(form) => {
+                crate::widgets::catalog_form_geometry(form, area, &app.theme)
+            }
+            other => panic!("expected CatalogForm, got {other:?}"),
+        };
+        let (_, save_btn) = form_geom
+            .buttons
+            .iter()
+            .find(|(a, _)| *a == crate::widgets::CatalogFormAction::Save)
+            .copied()
+            .expect("[Save] rect");
+        assert!(click_at(&mut app, save_btn.x, save_btn.y).is_empty());
+        assert!(
+            matches!(app.modal, Modal::CatalogForm(ref form) if form.error.is_some()),
+            "invalid save should keep CatalogForm open with error"
+        );
+
+        // 6. Click fields in CatalogForm and type valid LocalModel agent values, then click [Save]
+        let click_form_field = |app: &mut App, target_idx: usize| {
+            let geom = match &app.modal {
+                Modal::CatalogForm(form) => {
+                    crate::widgets::catalog_form_geometry(form, area, &app.theme)
+                }
+                other => panic!("expected CatalogForm, got {other:?}"),
+            };
+            let (_, rect) = geom
+                .fields
+                .iter()
+                .find(|(idx, _)| *idx == target_idx)
+                .copied()
+                .unwrap_or_else(|| panic!("field {target_idx} should be visible"));
+            assert!(click_at(app, rect.x, rect.y).is_empty());
+        };
+
+        click_form_field(&mut app, 0);
+        type_text(&mut app, "mouse-coder");
+        click_form_field(&mut app, 1);
+        type_text(&mut app, "Mouse Coder");
+        click_form_field(&mut app, 3);
+        type_text(&mut app, "local-llm");
+        click_form_field(&mut app, 4);
+        type_text(&mut app, "qwen-coder");
+
+        let save_actions = click_at(&mut app, save_btn.x, save_btn.y);
+        assert!(
+            matches!(
+                save_actions.as_slice(),
+                [AppAction::SaveAgent(cfg)] if cfg.agent_id == "mouse-coder"
+            ),
+            "expected SaveAgent for mouse-coder, got {save_actions:?}"
+        );
+        assert!(matches!(
+            app.modal,
+            Modal::CatalogList(CatalogListState {
+                tab: CatalogTab::Agents,
+                ..
+            })
+        ));
+
+        // 7. Click tab [MCP] -> CatalogTab::McpServers
+        let list_geom = match &app.modal {
+            Modal::CatalogList(list) => crate::widgets::catalog_list_geometry(&app, list, area),
+            other => panic!("expected CatalogList, got {other:?}"),
+        };
+        let (_, mcp_tab) = list_geom
+            .tabs
+            .iter()
+            .find(|(t, _)| *t == CatalogTab::McpServers)
+            .copied()
+            .expect("[MCP] tab rect");
+        assert!(click_at(&mut app, mcp_tab.x, mcp_tab.y).is_empty());
+        assert!(matches!(
+            app.modal,
+            Modal::CatalogList(CatalogListState {
+                tab: CatalogTab::McpServers,
+                selected: 0,
+                scroll: 0,
+            })
+        ));
+
+        // 8. Wheel scroll down moves selected to 1
+        let modal_rect = crate::widgets::catalog_modal_rect(area);
+        assert!(
+            wheel_at(
+                &mut app,
+                MouseEventKind::ScrollDown,
+                modal_rect.x + 2,
+                modal_rect.y + 2,
+            )
+            .is_empty()
+        );
+        assert!(matches!(
+            app.modal,
+            Modal::CatalogList(CatalogListState {
+                tab: CatalogTab::McpServers,
+                selected: 1,
+                ..
+            })
+        ));
+
+        // 9. Click [Remove] -> emits RemoveMcpServer("mcp-beta")
+        let list_geom = match &app.modal {
+            Modal::CatalogList(list) => crate::widgets::catalog_list_geometry(&app, list, area),
+            other => panic!("expected CatalogList, got {other:?}"),
+        };
+        let (_, remove_btn) = list_geom
+            .buttons
+            .iter()
+            .find(|(a, _)| *a == crate::widgets::CatalogListAction::Remove)
+            .copied()
+            .expect("[Remove] rect");
+        let remove_actions = click_at(&mut app, remove_btn.x, remove_btn.y);
+        assert_eq!(
+            remove_actions,
+            vec![AppAction::RemoveMcpServer("mcp-beta".into())]
+        );
+
+        // 10. Click [Back] -> returns to Modal::Settings
+        let (_, back_btn) = list_geom
+            .buttons
+            .iter()
+            .find(|(a, _)| *a == crate::widgets::CatalogListAction::Back)
+            .copied()
+            .expect("[Back] rect");
+        assert!(click_at(&mut app, back_btn.x, back_btn.y).is_empty());
+        assert_eq!(app.modal, Modal::Settings);
+
+        // 11. Clicking [Agents] in Settings while Running sets EDIT_BLOCKED_WHILE_RUNNING
+        app.status = RunStatus::Running;
+        assert!(click_at(&mut app, agents_btn.x, agents_btn.y).is_empty());
+        assert_eq!(app.modal, Modal::Settings);
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some(EDIT_BLOCKED_WHILE_RUNNING)
         );
     }
 }

@@ -776,19 +776,119 @@ fn tail_scroll(paragraph: &Paragraph, rect: Rect) -> u16 {
     u16::try_from(rows.saturating_sub(usize::from(rect.height))).unwrap_or(u16::MAX)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SettingsFooterAction {
+    Roles,
+    Agents,
+    McpServers,
+    Inference,
+    Theme,
+}
+
+const SETTINGS_FOOTER_SPEC: &[(SettingsFooterAction, &str)] = &[
+    (SettingsFooterAction::Roles, "[Roles]"),
+    (SettingsFooterAction::Agents, "[Agents]"),
+    (SettingsFooterAction::McpServers, "[MCP]"),
+    (SettingsFooterAction::Inference, "[Inference]"),
+    (SettingsFooterAction::Theme, "[Theme]"),
+];
+
+const CATALOG_TABS_SPEC: &[(CatalogTab, &str)] = &[
+    (CatalogTab::Roles, "[Roles]"),
+    (CatalogTab::Agents, "[Agents]"),
+    (CatalogTab::McpServers, "[MCP]"),
+    (CatalogTab::Inference, "[Inference]"),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CatalogListAction {
+    Add,
+    Edit,
+    Remove,
+    Back,
+}
+
+const CATALOG_LIST_BUTTONS_SPEC: &[(CatalogListAction, &str)] = &[
+    (CatalogListAction::Add, "[+ Add]"),
+    (CatalogListAction::Edit, "[Edit]"),
+    (CatalogListAction::Remove, "[Remove]"),
+    (CatalogListAction::Back, "[Back]"),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CatalogFormAction {
+    Save,
+    Next,
+    Cancel,
+}
+
+const CATALOG_FORM_BUTTONS_SPEC: &[(CatalogFormAction, &str)] = &[
+    (CatalogFormAction::Save, "[Save]"),
+    (CatalogFormAction::Next, "[Next]"),
+    (CatalogFormAction::Cancel, "[Cancel]"),
+];
+
+pub(crate) struct CatalogListGeometry {
+    pub modal_rect: Rect,
+    pub tabs: Vec<(CatalogTab, Rect)>,
+    pub items: Vec<(usize, Rect)>,
+    pub buttons: Vec<(CatalogListAction, Rect)>,
+}
+
+pub(crate) struct CatalogFormGeometry {
+    pub modal_rect: Rect,
+    pub fields: Vec<(usize, Rect)>,
+    pub buttons: Vec<(CatalogFormAction, Rect)>,
+}
+
+fn layout_button_row<T: Copy>(row_rect: Rect, spec: &[(T, &str)]) -> Vec<(T, Rect)> {
+    if row_rect.height == 0 || row_rect.width == 0 {
+        return Vec::new();
+    }
+    let right_bound = row_rect.x.saturating_add(row_rect.width);
+    let mut x = row_rect.x;
+    let mut items = Vec::with_capacity(spec.len());
+    for &(id, label) in spec {
+        let w = u16::try_from(label.len()).unwrap_or(u16::MAX);
+        if x >= right_bound {
+            break;
+        }
+        let avail_w = w.min(right_bound - x);
+        items.push((id, Rect::new(x, row_rect.y, avail_w, 1)));
+        x = x.saturating_add(w).saturating_add(1);
+    }
+    items
+}
+
+fn join_button_labels<T>(spec: &[(T, &str)]) -> String {
+    spec.iter()
+        .map(|(_, label)| *label)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Largest useful scroll for the open Help or Settings modal in a terminal of
 /// size `area`: its wrapped rows minus the rows the modal shows. 0 for any
 /// other modal.
 pub(crate) fn modal_scroll_max(app: &App, area: Rect) -> u16 {
-    let paragraph = match app.modal {
-        Modal::Help => help_paragraph(&app.theme),
-        Modal::Settings => settings_paragraph(app),
-        _ => return 0,
-    };
-    tail_scroll(&paragraph, centered_modal_rect(area))
+    let modal_rect = centered_modal_rect(area);
+    match app.modal {
+        Modal::Help => tail_scroll(&help_paragraph(&app.theme), modal_rect),
+        Modal::Settings => {
+            let inner = inner_rect(modal_rect);
+            let body_h = inner.height.saturating_sub(1);
+            if inner.width == 0 || body_h == 0 {
+                return 0;
+            }
+            let paragraph = settings_paragraph(app);
+            let rows = paragraph.line_count(inner.width);
+            u16::try_from(rows.saturating_sub(usize::from(body_h))).unwrap_or(u16::MAX)
+        }
+        _ => 0,
+    }
 }
 
-fn centered_modal_rect(area: Rect) -> Rect {
+pub(crate) fn centered_modal_rect(area: Rect) -> Rect {
     let w_pct = u16::try_from((u32::from(area.width) * 60) / 100).unwrap_or(40);
     let h_pct = u16::try_from((u32::from(area.height) * 50) / 100).unwrap_or(8);
     let w = w_pct.max(40).min(area.width);
@@ -796,6 +896,15 @@ fn centered_modal_rect(area: Rect) -> Rect {
     let x = area.x + area.width.saturating_sub(w) / 2;
     let y = area.y + area.height.saturating_sub(h) / 2;
     Rect::new(x, y, w, h)
+}
+
+pub(crate) fn settings_footer_rects(area: Rect) -> Vec<(SettingsFooterAction, Rect)> {
+    let inner = inner_rect(centered_modal_rect(area));
+    if inner.width == 0 || inner.height == 0 {
+        return Vec::new();
+    }
+    let footer_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+    layout_button_row(footer_rect, SETTINGS_FOOTER_SPEC)
 }
 
 pub(crate) fn catalog_modal_rect(area: Rect) -> Rect {
@@ -976,15 +1085,18 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
     }
 }
 
-/// The Settings modal's text in its bordered, wrapped block, without scroll.
-fn settings_paragraph(app: &App) -> Paragraph<'static> {
-    let theme = &app.theme;
+fn settings_block(app: &App) -> Block<'static> {
     let title = if app.warnings.is_empty() {
         " Settings ".to_string()
     } else {
         format!(" Settings — {} warning(s) ", app.warnings.len())
     };
-    let block = theme.focused_block().title(title);
+    app.theme.focused_block().title(title)
+}
+
+/// The Settings modal's scrollable body text (without its outer block or footer), without scroll.
+fn settings_paragraph(app: &App) -> Paragraph<'static> {
+    let theme = &app.theme;
     let primary = Style::default().fg(theme.primary()).bg(theme.panel_bg());
     let dim = Style::default().fg(theme.dim()).bg(theme.panel_bg());
     let alert = Style::default().fg(theme.alert()).bg(theme.panel_bg());
@@ -1159,14 +1271,38 @@ fn settings_paragraph(app: &App) -> Paragraph<'static> {
     )));
 
     Paragraph::new(lines)
-        .block(block)
         .style(primary)
         .wrap(Wrap { trim: false })
 }
 
 fn render_settings_modal(frame: &mut Frame, app: &App, modal_rect: Rect) {
-    let widget = settings_paragraph(app).scroll((app.settings_scroll, 0));
-    frame.render_widget(widget, modal_rect);
+    let block = settings_block(app);
+    let inner = block.inner(modal_rect);
+    frame.render_widget(block, modal_rect);
+
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
+
+    let dim = Style::default()
+        .fg(app.theme.dim())
+        .bg(app.theme.panel_bg());
+    let body_h = inner.height.saturating_sub(1);
+    if body_h > 0 {
+        let body_rect = Rect::new(inner.x, inner.y, inner.width, body_h);
+        let widget = settings_paragraph(app).scroll((app.settings_scroll, 0));
+        frame.render_widget(widget, body_rect);
+    }
+
+    let footer_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            join_button_labels(SETTINGS_FOOTER_SPEC),
+            dim,
+        )))
+        .style(dim),
+        footer_rect,
+    );
 }
 
 /// The Help modal's key list in its bordered, wrapped block, without scroll.
@@ -1215,6 +1351,10 @@ fn help_paragraph(theme: &Theme) -> Paragraph<'static> {
         )),
         Line::from(Span::styled("?               : Open help", primary)),
         Line::from(Span::styled("q               : Quit", primary)),
+        Line::from(Span::styled(
+            "r/a/m/i (Settings): Edit roles, agents, MCP, inference",
+            primary,
+        )),
         Line::from(Span::styled("Up / Down       : Scroll this help", dim)),
         Line::from(Span::styled("Esc             : Close modal", dim)),
     ];
@@ -1293,6 +1433,82 @@ fn catalog_source_tag(app: &App, kind: CatalogKind, id: &str) -> &'static str {
     }
 }
 
+fn catalog_list_scroll(list: &CatalogListState, len: usize, visible_h: usize) -> (usize, usize) {
+    if len == 0 {
+        return (0, 0);
+    }
+    let selected = list.selected.min(len - 1);
+    let mut scroll = list.scroll.min(len.saturating_sub(visible_h));
+    if selected < scroll {
+        scroll = selected;
+    } else if selected >= scroll + visible_h {
+        scroll = selected + 1 - visible_h;
+    }
+    (selected, scroll)
+}
+
+pub(crate) fn catalog_list_geometry(
+    app: &App,
+    list: &CatalogListState,
+    area: Rect,
+) -> CatalogListGeometry {
+    let modal_rect = catalog_modal_rect(area);
+    let inner = inner_rect(modal_rect);
+    if inner.width == 0 || inner.height == 0 {
+        return CatalogListGeometry {
+            modal_rect,
+            tabs: Vec::new(),
+            items: Vec::new(),
+            buttons: Vec::new(),
+        };
+    }
+
+    let top_rect = Rect::new(inner.x, inner.y, inner.width, 1);
+    let tabs = layout_button_row(top_rect, CATALOG_TABS_SPEC);
+
+    let buttons = if inner.height >= 2 {
+        let bottom_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+        layout_button_row(bottom_rect, CATALOG_LIST_BUTTONS_SPEC)
+    } else {
+        Vec::new()
+    };
+
+    let mut items = Vec::new();
+    if inner.height >= 3 {
+        let middle_rect = Rect::new(inner.x, inner.y + 1, inner.width, inner.height - 2);
+        let len = match list.tab {
+            CatalogTab::Roles => app.roles.len(),
+            CatalogTab::Agents => app.agents.len(),
+            CatalogTab::McpServers => app.mcp_servers.len(),
+            CatalogTab::Inference => app.inference.len(),
+        };
+        if len > 0 {
+            let visible_h = usize::from(middle_rect.height).max(1);
+            let (_, scroll) = catalog_list_scroll(list, len, visible_h);
+            for row_offset in 0..visible_h {
+                let item_idx = scroll + row_offset;
+                if item_idx >= len {
+                    break;
+                }
+                let row_y = middle_rect
+                    .y
+                    .saturating_add(u16::try_from(row_offset).unwrap_or(0));
+                items.push((
+                    item_idx,
+                    Rect::new(middle_rect.x, row_y, middle_rect.width, 1),
+                ));
+            }
+        }
+    }
+
+    CatalogListGeometry {
+        modal_rect,
+        tabs,
+        items,
+        buttons,
+    }
+}
+
 fn render_catalog_list_modal(
     frame: &mut Frame,
     app: &App,
@@ -1313,14 +1529,8 @@ fn render_catalog_list_modal(
     let highlight = theme.highlight().bg(theme.panel_bg());
 
     // Top inner row: tabs [Roles] [Agents] [MCP] [Inference]
-    let tabs = [
-        (CatalogTab::Roles, "[Roles]"),
-        (CatalogTab::Agents, "[Agents]"),
-        (CatalogTab::McpServers, "[MCP]"),
-        (CatalogTab::Inference, "[Inference]"),
-    ];
-    let mut tab_spans = Vec::with_capacity(tabs.len() * 2);
-    for (idx, (tab, label)) in tabs.into_iter().enumerate() {
+    let mut tab_spans = Vec::with_capacity(CATALOG_TABS_SPEC.len() * 2);
+    for (idx, &(tab, label)) in CATALOG_TABS_SPEC.iter().enumerate() {
         if idx > 0 {
             tab_spans.push(Span::styled(" ", primary));
         }
@@ -1341,7 +1551,7 @@ fn render_catalog_list_modal(
     let bottom_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            "[+ Add] [Edit] [Remove] [Back]",
+            join_button_labels(CATALOG_LIST_BUTTONS_SPEC),
             dim,
         )))
         .style(dim),
@@ -1409,13 +1619,7 @@ fn render_catalog_list_modal(
         lines.push(Line::from(Span::styled("(none)", dim)));
     } else {
         let visible_h = usize::from(middle_rect.height).max(1);
-        let selected = list.selected.min(entries.len() - 1);
-        let mut scroll = list.scroll.min(entries.len().saturating_sub(visible_h));
-        if selected < scroll {
-            scroll = selected;
-        } else if selected >= scroll + visible_h {
-            scroll = selected + 1 - visible_h;
-        }
+        let (selected, scroll) = catalog_list_scroll(list, entries.len(), visible_h);
         for (idx, entry) in entries.iter().enumerate().skip(scroll).take(visible_h) {
             if idx == selected {
                 lines.push(Line::from(Span::styled(format!("> {entry}"), highlight)));
@@ -1428,49 +1632,16 @@ fn render_catalog_list_modal(
     frame.render_widget(Paragraph::new(lines).style(primary), middle_rect);
 }
 
-fn render_catalog_form_modal(
-    frame: &mut Frame,
+fn catalog_form_lines_and_scroll(
     form: &CatalogFormState,
-    modal_rect: Rect,
+    middle_rect: Rect,
     theme: &Theme,
-) {
+) -> (Vec<Line<'static>>, usize, u16) {
     let is_edit = form.editing_id.is_some();
-    let title = match (&form.kind, is_edit) {
-        (CatalogFormKind::Role { .. }, false) => " Add Role ",
-        (CatalogFormKind::Role { .. }, true) => " Edit Role ",
-        (CatalogFormKind::Agent { .. }, false) => " Add Agent ",
-        (CatalogFormKind::Agent { .. }, true) => " Edit Agent ",
-        (CatalogFormKind::McpServer { .. }, false) => " Add MCP Server ",
-        (CatalogFormKind::McpServer { .. }, true) => " Edit MCP Server ",
-        (CatalogFormKind::Inference { .. }, false) => " Add Inference ",
-        (CatalogFormKind::Inference { .. }, true) => " Edit Inference ",
-    };
-    let block = theme.focused_block().title(title);
-    let inner = block.inner(modal_rect);
-    frame.render_widget(block, modal_rect);
-
-    if inner.width == 0 || inner.height == 0 {
-        return;
-    }
-
     let primary = Style::default().fg(theme.primary()).bg(theme.panel_bg());
     let dim = Style::default().fg(theme.dim()).bg(theme.panel_bg());
     let highlight = theme.highlight().bg(theme.panel_bg());
     let alert = Style::default().fg(theme.alert()).bg(theme.panel_bg());
-
-    if inner.height >= 2 {
-        let bottom_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled("[Save] [Next] [Cancel]", dim))).style(dim),
-            bottom_rect,
-        );
-    }
-
-    let middle_h = inner.height.saturating_sub(1);
-    if middle_h == 0 {
-        return;
-    }
-    let middle_rect = Rect::new(inner.x, inner.y, inner.width, middle_h);
 
     // Collect (label, display_value, is_enum_or_bool) for each visible field.
     let field_entries: Vec<(&str, String, bool)> = match &form.kind {
@@ -1661,6 +1832,7 @@ fn render_catalog_form_modal(
         }
     };
 
+    let field_count = field_entries.len();
     let show_guardrail = matches!(
         form.kind,
         CatalogFormKind::Agent {
@@ -1669,7 +1841,7 @@ fn render_catalog_form_modal(
         }
     );
     let mut lines = Vec::with_capacity(
-        field_entries.len() + usize::from(show_guardrail) + usize::from(form.error.is_some()),
+        field_count + usize::from(show_guardrail) + usize::from(form.error.is_some()),
     );
     for (idx, (label, value, is_choice)) in field_entries.iter().enumerate() {
         let is_locked = idx == 0 && is_edit;
@@ -1716,6 +1888,124 @@ fn render_catalog_form_modal(
         .wrap(Wrap { trim: false })
         .line_count(middle_rect.width);
     let scroll = u16::try_from(target_rows.saturating_sub(middle_height)).unwrap_or(u16::MAX);
+
+    (lines, field_count, scroll)
+}
+
+pub(crate) fn catalog_form_geometry(
+    form: &CatalogFormState,
+    area: Rect,
+    theme: &Theme,
+) -> CatalogFormGeometry {
+    let modal_rect = catalog_modal_rect(area);
+    let inner = inner_rect(modal_rect);
+    if inner.width == 0 || inner.height == 0 {
+        return CatalogFormGeometry {
+            modal_rect,
+            fields: Vec::new(),
+            buttons: Vec::new(),
+        };
+    }
+
+    let buttons = if inner.height >= 2 {
+        let bottom_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+        layout_button_row(bottom_rect, CATALOG_FORM_BUTTONS_SPEC)
+    } else {
+        Vec::new()
+    };
+
+    let mut fields = Vec::new();
+    let middle_h = inner.height.saturating_sub(1);
+    if middle_h > 0 {
+        let middle_rect = Rect::new(inner.x, inner.y, inner.width, middle_h);
+        let (lines, field_count, scroll) = catalog_form_lines_and_scroll(form, middle_rect, theme);
+        let scroll_usize = usize::from(scroll);
+        let middle_height = usize::from(middle_rect.height);
+        let is_edit = form.editing_id.is_some();
+
+        let mut row_cursor = 0usize;
+        for (idx, line) in lines.iter().take(field_count).enumerate() {
+            let line_rows = Paragraph::new(vec![line.clone()])
+                .wrap(Wrap { trim: false })
+                .line_count(middle_rect.width);
+            let field_start = row_cursor;
+            let field_end = row_cursor.saturating_add(line_rows);
+            row_cursor = field_end;
+
+            if idx == 0 && is_edit {
+                continue;
+            }
+            let vis_start = field_start.max(scroll_usize);
+            let vis_end = field_end.min(scroll_usize.saturating_add(middle_height));
+            if vis_start < vis_end {
+                let rel_y = u16::try_from(vis_start - scroll_usize).unwrap_or(0);
+                let vis_h = u16::try_from(vis_end - vis_start).unwrap_or(0);
+                fields.push((
+                    idx,
+                    Rect::new(
+                        middle_rect.x,
+                        middle_rect.y.saturating_add(rel_y),
+                        middle_rect.width,
+                        vis_h,
+                    ),
+                ));
+            }
+        }
+    }
+
+    CatalogFormGeometry {
+        modal_rect,
+        fields,
+        buttons,
+    }
+}
+
+fn render_catalog_form_modal(
+    frame: &mut Frame,
+    form: &CatalogFormState,
+    modal_rect: Rect,
+    theme: &Theme,
+) {
+    let is_edit = form.editing_id.is_some();
+    let title = match (&form.kind, is_edit) {
+        (CatalogFormKind::Role { .. }, false) => " Add Role ",
+        (CatalogFormKind::Role { .. }, true) => " Edit Role ",
+        (CatalogFormKind::Agent { .. }, false) => " Add Agent ",
+        (CatalogFormKind::Agent { .. }, true) => " Edit Agent ",
+        (CatalogFormKind::McpServer { .. }, false) => " Add MCP Server ",
+        (CatalogFormKind::McpServer { .. }, true) => " Edit MCP Server ",
+        (CatalogFormKind::Inference { .. }, false) => " Add Inference ",
+        (CatalogFormKind::Inference { .. }, true) => " Edit Inference ",
+    };
+    let block = theme.focused_block().title(title);
+    let inner = block.inner(modal_rect);
+    frame.render_widget(block, modal_rect);
+
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
+
+    let primary = Style::default().fg(theme.primary()).bg(theme.panel_bg());
+    let dim = Style::default().fg(theme.dim()).bg(theme.panel_bg());
+
+    if inner.height >= 2 {
+        let bottom_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                join_button_labels(CATALOG_FORM_BUTTONS_SPEC),
+                dim,
+            )))
+            .style(dim),
+            bottom_rect,
+        );
+    }
+
+    let middle_h = inner.height.saturating_sub(1);
+    if middle_h == 0 {
+        return;
+    }
+    let middle_rect = Rect::new(inner.x, inner.y, inner.width, middle_h);
+    let (lines, _, scroll) = catalog_form_lines_and_scroll(form, middle_rect, theme);
 
     let widget = Paragraph::new(lines)
         .style(primary)
@@ -3179,6 +3469,192 @@ mod tests {
         assert!(
             !outside_mcp.contains("must both be set"),
             "MCP error text escaped catalog_modal_rect:\n{outside_mcp}"
+        );
+    }
+
+    #[test]
+    fn catalog_modals_sanitize_ansi_controls_and_wrap_long_fields_at_80x24() {
+        let payload = "\x1b[31mevil\x1b[0m\t\x07\u{009b}2J\x1b]0;title\x07ok";
+        let long_tail = format!("{}TAIL_MARK", "x".repeat(191));
+        assert_eq!(long_tail.len(), 200);
+
+        let area = Rect::new(0, 0, 80, 24);
+        let modal_rect = catalog_modal_rect(area);
+
+        let assert_no_control_chars = |buf: &Buffer, label: &str| {
+            for y in 0..buf.area().height {
+                for x in 0..buf.area().width {
+                    for ch in buf[(x, y)].symbol().chars() {
+                        assert!(
+                            ch != '\x1b'
+                                && ch != '\r'
+                                && ch != '\t'
+                                && ch >= '\x20'
+                                && ch != '\x7f'
+                                && !('\u{0080}'..='\u{009f}').contains(&ch),
+                            "{label}: control char {ch:?} leaked at ({x}, {y})"
+                        );
+                    }
+                }
+            }
+        };
+
+        let mut app = test_app();
+        app.roles = vec![RoleConfig {
+            role_id: format!("role-{payload}"),
+            display_name: format!("Role {payload}"),
+            kind: RoleKind::Implementer,
+            allowed_mcp_tools: vec![payload.into()],
+            skills: vec![payload.into()],
+            rules_file: payload.into(),
+        }];
+        app.agents = vec![AgentConfig {
+            agent_id: format!("agent-{payload}"),
+            display_name: format!("Agent {payload}"),
+            backend: AgentBackend::LocalModel {
+                inference_id: format!("inf-{payload}"),
+                model: format!("model-{payload}"),
+                temperature: 0.1,
+                max_context_tokens: 32_768,
+            },
+        }];
+        app.mcp_servers = vec![McpServerConfig {
+            server_id: format!("mcp-{payload}"),
+            transport: McpTransportConfig::Stdio {
+                command: "mcp-cmd".into(),
+                args: vec![payload.into()],
+            },
+            write_tools: Vec::new(),
+        }];
+        app.inference = vec![orrery_core::config::InferenceConfig {
+            inference_id: format!("inf-{payload}"),
+            endpoint_url: format!("http://127.0.0.1:8080/{payload}"),
+            mode: orrery_core::config::InferenceMode::Single,
+            lifecycle: orrery_core::config::InferenceLifecycle::External,
+            unload_after_stage: false,
+            startup_timeout_secs: 60,
+        }];
+
+        // 1. CatalogList across all 4 tabs
+        for tab in [
+            CatalogTab::Roles,
+            CatalogTab::Agents,
+            CatalogTab::McpServers,
+            CatalogTab::Inference,
+        ] {
+            app.modal = Modal::CatalogList(CatalogListState {
+                tab,
+                selected: 0,
+                scroll: 0,
+            });
+            let (buf, _) = draw_app(&app, area.width, area.height);
+            assert_no_control_chars(&buf, &format!("CatalogList({tab:?})"));
+        }
+
+        // 2. All 4 CatalogForm kinds with ANSI payloads and 200-char focused fields ending in TAIL_MARK
+        let forms: [(&str, CatalogFormState); 4] = [
+            (
+                "Role",
+                CatalogFormState {
+                    editing_id: None,
+                    focused_field: 5,
+                    error: None,
+                    kind: CatalogFormKind::Role {
+                        role_id: payload.into(),
+                        display_name: payload.into(),
+                        kind: RoleKind::Implementer,
+                        allowed_mcp_tools: payload.into(),
+                        skills: payload.into(),
+                        rules_markdown: format!("{payload}{long_tail}"),
+                    },
+                },
+            ),
+            (
+                "Inference",
+                CatalogFormState {
+                    editing_id: None,
+                    focused_field: 1,
+                    error: None,
+                    kind: CatalogFormKind::Inference {
+                        inference_id: payload.into(),
+                        endpoint_url: format!("{payload}{long_tail}"),
+                        mode: orrery_core::config::InferenceMode::Single,
+                        lifecycle_kind: InferenceLifecycleKind::External,
+                        container_name: String::new(),
+                        compose_file: String::new(),
+                        compose_service: String::new(),
+                        unload_after_stage: false,
+                        startup_timeout_secs: "60".into(),
+                    },
+                },
+            ),
+            (
+                "Agent",
+                CatalogFormState {
+                    editing_id: None,
+                    focused_field: 4,
+                    error: None,
+                    kind: CatalogFormKind::Agent {
+                        agent_id: payload.into(),
+                        display_name: payload.into(),
+                        backend_kind: AgentBackendKind::LocalModel,
+                        inference_id: payload.into(),
+                        endpoint_url: String::new(),
+                        model: format!("{payload}{long_tail}"),
+                        temperature: "0.1".into(),
+                        max_context_tokens: "32768".into(),
+                        image: String::new(),
+                        command: String::new(),
+                        workspace_mount: WorkspaceMount::None,
+                        memory_limit_mb: "4096".into(),
+                        timeout_secs: "1800".into(),
+                        secret_env: String::new(),
+                        keychain_service: String::new(),
+                        keychain_account: String::new(),
+                    },
+                },
+            ),
+            (
+                "McpServer",
+                CatalogFormState {
+                    editing_id: None,
+                    focused_field: 3,
+                    error: None,
+                    kind: CatalogFormKind::McpServer {
+                        server_id: payload.into(),
+                        transport_kind: McpTransportKind::Stdio,
+                        command: payload.into(),
+                        args: format!("{payload}{long_tail}"),
+                        endpoint_url: String::new(),
+                        keychain_service: String::new(),
+                        keychain_account: String::new(),
+                        write_tools: payload.into(),
+                    },
+                },
+            ),
+        ];
+
+        for (label, form) in forms {
+            app.modal = Modal::CatalogForm(Box::new(form));
+            let (buf, _) = draw_app(&app, area.width, area.height);
+            assert_no_control_chars(&buf, &format!("CatalogForm({label})"));
+            let inner_text = rect_text(&buf, inner_rect(modal_rect));
+            let unwrapped: String = inner_text.lines().map(str::trim_end).collect();
+            assert!(
+                inner_text.contains("TAIL_MARK") || unwrapped.contains("TAIL_MARK"),
+                "expected TAIL_MARK inside catalog_modal_rect for {label}:\n{inner_text}"
+            );
+        }
+
+        // 3. Help modal documents r/a/m/i (Settings) and modal_scroll_max at 200x60 remains 0
+        app.modal = Modal::Help;
+        assert_eq!(modal_scroll_max(&app, Rect::new(0, 0, 200, 60)), 0);
+        let (help_buf, _) = draw_app(&app, 200, 60);
+        assert_no_control_chars(&help_buf, "Help");
+        let help_text = rect_text(&help_buf, centered_modal_rect(Rect::new(0, 0, 200, 60)));
+        assert!(
+            help_text.contains("r/a/m/i (Settings)"),
+            "expected 'r/a/m/i (Settings)' in Help modal:\n{help_text}"
         );
     }
 }

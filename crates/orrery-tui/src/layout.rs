@@ -80,7 +80,7 @@ pub(crate) fn inner_rect(rect: Rect) -> Rect {
     Rect::new(rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2)
 }
 
-fn contains(rect: Rect, col: u16, row: u16) -> bool {
+pub(crate) fn contains(rect: Rect, col: u16, row: u16) -> bool {
     rect.width > 0
         && rect.height > 0
         && col >= rect.x
@@ -242,6 +242,21 @@ impl UiLayoutRegions {
             footer_items,
             stage_columns,
         }
+    }
+
+    pub fn viewport(&self) -> Option<Rect> {
+        if self.too_small {
+            return None;
+        }
+        Some(Rect::new(
+            self.header.x,
+            self.header.y,
+            self.header.width,
+            self.footer_menu
+                .y
+                .saturating_add(self.footer_menu.height)
+                .saturating_sub(self.header.y),
+        ))
     }
 
     pub fn region_at(&self, col: u16, row: u16) -> Option<UiRegion> {
