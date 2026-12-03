@@ -1,0 +1,20 @@
+schema_version = 2
+
+[item]
+id = "TASK-0173"
+type = "task"
+title = "Pin CatalogForm error banner above [Save] [Next] [Cancel] so focused top fields stay visible and clickable at 80×24 (BUG-0093)"
+status = "open"
+severity = "medium"
+scope_ref = "orrery_tui"
+created_at = "2026-12-03T13:47:24Z"
+updated_at = "2026-12-03T13:47:24Z"
+source_ref = "STEP 240"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

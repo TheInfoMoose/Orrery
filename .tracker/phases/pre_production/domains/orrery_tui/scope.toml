@@ -461,3 +461,17 @@ title = "Add Settings/catalog modal mouse hit-testing, Help modal catalog entry,
 status = "closed"
 severity = "medium"
 created_at = "2026-12-03T02:20:36Z"
+
+[[items.tasks]]
+id = "TASK-0172"
+title = "Reconcile post-save CatalogList.selected after sorted disk reload (BUG-0092) and reopen CatalogForm with form.error on bridge save/compose failure (BUG-0094)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-03T13:47:24Z"
+
+[[items.tasks]]
+id = "TASK-0173"
+title = "Pin CatalogForm error banner above [Save] [Next] [Cancel] so focused top fields stay visible and clickable at 80×24 (BUG-0093)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-03T13:47:24Z"

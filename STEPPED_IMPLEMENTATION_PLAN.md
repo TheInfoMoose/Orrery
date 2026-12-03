@@ -21,13 +21,13 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 **How to read this:** work goes strictly top to bottom through **Up Next**, one step at a time. Step numbers are permanent: spec §3.1 and §3.2 name steps by number (reconciled in Phase AJ), and `acceptance_fixture_counts_plan_steps` validates structural invariants of `### STEP ` headings in this file (`>= 223` baseline floor, contiguous `1..=plan.steps.len()`, matching IDs, non-empty bodies, and `completed_ids` membership). Never remove or renumber an existing step heading. A step whose "Waits on" names an Open Question or a **[USER]** action doesn't start until that's resolved.
 
 **Who runs what (phased workflow, since 2026-11-20; Steps 1–124 ran under the hybrid workflow):**
-- **Hydrogen (`project-plan` / `phase-plan` / `phase-review`, fresh session per role):** plans the roadmap (`project-plan`), writes one phase at a time as behavior/interface/test contract steps with real-dependency `PRE_GATE`s (`phase-plan`, never pre-writing function bodies), and runs an independent code-first review at phase end (`phase-review`).
-- **Hydrogen (`hydrogen-orchestrator`) or Orrery (`gemini-phased` profile):** runs the phase. For each step it runs `neb start`, `scripts/phased-step.sh start`, dispatches Neon, runs `scripts/phased-step.sh check`, inspects the diff, and commits with `scripts/phased-step.sh commit`. Failures are corrected, amended (`.phased/amendments/`, bounded by the script), or deferred (`scripts/phased-step.sh defer`). Nothing failing is committed.
-- **Neon (`neon-coder` / `phase-issue`, fresh session):** executes one contract step from its step block **in this file** (`### STEP <N>:`), choosing the implementation internals inside `ALLOWED_FILES`. It never commits, never edits this file, and never edits the forbidden paths. It files bugs and scope lapses as **pending** neb items. Mid-phase stopped/deferred steps are unblocked in a fresh Neon `phase-issue` session.
+- **`Neon High` (`project-plan` / `phase-plan` / `phase-review` / `phase-issue`, fresh session per role; `Carbon` only for complex steps, architectural escalations, or `--profile high-assurance`):** plans the roadmap (`project-plan`), writes one phase at a time as behavior/interface/test contract steps with real-dependency `PRE_GATE`s (`phase-plan`, never pre-writing function bodies), unblocks stopped/deferred steps mid-phase (`phase-issue`), and runs an independent blind code-first + contract review at phase end (`phase-review`).
+- **`Hydrogen` (`hydrogen-orchestrator`) or Orrery (`gemini-phased` profile):** mechanical intra-phase step dispatch and checklist validation only. For each step it runs `neb start`, `scripts/phased-step.sh start`, dispatches Neon (escalating via `--high` on `/boost` or Strike-1 retry), runs `scripts/phased-step.sh check`, inspects the diff, and commits with `scripts/phased-step.sh commit`. Failures are corrected, amended (`.phased/amendments/`, bounded by the script), or deferred (`scripts/phased-step.sh defer`). Nothing failing is committed.
+- **`Neon Medium` (`/goal`) → `Neon High` (`/boost` or Strike-1 retry) (`neon-coder`, fresh session):** executes one contract step from its step block **in this file** (`### STEP <N>:`), choosing the implementation internals inside `ALLOWED_FILES`. It never commits, never edits this file, and never edits the forbidden paths. It files bugs and scope lapses as **pending** neb items.
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose `PRE_GATE` then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
-- **The operator** approves each phase, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
+- **The operator** approves each phase and review triage, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase AI):** Harden `ConfigStore` subdirectory containment (`BUG-0090`), theme directory parity (`BUG-0091`), and catalog validation/loading helpers in `orrery-core`, then add interactive TUI catalog add/edit/remove flows for all four catalog kinds (roles, agents, MCP servers, and inference servers, `FEAT-0001`) with atomic persistence, concurrent-edit preservation, running-workflow edit locking, failure rollback, OS keychain `(service, account)` secret references only, narrowest-viewport (`80×24`) + ANSI/C0/C1 safe rendering, mouse hit-testing, and full `tui_action_parity`.
+**Phase goal (Phase AI2):** Resolve all three Phase AI TUI catalog review findings (`BUG-0092`, `BUG-0093`, `BUG-0094`): reconcile `CatalogList.selected` to the saved item's index after `restore_catalog_from_disk` sorted reload, reopen `Modal::CatalogForm` with `form.error` and preserved typed inputs when bridge `Save*` or `resolve_compose_file` fails (or is blocked while running), and pin the `CatalogForm` error banner above `[Save] [Next] [Cancel]` so focused top fields remain visible and mouse-clickable at `80×24`.
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -37,11 +37,8 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 234** | `/goal` | Harden `ConfigStore` subdirectory containment (`BUG-0090`), skip non-regular `themes/*.ron` dirs in `read_theme_file` (`BUG-0091`), and add role embedded-secret validation, `parse_write_tool_spec`, and `load_inference_catalog` (`FEAT-0001`) | `crates/orrery-core/src/config.rs` | — |
-| 2 | **STEP 235** | `/boost` | Add `App` catalog state, 8 catalog `AppAction` variants, bridge atomic persistence/rollback/edit-lock/`disk_stamp` refresh, and CLI `tui_action_parity` (`FEAT-0001`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs`, `crates/orrery-cli/src/commands.rs` | — |
-| 3 | **STEP 236** | `/boost` | Add `Modal::CatalogList` and `Modal::CatalogForm` state, validation, keyboard flows, and rendering for roles and inference (`FEAT-0001`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` | — |
-| 4 | **STEP 237** | `/boost` | Add `Modal::CatalogForm` flows, quote-aware arg round-tripping, keychain-reference validation, and rendering for agents and MCP servers (`FEAT-0001`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` | — |
-| 5 | **STEP 238** | `/goal` | Add Settings/catalog modal mouse hit-testing, Help modal catalog entry, and `80×24` / long-text / ANSI-sanitization verification (`FEAT-0001`) | `crates/orrery-tui/src/layout.rs`, `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` | — |
+| 1 | **STEP 239** | `/goal` | Reconcile post-save `CatalogList.selected` after sorted disk reload (`BUG-0092`) and reopen `CatalogForm` with `form.error` on bridge save/compose failure (`BUG-0094`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` | — |
+| 2 | **STEP 240** | `/goal` | Pin `CatalogForm` error banner above `[Save] [Next] [Cancel]` so focused top fields stay visible and clickable at `80×24` (`BUG-0093`) | `crates/orrery-tui/src/widgets.rs` | — |
 
 ### Completed
 
@@ -284,6 +281,11 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 231** | **COMPLETED** (2026-12-02, phased via Orrery: host `check` PASS, commit `2ef83eb`; phase review PASS with follow-ups `BUG-0084`, `BUG-0088`, `BUG-0089`) | `/boost` | Wire TUI Settings theme picker, `AppAction::SetTheme`, bridge persistence/reload/rollback/hot-reload, and `tui_action_parity` | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/bridge.rs`, `crates/orrery-cli/src/commands.rs` |
 | **STEP 232** | **COMPLETED** (2026-12-02, phased via Orrery: host `check` PASS, commit `be3c7e0`; phase review PASS with follow-ups `BUG-0090`, `BUG-0091`) | `/goal` | Filter non-regular entries in `sorted_entries_with_ext` (`BUG-0085`), anchor `read_theme_file` to `themes/` (`BUG-0086`), and reject ANSI/control-only `compact_header` (`BUG-0087`) | `crates/orrery-core/src/config.rs`, `crates/orrery-core/src/theme.rs` |
 | **STEP 233** | **COMPLETED** (2026-12-02, phased via Orrery: host `check` PASS, commit `485709d`; phase review PASS) | `/goal` | Refresh `disk_stamp` on idle `AppAction::SetTheme` (`BUG-0084`), skip refresh when running task blocks edits/refresh (`BUG-0073`), update Settings title (`BUG-0088`), and preserve `list_themes` warnings (`BUG-0089`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs`, `crates/orrery-tui/src/widgets.rs` |
+| **STEP 234** | **COMPLETED** (2026-12-03, phased via Orrery: host `check` PASS, commit `0748ec7`; phase review PASS) | `/goal` | Harden `ConfigStore` subdirectory containment (`BUG-0090`), skip non-regular `themes/*.ron` dirs in `read_theme_file` (`BUG-0091`), and add role embedded-secret validation, `parse_write_tool_spec`, and `load_inference_catalog` (`FEAT-0001`) | `crates/orrery-core/src/config.rs` |
+| **STEP 235** | **COMPLETED** (2026-12-03, phased via Orrery: host `check` PASS, commit `175c98c`; phase review PASS with follow-ups `BUG-0092`, `BUG-0094`) | `/boost` | Add `App` catalog state, 8 catalog `AppAction` variants, bridge atomic persistence/rollback/edit-lock/`disk_stamp` refresh, and CLI `tui_action_parity` (`FEAT-0001`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs`, `crates/orrery-cli/src/commands.rs` |
+| **STEP 236** | **COMPLETED** (2026-12-03, phased via Orrery: host `check` PASS, commit `5007071`; phase review PASS, benign deviation `"__orrery_hooks"` ratified, follow-ups `BUG-0092`, `BUG-0093`, `BUG-0094`) | `/boost` | Add `Modal::CatalogList` and `Modal::CatalogForm` state, validation, keyboard flows, and rendering for roles and inference (`FEAT-0001`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` |
+| **STEP 237** | **COMPLETED** (2026-12-03, phased via Orrery: host `check` PASS, commit `0e71470`; phase review PASS with backlog `BUG-0095`) | `/boost` | Add `Modal::CatalogForm` flows, quote-aware arg round-tripping, keychain-reference validation, and rendering for agents and MCP servers (`FEAT-0001`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` |
+| **STEP 238** | **COMPLETED** (2026-12-03, phased via Orrery: host `check` PASS, commit `55abd3f`; phase review PASS with follow-up `BUG-0093`) | `/goal` | Add Settings/catalog modal mouse hit-testing, Help modal catalog entry, and `80×24` / long-text / ANSI-sanitization verification (`FEAT-0001`) | `crates/orrery-tui/src/layout.rs`, `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` |
 
 ### Future phases
 
@@ -425,6 +427,17 @@ Outlines only (goal, done criteria, and step titles). Full contract step blocks 
   - Add phased-run amendment path (`TASK-0084`) and harden TOML error handling (`TASK-0090`) in `scripts/phased-step.sh`
   - Clean `README.md` wording, document RON themes / TUI catalog editing / §9.20.5 / CI / phased amendments, and add automated doc-wording regression check (`TASK-0090`)
   - Reconcile `ORRERY_TECHNICAL_SPECIFICATION.md` drift and `.tracker/project.toml` metadata (Hydrogen/Claude planning pass at Phase AJ, `TASK-0090`)
+
+#### Phase AK — Native Phased Lifecycle Orchestration
+- **Goal:** Integrate the end-to-end phased development lifecycle (`project-plan`, `phase-plan`, HITL Gate 1, step execution, `phase-issue`, segregated blind/contract `phase-review`, and HITL Gate 2 triage) natively into `orrery-core`, `orrery-tui`, and `orrery-cli`, replacing external wrapper orchestration while preserving `.orrery/phase.toml`, `.tracker/`, and `.rocket/` compatibility.
+- **Done when:** `orrery-core` implements the Argon 6-tag contract linter (`STEP_ID`, `SCOPE_LOCK`, `PRE_GATE`, `MUTATION_SPEC`, `POST_GATE`, `HALT_INVARIANT`, non-empty `Drops:`), `rktb audit --strict` pre-staging checks, AGY role-tier validation (`gemini-4-neon-high` baseline for planning, review, and issue roles; `gemini-4-carbon-medium`/`gemini-4-carbon-high` for complex steps or escalations; rejecting weaker models on plan/review roles unless overridden), deterministic staging (`neb plan import --write` -> `scripts/phased-step.sh new-phase` -> `orrery ingest`), exit-code disambiguation (`AwaitingOperator` vs `DeferLimitReached` vs `Deferred`), two-process `ReviewBlind` + `ReviewContract` execution with `seal_sha256` verification above `<!-- SEALED: Independent pass locked -->`, and pre-Gate-2 `.tracker/` mutation checks; `orrery-tui` adds interactive Gate 1 plan approval, Gate 2 Finding Triage Cards (`[next-phase | backlog | drop]`), blind-seal status, and `phase-issue` resume controls; `orrery-cli` exposes parity subcommands for linting, staging, blind-sealed review, and HITL triage.
+- **Regression catches:** Automated tests verify malformed Argon contracts fail before staging, weak models on plan/review roles are rejected unless explicitly overridden, blind-seal hash tampering or pre-Gate-2 `.tracker/` mutations abort `ReviewContract`, exit `3`/`4` status disambiguation routes deferred stops to a fresh `gemini-4-neon-high` `phase-issue` session, `tui_action_parity` covers all new Gate 1/Gate 2 TUI actions, and `acceptance_fixture_counts_plan_steps` plus the Phase AJ doc-wording check remain green.
+- **Step titles:**
+  - Step-heading count for Phase AK
+  - Add Argon contract linter, AGY role-tier validation, and `rktb audit --strict` pre-staging gate in `orrery-core`
+  - Add phased lifecycle state machine, deterministic staging, exit-code disambiguation, and two-process SHA-256 blind-seal verification in `orrery-core`
+  - Add HITL Gate 1 plan approval, Gate 2 Finding Triage Card workflows, and blind-seal status views in `orrery-tui`
+  - Add native phased lifecycle CLI subcommands, `tui_action_parity`, and end-to-end mock-runner integration tests in `orrery-cli`
 
 ### Open Questions
 
@@ -13955,6 +13968,122 @@ Tests:
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'pub fn viewport(&self)' crates/orrery-tui/src/layout.rs && grep -Fq 'fn catalog_mouse_clicks_and_wheel_navigate_settings_list_and_form' crates/orrery-tui/src/app.rs && grep -Fq 'fn catalog_modals_sanitize_ansi_controls_and_wrap_long_fields_at_80x24' crates/orrery-tui/src/widgets.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 239: Reconcile Post-Save Catalog Selection & Reopen CatalogForm on Bridge Failure (`BUG-0092`, `BUG-0094`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 239: Reconcile `CatalogList.selected` to the saved item ID after `restore_catalog_from_disk` sorted reload (`BUG-0092`) and restore `Modal::CatalogForm` with `form.error` and preserved inputs when bridge `Save*` or `resolve_compose_file` fails (`BUG-0094`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/app.rs
+  - crates/orrery-tui/src/bridge.rs
+READ_ONLY_REFS:
+  - crates/orrery-tui/src/app.rs:576-600 (Modal)
+  - crates/orrery-tui/src/app.rs:640-728 (App, App::new)
+  - crates/orrery-tui/src/app.rs:2440-2831 (set_catalog_form_error, submit_catalog_form)
+  - crates/orrery-tui/src/bridge.rs:426-524 (restore_catalog_from_disk, handle_catalog_action)
+  - crates/orrery-tui/src/bridge.rs:1260-1286 (run_event_loop_with_poll_interval action dispatch)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change `AppAction` variants, `Modal` variants, or `App`'s optimistic transition to `Modal::CatalogList` on valid `submit_catalog_form()` (pure `app::tests::*` tests rely on it). Do not touch `crates/orrery-core` or `crates/orrery-cli`.
+
+[PRE_GATE]
+grep -Fq 'fn handle_catalog_action' crates/orrery-tui/src/bridge.rs && grep -Fq 'fn submit_catalog_form' crates/orrery-tui/src/app.rs
+
+[MUTATION_SPEC]
+Goal: Saving any catalog item (role, agent, MCP server, or inference server) through the TUI leaves `Modal::CatalogList` selecting that exact saved item after sorted disk reload (`BUG-0092`), and any bridge-side persistence failure, `resolve_compose_file` failure, or running-task edit-lock race reopens `Modal::CatalogForm` with all typed inputs intact and `form.error = Some(...)` instead of discarding the form (`BUG-0094`).
+
+Contract & Behavior:
+  1. Pending catalog form snapshot in `crates/orrery-tui/src/app.rs`:
+     - Add a crate-internal field `pub(crate) pending_catalog_form: Option<CatalogFormState>` on `App` (initialized to `None` in `App::new`).
+     - In `submit_catalog_form`, when `App`-side validation passes for any of the 4 `CatalogFormKind` variants (`Role`, `Agent`, `McpServer`, `Inference`), snapshot a clone of the submitted `CatalogFormState` (with `error: None`) into `self.pending_catalog_form = Some(...)` before setting `self.modal = Modal::CatalogList(...)` and emitting the `AppAction::Save*` action.
+     - Clear `self.pending_catalog_form = None` on non-save modal transitions (`Esc`, opening a new `CatalogForm`, switching `CatalogList` tabs, removing an item, or closing modals) so no stale form snapshot can leak into a later action.
+  2. Post-save selection reconciliation, list clamping, and form rollback in `crates/orrery-tui/src/bridge.rs`:
+     - In `EngineController::restore_catalog_from_disk(&self, app: &mut App)`: after reloading `roles`, `agents`, `mcp_servers`, `inference`, and `catalog_sources`, if `app.modal` is `Modal::CatalogList(list)`, clamp `list.selected` to `len.saturating_sub(1)` (or `0` when `len == 0`) and clamp `list.scroll` to `0` when `len == 0` or `list.scroll.min(list.selected)` otherwise.
+     - In `EngineController::handle_catalog_action(&self, action: &AppAction, app: &mut App) -> Result<bool>`:
+       - Consume any pending form snapshot via `let pending_form = app.pending_catalog_form.take();`.
+       - When `self.has_running_task()` is `true`: call `self.restore_catalog_from_disk(app)`, set `app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into())`, and if `action` is a `Save*` variant and `let Some(mut form) = pending_form`, set `form.error = Some(EDIT_BLOCKED_WHILE_RUNNING.into())` and restore `app.modal = Modal::CatalogForm(Box::new(form))`; return `Ok(false)`.
+       - When persistence returns `Ok(status_msg)`: call `self.restore_catalog_from_disk(app)`. For `SaveRole { role, .. }`, `SaveAgent(agent)`, `SaveMcpServer(server)`, and `SaveInference(inf)`, if `app.modal` is `Modal::CatalogList(list)` on the matching `CatalogTab`, locate the saved item's ID in the reloaded collection (`app.roles`, `app.agents`, `app.mcp_servers`, or `app.inference`) and set `list.selected = pos` and `list.scroll = list.scroll.min(pos)`. Set `app.status_message = Some(status_msg)` and return `Ok(true)`.
+       - When persistence or `resolve_compose_file` returns `Err(err)`: call `self.restore_catalog_from_disk(app)`. If `action` is a `Save*` variant and `let Some(mut form) = pending_form`, set `form.error = Some(orrery_core::render_error(&err))` and restore `app.modal = Modal::CatalogForm(Box::new(form))` (preserving every typed field, `editing_id`, and `focused_field`). Return `Err(err)` unchanged so `run_event_loop` continues mirroring the error into `app.status_message` and redrawing.
+
+Must still work:
+  - All existing `app::tests::*` (including `role_and_inference_forms_validate_and_emit_actions`, `agent_and_mcp_forms_validate_roundtrip_and_reject_secrets`, `catalog_mouse_clicks_and_wheel_navigate_settings_list_and_form`) and `bridge::tests::*` (including `catalog_actions_persist_preserve_concurrent_edits_and_refresh_stamp`, `catalog_actions_block_while_running_and_roll_back_on_save_failure`) pass unchanged.
+  - Direct `controller.handle(&AppAction::Save*, &mut app)` calls without a prior `app.handle_key_event` (`pending_catalog_form == None`) do not overwrite `app.modal` on error and still reconcile `list.selected` when `app.modal` is `Modal::CatalogList` on the matching tab.
+
+Drops: none
+
+Tests:
+  - `catalog_save_reconciles_sorted_selection_across_key_to_bridge_flow` (`crates/orrery-tui/src/bridge.rs`): load an initialized project via `load_initial_app` with default sorted roles (`"coder"`, `"orchestrator"`, `"validator"`) and agents, drive `app.handle_key_event` to open `CatalogList(Roles)` -> `'a'` -> add Role `"alpha"` (sorts before `"coder"`) -> `Enter` -> dispatch emitted `AppAction::SaveRole` through `controller.handle_action` -> assert `app.modal` is `Modal::CatalogList` on `CatalogTab::Roles` with `app.roles[list.selected].role_id == "alpha"` and pressing `'d'` emits `AppAction::RemoveRole("alpha".into())`; repeat for adding Agent `"aaa-worker"` (sorts before existing agents) via key events + `controller.handle_action` and assert `app.agents[list.selected].agent_id == "aaa-worker"`.
+  - `catalog_save_bridge_failure_reopens_form_preserving_inputs` (`crates/orrery-tui/src/bridge.rs`):
+    - Case 1 (missing compose file): drive `app.handle_key_event` to submit an `Inference` (`Lifecycle::Compose`) form with `inference_id = "bad-compose"`, `endpoint_url = "http://192.0.2.30:8080"`, `compose_file = "missing-compose.yml"`, `compose_service = "llm"`, dispatch emitted `AppAction::SaveInference` through `controller.handle_action` -> assert `Err(_)`, `app.inference` does not contain `"bad-compose"`, and `app.modal` is `Modal::CatalogForm(form)` with `form.error.is_some()` and all typed fields (`inference_id`, `endpoint_url`, `compose_file`, `compose_service`) preserved.
+    - Case 2 (`..`-traversing compose path `"../outside.yml"`): same key-to-bridge assertion confirming form stays reopened with `form.error.is_some()` and typed fields intact.
+    - Case 3 (disk write failure on `SaveRole`): pre-create directory `.orrery/roles/fail-role.toml` so atomic rename fails deterministically, submit Role `"fail-role"` with custom `display_name = "Fail Role"` and `rules_markdown = "# Keep me"` via `app.handle_key_event` -> `controller.handle_action` -> assert `Err(_)`, `app.roles` does not contain `"fail-role"`, and `app.modal` is `Modal::CatalogForm(form)` with `form.error.is_some()` and `role_id`, `display_name`, and `rules_markdown` preserved.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'pending_catalog_form' crates/orrery-tui/src/app.rs && grep -Fq 'fn catalog_save_reconciles_sorted_selection_across_key_to_bridge_flow' crates/orrery-tui/src/bridge.rs && grep -Fq 'fn catalog_save_bridge_failure_reopens_form_preserving_inputs' crates/orrery-tui/src/bridge.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 240: Pin CatalogForm Error Banner for 80×24 Top-Field Visibility & Clickability (`BUG-0093`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 240: Pin `Modal::CatalogForm`'s `form.error` banner above `[Save] [Next] [Cancel]` and scroll the fields region strictly to `form.focused_field` so top fields remain visible and mouse-clickable at `80×24` (`BUG-0093`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/widgets.rs
+READ_ONLY_REFS:
+  - crates/orrery-tui/src/widgets.rs:910-919 (catalog_modal_rect)
+  - crates/orrery-tui/src/widgets.rs:1760-2015 (catalog_form_lines_and_scroll, catalog_form_geometry, render_catalog_form_modal)
+  - crates/orrery-tui/src/app.rs:2132-2160 (handle_catalog_form_key)
+  - crates/orrery-tui/src/app.rs:3081-3129 (handle_mouse_event for Modal::CatalogForm)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change `catalog_modal_rect`, `CATALOG_FORM_BUTTONS_SPEC`, or any public signature. Do not drop `AGENT_CLI_GUARDRAIL_NOTE` rendering or ANSI/C0/C1 sanitization of `form.error`.
+
+[PRE_GATE]
+grep -Fq 'fn catalog_form_lines_and_scroll' crates/orrery-tui/src/widgets.rs && grep -Fq 'fn catalog_form_geometry' crates/orrery-tui/src/widgets.rs
+
+[MUTATION_SPEC]
+Goal: When `Modal::CatalogForm` shows a validation or persistence error (`form.error.is_some()`), the error stays pinned in a dedicated alert region above `[Save] [Next] [Cancel]` while the fields region scrolls strictly to follow `form.focused_field`, keeping top fields (including field `0`) visible and mouse-clickable at `80×24` (`BUG-0093`).
+
+Contract & Behavior:
+  1. Shared vertical split inside `inner = inner_rect(catalog_modal_rect(area))` in `crates/orrery-tui/src/widgets.rs` (used identically by `catalog_form_geometry` and `render_catalog_form_modal`):
+     - Reserve the bottom 1 row (`inner.y + inner.height - 1`, when `inner.height >= 2`) for `[Save] [Next] [Cancel]`; let `avail = inner.height.saturating_sub(1)`.
+     - When `form.error` is `Some(err)` and `avail >= 2`: format `Error: <sanitize_single_line(err)>` with alert styling (`fg = theme.alert()`, `bg = theme.panel_bg()`), measure its wrapped row count at `inner.width` (`Wrap { trim: false }`), and reserve `error_h = raw_err_rows.min(max_err_h)` rows directly above the button bar (`Rect::new(inner.x, inner.y + fields_h, inner.width, error_h)`), where `max_err_h = (avail / 2).max(1).min(avail.saturating_sub(1))` (at `80×24`, `avail == 15`, `max_err_h == 7`, guaranteeing at least 8 rows for fields while keeping 14 field rows for a 1-row error).
+     - Assign the top `fields_h = avail.saturating_sub(error_h)` rows (`Rect::new(inner.x, inner.y, inner.width, fields_h)`) to `fields_rect`.
+  2. Scrollable fields rendering and hit-test geometry in `crates/orrery-tui/src/widgets.rs`:
+     - In `catalog_form_lines_and_scroll`: build the field lines (`0..field_count`) plus optional `AGENT_CLI_GUARDRAIL_NOTE` only — do **not** append `Error: ...` into the scrollable `lines` list.
+     - Compute `scroll` strictly from `form.focused_field` against `fields_rect` (`last = form.focused_field.min(field_count.saturating_sub(1))`, wrapping `lines[..=last]` at `fields_rect.width` and saturating-subtracting `usize::from(fields_rect.height)`), regardless of `form.error`.
+     - In `render_catalog_form_modal`: render the scrollable fields `Paragraph` into `fields_rect` with `.scroll((scroll, 0))`, and when `error_rect` is present, render the pinned error `Paragraph` (`.wrap(Wrap { trim: false }).style(alert)`) into `error_rect`.
+     - In `catalog_form_geometry`: compute visible editable `(field_idx, Rect)` spans against `fields_rect` and the same `scroll`, so rendered field positions match mouse hit-testing row-for-row and never overlap `error_rect` or `bottom_rect`.
+
+Must still work:
+  - All existing `widgets::tests::*` (including `agent_cli_and_mcp_forms_render_guardrail_and_errors_at_80x24`, `catalog_modals_sanitize_ansi_controls_and_wrap_long_fields_at_80x24`, `catalog_list_and_forms_render_at_80x24`) and `app::tests::catalog_mouse_clicks_and_wheel_navigate_settings_list_and_form` pass unchanged.
+  - Focusing a long wrapped field ending in `"TAIL_MARK"` while `form.error.is_some()` keeps `"TAIL_MARK"` visible inside `fields_rect` while the pinned error banner remains visible above `[Save] [Next] [Cancel]`.
+  - ANSI/C0/C1 payloads inside `form.error` remain sanitized (zero control bytes in the rendered buffer).
+
+Drops: none
+
+Tests:
+  - `catalog_form_pinned_error_keeps_top_fields_visible_and_clickable_at_80x24` (`crates/orrery-tui/src/widgets.rs`):
+    - Construct an `AgentCli` `CatalogFormState` (`editing_id: None`, 11 fields) at `80×24` with a >= 137-char (3-row wrapped) `form.error` containing an ANSI sequence (`"\x1b[31m..."`) and a 200-char `keychain_account` (field `10`) ending in `"TAIL_MARK"`.
+    - With `focused_field = 10` (wrapped rows `> fields_rect.height`, exercising `scroll > 0`): render at `80×24` and assert `"TAIL_MARK"`, the pinned error text, and `[Save]` are all visible inside `catalog_modal_rect(area)`, and zero control bytes (`'\x1b'`, `< '\x20'`, `'\x7f'`, `'\u{0080}'..='\u{009f}'`) appear in the buffer.
+    - Navigate to `focused_field = 0` via `app.handle_key_event` (`Tab` wrapping from field `10` -> field `0`), render at `80×24`, assert `"> Agent ID:"`, the pinned error text, and `[Save]` are all visible inside `catalog_modal_rect(area)` with `form.error.is_some()`, assert `catalog_form_geometry` contains `(0, field0_rect)` strictly above the pinned error banner and button bar, then move focus to field `3` and left-click `(field0_rect.x, field0_rect.y)` via `app.handle_mouse_event` -> assert `form.focused_field == 0`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'fn catalog_form_pinned_error_keeps_top_fields_visible_and_clickable_at_80x24' crates/orrery-tui/src/widgets.rs
 
 [HALT_INVARIANT]
 Halt immediately after POST_GATE exits 0 and report verification status.
