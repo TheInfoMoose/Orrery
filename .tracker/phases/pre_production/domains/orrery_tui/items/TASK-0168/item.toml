@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0168"
 type = "task"
 title = "Add App catalog state, 8 catalog AppAction variants, bridge atomic persistence/rollback/edit-lock/disk_stamp refresh, and CLI tui_action_parity (FEAT-0001)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-12-03T02:20:36Z"
-updated_at = "2026-12-03T02:20:36Z"
+updated_at = "2026-12-03T02:45:24Z"
 source_ref = "STEP 235"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 8
 iteration_count = 1
+last_timer_session = "TASK-0168@2026-12-03T02:36:38Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-03"
+commit = "175c98c"
+summary = "STEP 235: Add TUI Catalog State, Actions, Bridge Persistence/Rollback & CLI Action Parity (`FEAT-0001`) (phased check PASS)"
