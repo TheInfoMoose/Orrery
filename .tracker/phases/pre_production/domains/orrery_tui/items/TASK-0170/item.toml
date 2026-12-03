@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0170"
 type = "task"
 title = "Add Modal::CatalogForm flows, quote-aware arg round-tripping, keychain-reference validation, and rendering for agents and MCP servers (FEAT-0001)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-12-03T02:20:36Z"
-updated_at = "2026-12-03T02:20:36Z"
+updated_at = "2026-12-03T03:03:21Z"
 source_ref = "STEP 237"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 9
 iteration_count = 1
+last_timer_session = "TASK-0170@2026-12-03T02:54:20Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-03"
+commit = "0e71470"
+summary = "STEP 237: TUI Agent & MCP Server Catalog Editor Modals (`FEAT-0001`) (phased check PASS)"

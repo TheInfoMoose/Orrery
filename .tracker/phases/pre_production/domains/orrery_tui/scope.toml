@@ -423,7 +423,7 @@ created_at = "2026-12-03T02:20:36Z"
 [[items.tasks]]
 id = "TASK-0170"
 title = "Add Modal::CatalogForm flows, quote-aware arg round-tripping, keychain-reference validation, and rendering for agents and MCP servers (FEAT-0001)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-03T02:20:36Z"
 
