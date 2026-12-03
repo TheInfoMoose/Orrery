@@ -27,7 +27,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose `PRE_GATE` then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase AH2):** Resolve all Phase AH review follow-ups (`BUG-0084`–`BUG-0089`) and pending `BUG-0073`: tighten `orrery-core` theme directory listing, `themes/`-anchored symlink containment, and ANSI/control-only `compact_header` validation, and fix `orrery-tui` `run_event_loop` `disk_stamp` refresh (adding `AppAction::SetTheme` and skipping refresh on running-task blocked edits/refresh), Settings modal title, and `list_themes` warning preservation.
+**Phase goal (Phase AI):** Harden `ConfigStore` subdirectory containment (`BUG-0090`), theme directory parity (`BUG-0091`), and catalog validation/loading helpers in `orrery-core`, then add interactive TUI catalog add/edit/remove flows for all four catalog kinds (roles, agents, MCP servers, and inference servers, `FEAT-0001`) with atomic persistence, concurrent-edit preservation, running-workflow edit locking, failure rollback, OS keychain `(service, account)` secret references only, narrowest-viewport (`80×24`) + ANSI/C0/C1 safe rendering, mouse hit-testing, and full `tui_action_parity`.
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -37,8 +37,11 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 232** | `/goal` | Filter non-regular entries in `sorted_entries_with_ext` (`BUG-0085`), anchor `read_theme_file` to `themes/` (`BUG-0086`), and reject ANSI/control-only `compact_header` (`BUG-0087`) | `crates/orrery-core/src/config.rs`, `crates/orrery-core/src/theme.rs` | — |
-| 2 | **STEP 233** | `/goal` | Refresh `disk_stamp` on idle `AppAction::SetTheme` (`BUG-0084`), skip refresh when running task blocks edits/refresh (`BUG-0073`), update Settings title (`BUG-0088`), and preserve `list_themes` warnings (`BUG-0089`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs`, `crates/orrery-tui/src/widgets.rs` | — |
+| 1 | **STEP 234** | `/goal` | Harden `ConfigStore` subdirectory containment (`BUG-0090`), skip non-regular `themes/*.ron` dirs in `read_theme_file` (`BUG-0091`), and add role embedded-secret validation, `parse_write_tool_spec`, and `load_inference_catalog` (`FEAT-0001`) | `crates/orrery-core/src/config.rs` | — |
+| 2 | **STEP 235** | `/boost` | Add `App` catalog state, 8 catalog `AppAction` variants, bridge atomic persistence/rollback/edit-lock/`disk_stamp` refresh, and CLI `tui_action_parity` (`FEAT-0001`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs`, `crates/orrery-cli/src/commands.rs` | — |
+| 3 | **STEP 236** | `/boost` | Add `Modal::CatalogList` and `Modal::CatalogForm` state, validation, keyboard flows, and rendering for roles and inference (`FEAT-0001`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` | — |
+| 4 | **STEP 237** | `/boost` | Add `Modal::CatalogForm` flows, quote-aware arg round-tripping, keychain-reference validation, and rendering for agents and MCP servers (`FEAT-0001`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` | — |
+| 5 | **STEP 238** | `/goal` | Add Settings/catalog modal mouse hit-testing, Help modal catalog entry, and `80×24` / long-text / ANSI-sanitization verification (`FEAT-0001`) | `crates/orrery-tui/src/layout.rs`, `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` | — |
 
 ### Completed
 
@@ -279,6 +282,8 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 229** | **COMPLETED** (2026-12-02, phased via Orrery: host `check` PASS, commit `f8deb9c`; phase review PASS) | `/boost` | Refactor `orrery-tui` (`theme.rs`, `app.rs`, `widgets.rs`) to render palette, border style, and sanitized header/banner chrome through active `Theme` | `crates/orrery-tui/src/theme.rs`, `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` |
 | **STEP 230** | **COMPLETED** (2026-12-02, phased via Orrery: host `check` PASS, commit `e4c6a68`; phase review PASS) | `/goal` | Wire CLI `orrery theme list [--json]` and theme validation in `orrery config set theme <name>` | `crates/orrery-cli/src/args.rs`, `crates/orrery-cli/src/commands.rs` |
 | **STEP 231** | **COMPLETED** (2026-12-02, phased via Orrery: host `check` PASS, commit `2ef83eb`; phase review PASS with follow-ups `BUG-0084`, `BUG-0088`, `BUG-0089`) | `/boost` | Wire TUI Settings theme picker, `AppAction::SetTheme`, bridge persistence/reload/rollback/hot-reload, and `tui_action_parity` | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs`, `crates/orrery-tui/src/bridge.rs`, `crates/orrery-cli/src/commands.rs` |
+| **STEP 232** | **COMPLETED** (2026-12-02, phased via Orrery: host `check` PASS, commit `be3c7e0`; phase review PASS with follow-ups `BUG-0090`, `BUG-0091`) | `/goal` | Filter non-regular entries in `sorted_entries_with_ext` (`BUG-0085`), anchor `read_theme_file` to `themes/` (`BUG-0086`), and reject ANSI/control-only `compact_header` (`BUG-0087`) | `crates/orrery-core/src/config.rs`, `crates/orrery-core/src/theme.rs` |
+| **STEP 233** | **COMPLETED** (2026-12-02, phased via Orrery: host `check` PASS, commit `485709d`; phase review PASS) | `/goal` | Refresh `disk_stamp` on idle `AppAction::SetTheme` (`BUG-0084`), skip refresh when running task blocks edits/refresh (`BUG-0073`), update Settings title (`BUG-0088`), and preserve `list_themes` warnings (`BUG-0089`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs`, `crates/orrery-tui/src/widgets.rs` |
 
 ### Future phases
 
@@ -398,16 +403,17 @@ Outlines only (goal, done criteria, and step titles). Full contract step blocks 
   - Refactor `orrery-tui` (`theme.rs`, `widgets.rs`, `app.rs`, `bridge.rs`) to render palette, border style, and header chrome from active `Theme`
   - Wire `theme` config field, CLI `config set theme` / `orrery theme list`, and TUI Settings theme selector
 
-#### Phase AI — TUI Catalog Editing (`FEAT-0001`)
-- **Goal:** Add interactive add/edit/remove flows in the TUI for all four catalog kinds (agents, roles, MCP servers, and inference servers), closing `FEAT-0001` with full CLI parity and validation safety.
-- **Advances:** `FEAT-0001`.
-- **Done when:** Operators can add, edit, and remove agents, roles, MCP servers, and inference servers from the TUI; edits are validated through `orrery-core`, merged atomically to disk without overwriting concurrent edits, blocked while a workflow is running, and rolled back on save failure; secret references store `(service, account)` only (never raw keys).
-- **Regression catches:** `tui_action_parity` remains green across all new TUI catalog actions; tests verify validation errors block invalid saves, edit-lock blocks catalog edits during runs, failed disk saves roll back in-memory catalog state, embedded-secret rejection applies identically to TUI inputs, and ANSI/control sanitization applies to catalog fields.
+#### Phase AI — TUI Catalog Editing (`FEAT-0001`) & `ConfigStore` Subdirectory Containment (`BUG-0090`, `BUG-0091`)
+- **Goal:** Harden `ConfigStore` subdirectory symlink containment (`BUG-0090`) and theme directory parity (`BUG-0091`), and add interactive add/edit/remove flows in the TUI for all four catalog kinds (agents, roles, MCP servers, and inference servers), closing `FEAT-0001` with full CLI parity and validation safety.
+- **Advances:** `FEAT-0001`, `BUG-0090`, `BUG-0091`.
+- **Done when:** `ConfigStore` anchors skills, profiles, agents, roles, and MCP servers to their subdirectories and skips non-regular `themes/*.ron` directories consistently with `list_themes()`; operators can add, edit, and remove agents, roles, MCP servers, and inference servers from the TUI; edits are validated through `orrery-core`, merged atomically to disk without overwriting concurrent edits, blocked while a workflow is running, and rolled back on save failure; secret references store `(service, account)` only (never raw keys).
+- **Regression catches:** `tui_action_parity` remains green across all new TUI catalog actions; tests verify subdirectory symlink containment (`BUG-0090`), shadowed global theme directory parity (`BUG-0091`), validation errors blocking invalid saves, edit-lock blocking catalog edits during runs, failed disk saves rolling back in-memory catalog state, embedded-secret rejection applying identically to TUI inputs across all four catalog kinds, and ANSI/control sanitization + `80×24` rendering + mouse hit-testing across catalog modals.
 - **Step titles:**
-  - Step-heading count for Phase AI
-  - TUI catalog editor state, modals, and validation wiring for roles and inference (`FEAT-0001`)
-  - TUI catalog editor flows for agents and MCP servers with atomic persistence and rollback (`FEAT-0001`)
-  - TUI catalog editor rendering, key/mouse hit-testing, and `tui_action_parity` tests (`FEAT-0001`)
+  - Harden `ConfigStore` subdirectory containment (`BUG-0090`), theme directory parity (`BUG-0091`), and catalog validation/loading helpers (`FEAT-0001`)
+  - Add `App` catalog state, 8 catalog `AppAction` variants, bridge atomic persistence/rollback/edit-lock/`disk_stamp` refresh, and CLI `tui_action_parity` (`FEAT-0001`)
+  - Add `Modal::CatalogList` and `Modal::CatalogForm` state, validation, keyboard flows, and rendering for roles and inference (`FEAT-0001`)
+  - Add `Modal::CatalogForm` flows, quote-aware arg round-tripping, keychain-reference validation, and rendering for agents and MCP servers (`FEAT-0001`)
+  - Add Settings/catalog modal mouse hit-testing, Help modal catalog entry, and `80×24` / long-text / ANSI-sanitization verification (`FEAT-0001`)
 
 #### Phase AJ — Documentation Cleanup, Phased Amendment Path & Metadata Reconciliation
 - **Goal:** Ensure all user-facing and technical documentation uses plain technical language (no promotional phrasing or stylistic theme labels), add an automated doc-wording regression catch, implement the in-repo phased-run amendment path (`TASK-0084`), harden `scripts/phased-step.sh` TOML error handling, and reconcile spec and tracker metadata (`TASK-0090`).
@@ -13593,6 +13599,362 @@ Tests:
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'pub theme_list_warning: Option<String>' crates/orrery-tui/src/app.rs && grep -Fq 'AppAction::SetTheme(_)' crates/orrery-tui/src/bridge.rs && grep -Fq 'fn run_event_loop_set_theme_refreshes_disk_stamp_without_spurious_reload' crates/orrery-tui/src/bridge.rs && grep -Fq 'fn run_event_loop_blocked_edit_does_not_mask_external_disk_edits' crates/orrery-tui/src/bridge.rs && grep -Fq 'fn set_theme_preserves_list_themes_warning' crates/orrery-tui/src/bridge.rs && grep -Fq 'fn settings_modal_title_omits_read_only_when_no_warnings' crates/orrery-tui/src/widgets.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 234: Harden `ConfigStore` Subdirectory Containment, Theme Directory Parity & Catalog Helpers (`BUG-0090`, `BUG-0091`, `FEAT-0001`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 234: Anchor `ConfigStore` skill, profile, agent, role, and MCP file operations to their subdirectories (`BUG-0090`), skip non-regular `themes/*.ron` directories in `read_theme_file` to match `list_themes()` (`BUG-0091`), and add role embedded-secret validation, `parse_write_tool_spec`, and `load_inference_catalog` (`FEAT-0001`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/config.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/config.rs:966-1002 (RoleConfig::validate)
+  - crates/orrery-core/src/config.rs:2014-2063 (resolve_safe_within_dir)
+  - crates/orrery-core/src/config.rs:2281-2471 (load_skill, load_profile, save_profile, list_profiles, load_theme, list_themes)
+  - crates/orrery-core/src/config.rs:2473-2970 (save_role, remove_role, save_agent, remove_agent, load/save/remove_mcp_server, load_inference, catalog_entries, skill_ids_in)
+  - crates/orrery-core/src/config.rs:2979-3290 (try_load_role_rules_from_base, read_theme_file, sorted_entries_with_ext, read_single_role, read_mcp_servers_file)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not relax symlink-escape rejection or allow malformed regular project theme files to fall back silently to global themes.
+
+[PRE_GATE]
+true
+
+[MUTATION_SPEC]
+Goal: Symlinks inside `skills/`, `profiles/`, `agents/`, `roles/`, or `mcp/` cannot escape into sibling config files in `.orrery/` or `<config>/orrery/`; `load_theme` skips non-regular `*.ron` directory entries consistently with `list_themes()`; and `orrery-core` provides embedded-secret checks for roles, write-tool spec parsing, and raw relative-path inference catalog loading for TUI catalog editing.
+
+Contract & Behavior:
+  1. Subdirectory-anchored symlink containment in `crates/orrery-core/src/config.rs` (`BUG-0090`):
+     - `ConfigStore::load_skill(name)`: in both project (`self.orrery_dir()`) and global (`self.global_dir()`) layers, after `base_dir_exists(base_dir)?`, resolve `skills_dir = resolve_safe_within_dir(base_dir, Path::new("skills"), "skills")?`. If `fs::symlink_metadata(&skills_dir)` reports `NotFound`, skip that layer. Otherwise verify containment against BOTH `base_dir` (`skills/<name>.md`) and `&skills_dir` (`<name>.md`) via `resolve_safe_within_dir`. If the resolved target's `fs::metadata` is `NotFound` or `!meta.is_file()`, skip that layer; symlinks escaping `skills/` (including `../project.toml`) must return `Err(Error::PathTraversal { .. })`.
+     - `ConfigStore::load_profile(name)` & `ConfigStore::save_profile(name, profile)`: anchor resolution to BOTH `&global_dir` (`profiles/<name>.toml`) and `&profiles_dir` (`<name>.toml`, where `profiles_dir = resolve_safe_within_dir(&global_dir, Path::new("profiles"), "profile")?`). In `load_profile`, if `profiles_dir` is `NotFound` (or `!meta.is_file()`), return the existing `Error::Validation { field: "profile", .. }` not-found error. Symlinks inside `profiles/` escaping `profiles/` into `<config>/orrery/` must return `Err(Error::PathTraversal { .. })` before reading or writing.
+     - `ConfigStore::remove_agent(agent_id)`, `ConfigStore::remove_role(role_id)`, `ConfigStore::try_load_role_rules_from_base(base_dir, role_id)`, and `ConfigStore::read_mcp_servers_file` / `save_mcp_server` / `remove_mcp_server`: resolve the subdirectory (`agents`, `roles`, `mcp`) via `resolve_safe_within_dir(base_dir, Path::new(sub), ...)?` (returning the existing `NotFound` error / `Ok(None)` / `Ok(Vec::new())` when the subdirectory does not exist) and validate the requested filename (`<agent_id>.toml`, `<role_id>.toml`, `servers.toml`) against BOTH `base_dir` and the resolved subdirectory BEFORE reading or unlinking, so a relative symlink such as `.orrery/agents/evil.toml -> ../project.toml`, `.orrery/roles/evil.toml -> ../other.toml`, or `.orrery/mcp/servers.toml -> ../project.toml` fails with `Err(Error::PathTraversal { .. })` without reading, overwriting, or deleting sibling `.orrery/` files.
+     - In `ConfigStore::catalog_entries`, replace `Self::skill_ids_in(...)` with `Self::sorted_entries_with_ext(base_dir, Path::new("skills"), "md")?` (validating stems via `validate_config_file_id(stem, "skill")`) and remove the unanchored `skill_ids_in` helper so `skills/` enforces symlink containment and skips non-regular `*.md` directories.
+  2. Theme directory parity in `crates/orrery-core/src/config.rs` (`BUG-0091`):
+     - In `ConfigStore::read_theme_file(base_dir, rel)`, after `resolve_safe_within_dir` containment checks and `fs::metadata(&path)`, if `!meta.is_file()` return `Ok(None)` so non-regular `*.ron` directory entries are skipped identically to `sorted_entries_with_ext` / `list_themes()`.
+     - When `.orrery/themes/solar.ron/` is a directory and `<global>/orrery/themes/solar.ron` is a valid regular file, both `list_themes()` and `load_theme("solar")` resolve to the global theme; when no global fallback exists, `load_theme` returns `Err(Error::Validation { field: "theme", .. })` (`not found`). Symlinks escaping `themes/` still fail at `resolve_safe_within_dir` with `Err(Error::PathTraversal { .. })`, and malformed regular project files still fail directly with `Err(Error::RonDe { .. })`.
+  3. Catalog validation and loading helpers in `crates/orrery-core/src/config.rs` (`FEAT-0001`):
+     - In `RoleConfig::validate(&self)`, call `check_no_embedded_secret` on `role_id`, `display_name`, `rules_file`, each `allowed_mcp_tools[idx]`, and each `skills[idx]`.
+     - Add `pub fn validate_role_rules(rules_markdown: &str) -> Result<()>` checking `check_no_embedded_secret("rules_markdown", rules_markdown)`, and invoke `validate_role_rules(rules_markdown)?` in `ConfigStore::save_role(&self, role: &RoleConfig, rules_markdown: &str)` before writing files.
+     - Add `pub fn parse_write_tool_spec(raw: &str) -> Result<WriteToolSpec>` parsing `"<tool>:<arg1>[,<arg2>...]"` (trimming `tool` and comma-separated `path_args`; returning `Err(Error::Validation { field: "write_tools".to_string(), message: format!("expected '<tool>:<arg>[,<arg>]' in '{raw}'") })` if `':'` is missing, `tool` is empty, `path_args` is empty, or any arg is empty).
+     - Add `pub fn load_inference_catalog(&self) -> Result<Vec<InferenceConfig>>` on `ConfigStore` returning the layered `InferenceConfig` list (`global_dir/inference.toml`, `.orrery/inference.toml`, `.orrery/project.toml`) with `validate()` and `validate_project_scope()` applied on project entries, preserving raw `InferenceLifecycle::Compose { file, .. }` paths without calling `resolve_compose_file` (and reuse it or share layering logic cleanly with `load_inference(&self)`).
+
+Must still work:
+  - `load_theme_rejects_symlink_escape_and_oversized_file` (including `load_theme("dir_theme")` returning `Err(Error::Validation { field == "theme", .. })` when unbacked and `load_theme("broken")` returning `Err(Error::RonDe { .. })` when a regular project file is malformed), `list_themes_and_profiles_skip_non_regular_dirs_while_rejecting_escapes`, and `load_theme_rejects_symlink_escaping_themes_subdir_into_orrery` all continue to pass.
+  - `ConfigStore::load_inference(&self)` still resolves `InferenceLifecycle::Compose { file, .. }` via `resolve_compose_file` into canonical paths for runtime engine execution.
+  - Intra-subdirectory symlinks to valid regular files (such as `.orrery/themes/local_alias.ron -> real.ron`) still work where stem rules allow them.
+
+Drops:
+  - `ConfigStore::read_theme_file` returning `"theme path '...' is not a regular file"` for non-regular entries inside `themes/` (non-regular entries are now skipped consistently with `list_themes()`, falling through to a valid global theme or returning `Error::Validation` `"theme '<name>' not found ..."` when unbacked).
+
+Tests:
+  - `config_store_anchors_skills_profiles_agents_roles_mcp_to_subdirs` (`crates/orrery-core/src/config.rs`, `#[cfg(unix)]`): initialize a project + global dir with `<global>/orrery/inference.toml` and `.orrery/other.toml`, create relative symlinks `skills/escape.md -> ../project.toml`, `<global>/orrery/profiles/escape.toml -> ../inference.toml`, `agents/escape.toml -> ../project.toml`, `roles/escape.toml -> ../other.toml`, and `mcp/servers.toml -> ../project.toml` -> assert `load_skill("escape")`, `load_profile("escape")`, `save_profile("escape", &profile)`, `remove_agent("escape")`, `remove_role("escape")`, `load_role_rules("escape")`, `load_mcp_servers()`, `save_mcp_server(&server)`, `remove_mcp_server("fs")`, and `catalog_entries()` all return `Err(Error::PathTraversal { .. })` while `.orrery/project.toml`, `.orrery/other.toml`, and `<global>/orrery/inference.toml` remain unmodified on disk; after removing the escaping symlinks and creating `.orrery/skills/dir_skill.md/` (directory) alongside `.orrery/skills/valid_skill.md` (file), assert `catalog_entries()` lists `"valid_skill"` and omits `"dir_skill"`, and `load_skill("dir_skill")` returns `Err(Error::Validation { .. })`.
+  - `load_theme_skips_project_ron_directory_to_match_list_themes` (`crates/orrery-core/src/config.rs`): write valid `<global>/orrery/themes/solar.ron` with `primary: (12, 34, 56)` and create directory `.orrery/themes/solar.ron/` -> assert `list_themes()` includes `ThemeEntry { name: "solar", source: ThemeSource::Global }` and `load_theme("solar")` returns `Ok(cfg)` with `cfg.palette.primary.channels() == (12, 34, 56)`.
+  - `role_validation_and_inference_catalog_preserve_relative_compose` (`crates/orrery-core/src/config.rs`): verify `RoleConfig::validate` rejects an embedded token `"sk-testsecret1234567890abcdef"` in `display_name` or `allowed_mcp_tools` with `Err(Error::Security { .. })`, `validate_role_rules` and `ConfigStore::save_role` reject `"ghp_1234567890abcdefghijklmnopqrstuv"` in `rules_markdown` with `Err(Error::Security { .. })`, `parse_write_tool_spec("write_file:path,dest")` returns `WriteToolSpec { tool: "write_file", path_args: vec!["path", "dest"] }` while rejecting `"write_file"` and `"write_file:path,"`, and `store.load_inference_catalog()` preserves relative `PathBuf::from("compose.yml")` on a saved project `InferenceLifecycle::Compose` entry while `store.load_inference()` resolves it to the canonical path.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'pub fn validate_role_rules' crates/orrery-core/src/config.rs && grep -Fq 'pub fn parse_write_tool_spec' crates/orrery-core/src/config.rs && grep -Fq 'pub fn load_inference_catalog' crates/orrery-core/src/config.rs && grep -Fq 'fn config_store_anchors_skills_profiles_agents_roles_mcp_to_subdirs' crates/orrery-core/src/config.rs && grep -Fq 'fn load_theme_skips_project_ron_directory_to_match_list_themes' crates/orrery-core/src/config.rs && grep -Fq 'fn role_validation_and_inference_catalog_preserve_relative_compose' crates/orrery-core/src/config.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 235: Add TUI Catalog State, Actions, Bridge Persistence/Rollback & CLI Action Parity (`FEAT-0001`)
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 235: Add `App` catalog state (`inference`, `role_rules`, `catalog_sources`), 8 catalog `AppAction` variants, atomic bridge persistence/rollback/edit-lock/`disk_stamp` refresh, and CLI `tui_action_parity` (`FEAT-0001`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/app.rs
+  - crates/orrery-tui/src/bridge.rs
+  - crates/orrery-cli/src/commands.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/config.rs:2065-2088 (CatalogKind, CatalogSource, CatalogEntry)
+  - crates/orrery-core/src/config.rs:2473-2942 (save_role, remove_role, save_agent, remove_agent, save_mcp_server, remove_mcp_server, save_inference, remove_inference, load_inference_catalog, catalog_entries)
+  - crates/orrery-tui/src/app.rs:108-221 (AppAction, App, App::new, refresh_warnings)
+  - crates/orrery-tui/src/bridge.rs:49-139 (Effects, step, merge_action_into)
+  - crates/orrery-tui/src/bridge.rs:467-622 (EngineController::handle, handle_action)
+  - crates/orrery-tui/src/bridge.rs:814-948 (disk_stamp, reload_app_from_disk, load_initial_app)
+  - crates/orrery-tui/src/bridge.rs:1110-1160 (run_event_loop_with_poll_interval stamp refresh)
+  - crates/orrery-cli/src/args.rs:244-455 (AgentCmd, InferenceCmd, RoleCmd, McpCmd)
+  - crates/orrery-cli/src/commands.rs:979-997 (parse_write_tool_specs)
+  - crates/orrery-cli/src/commands.rs:4424-4564 (cli_equivalent, tui_action_parity)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not initialize keyring or Docker backends during catalog edits. Do not overwrite concurrent `project.toml` edits when saving or removing catalog items.
+
+[PRE_GATE]
+grep -Fq 'pub fn load_inference_catalog' crates/orrery-core/src/config.rs && grep -Fq 'pub fn validate_role_rules' crates/orrery-core/src/config.rs && grep -Fq 'pub fn parse_write_tool_spec' crates/orrery-core/src/config.rs
+
+[MUTATION_SPEC]
+Goal: `App` carries complete layered catalog state (including inference, role rules markdown, and catalog sources), `EngineController` persists all 8 add/edit/remove catalog actions atomically via `ConfigStore` while blocking edits during active runs and rolling back in-memory catalog state from disk on failure, and `tui_action_parity` proves every catalog `AppAction` maps to a valid CLI invocation.
+
+Contract & Behavior:
+  1. `crates/orrery-tui/src/app.rs`:
+     - Change `AppAction` derives from `#[derive(Debug, Clone, PartialEq, Eq)]` to `#[derive(Debug, Clone, PartialEq)]` and add 8 variants:
+       - `SaveRole { role: RoleConfig, rules_markdown: String }`
+       - `RemoveRole(String)`
+       - `SaveAgent(AgentConfig)`
+       - `RemoveAgent(String)`
+       - `SaveMcpServer(McpServerConfig)`
+       - `RemoveMcpServer(String)`
+       - `SaveInference(InferenceConfig)`
+       - `RemoveInference(String)`
+     - Extend `pub struct App` with:
+       - `pub inference: Vec<InferenceConfig>` (initialized `Vec::new()` in `App::new`)
+       - `pub role_rules: BTreeMap<String, String>` (initialized `BTreeMap::new()` in `App::new`, mapping `role_id -> rules_markdown`)
+       - `pub catalog_sources: BTreeMap<(CatalogKind, String), CatalogSource>` (initialized `BTreeMap::new()` in `App::new`)
+  2. `crates/orrery-tui/src/bridge.rs`:
+     - Change `pub struct Effects` derives from `#[derive(Debug, Clone, PartialEq, Eq)]` to `#[derive(Debug, Clone, PartialEq)]`.
+     - In `load_initial_app`: load `inference = store.load_inference_catalog()?`, `role_rules` via `store.load_role_rules(&role.role_id)?` for every loaded role, and `catalog_sources` from `store.catalog_entries()?` (`(entry.kind, entry.id) -> entry.source`), storing them on `app`.
+     - In `reload_app_from_disk`: copy `app.inference = fresh.inference`, `app.role_rules = fresh.role_rules`, and `app.catalog_sources = fresh.catalog_sources` alongside existing fields.
+     - In `disk_stamp`: include `orrery.join("inference.toml")`, `global.join("inference.toml")` (when `store.global_dir()` is `Some`), and `"skills"` in both `orrery` and `global` directory stamp loops alongside `["roles", "agents", "mcp", "themes"]`.
+     - Add disk-authoritative catalog sync/rollback helpers on `EngineController`:
+       - On running-task edit block (`self.has_running_task()`) for any of the 8 catalog actions: restore `app.config`, `app.roles`, `app.role_rules`, `app.agents`, `app.mcp_servers`, `app.inference`, and `app.catalog_sources` from `self.store` (`if let Ok(...)` per load, clamping stage selection and calling `app.refresh_warnings()`), set `app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into())`, and return `Ok(false)`.
+       - On idle execution of the 8 catalog actions:
+         - `SaveRole { role, rules_markdown }`: call `self.store.save_role(role, rules_markdown)`; status message `"Saved role '<role_id>'"`.
+         - `RemoveRole(id)`: call `self.store.remove_role(id)`; status message `"Removed role '<id>'"`.
+         - `SaveAgent(agent)`: call `self.store.save_agent(agent)`; status message `"Saved agent '<agent_id>'"`.
+         - `RemoveAgent(id)`: call `self.store.remove_agent(id)`; status message `"Removed agent '<id>'"`.
+         - `SaveMcpServer(server)`: call `self.store.save_mcp_server(server)`; status message `"Saved MCP server '<server_id>'"`.
+         - `RemoveMcpServer(id)`: call `self.store.remove_mcp_server(id)`; status message `"Removed MCP server '<id>'"`.
+         - `SaveInference(inf)`: if `let InferenceLifecycle::Compose { file, .. } = &inf.lifecycle`, validate `orrery_core::config::resolve_compose_file(file, ConfigScope::Project, self.store.project_root(), None)` before calling `self.store.save_inference(inf)`; status message `"Saved inference '<inference_id>'"`.
+         - `RemoveInference(id)`: call `self.store.remove_inference(id)`; status message `"Removed inference '<id>'"`.
+       - If any validation/store call above returns `Err(err)`, restore `app.config`, `app.roles`, `app.role_rules`, `app.agents`, `app.mcp_servers`, `app.inference`, and `app.catalog_sources` from `self.store`, clamp stage selection, call `app.refresh_warnings()`, and return `Err(err)`.
+       - When the store call succeeds, reload `app.config`, `app.roles`, `app.role_rules`, `app.agents`, `app.mcp_servers`, `app.inference`, and `app.catalog_sources` from `self.store`, clamp stage selection, call `app.refresh_warnings()`, set `app.status_message` to the message above, and return `Ok(true)`.
+     - In `run_event_loop_with_poll_interval`, include all 8 catalog `AppAction` variants in the `Ok(true)` arm that refreshes `stamp = disk_stamp(&controller.store, &app.config.plan_path)`.
+  3. `crates/orrery-cli/src/commands.rs`:
+     - Delegate `parse_write_tool_specs` to `orrery_core::config::parse_write_tool_spec`.
+     - Extend `cli_equivalent(a: &AppAction)` in `#[cfg(test)] mod tests` to map all 8 catalog actions to their exact CLI argv (`orrery role add` / `role remove`, `orrery agent add-local-model` / `add-cli` / `add-cloud` / `remove`, `orrery mcp add-stdio` / `add-http` / `remove`, `orrery inference add` / `remove`; note `--command` must appear last for `agent add-cli`).
+     - Extend `tui_action_parity` with sample actions covering `SaveRole`, `RemoveRole`, `SaveAgent` (`LocalModel`, `AgentCli` with secret env + args, `CloudApi`), `RemoveAgent`, `SaveMcpServer` (`Stdio` with args + write tools, `StreamableHttp` with keychain + write tools), `RemoveMcpServer`, `SaveInference` (`External`, `Container`, `Compose` with service + `--no-unload`), and `RemoveInference`.
+
+Must still work:
+  - Existing `EngineController::handle` signature (`pub async fn handle(&mut self, action: &AppAction, app: &mut App) -> Result<()>`) and all existing `bridge::tests::*`, `app::tests::*`, and `commands::tests::*` pass unchanged.
+  - Blocked catalog actions during an active run return `Ok(false)` internally and do NOT advance `stamp` in `run_event_loop`.
+
+Drops:
+  - `Eq` derive on `orrery_tui::app::AppAction` and `orrery_tui::bridge::Effects` (dropped to `Debug, Clone, PartialEq` because `AppAction::SaveAgent(AgentConfig)` embeds `AgentConfig`, whose `f64` temperature implements `PartialEq` without `Eq`, matching `App`).
+
+Tests:
+  - `catalog_actions_persist_preserve_concurrent_edits_and_refresh_stamp` (`crates/orrery-tui/src/bridge.rs`): save/edit/remove a role, agent, MCP server, and inference server (including a `Compose` inference with `.orrery/compose.yml` and a global role overridden then removed to reveal the underlying global role) while externally modifying `execution_mode = Loop` in `project.toml` -> assert `execution_mode` stays `Loop` on disk and in `app.config`, `app.role_rules` / `app.catalog_sources` / `app.inference` stay synchronized, and running `SaveAgent` through `run_event_loop_with_poll_interval` preserves `"Saved agent '...'"` across idle poll ticks without spurious reload.
+  - `catalog_actions_block_while_running_and_roll_back_on_save_failure` (`crates/orrery-tui/src/bridge.rs`, `#[cfg(unix)]`): (a) with an active `controller.task`, mutate `app.agents` / `app.roles` / `app.mcp_servers` / `app.inference` optimistically and call `controller.handle` for `SaveAgent`, `SaveRole`, `SaveMcpServer`, and `SaveInference` -> assert `Ok(())`, `app.status_message.as_deref() == Some(EDIT_BLOCKED_WHILE_RUNNING)`, and all four in-memory collections roll back to disk state; (b) when idle, `chmod 0o555` `.orrery/agents` (restoring `0o755` before test cleanup), optimistically push an agent to `app.agents`, and call `controller.handle(&AppAction::SaveAgent(...), &mut app)` -> assert `Err(_)` and `app.agents` rolls back to the pre-save disk list; also verify `SaveInference` with a missing compose file returns `Err(_)` and rolls back `app.inference`.
+  - `tui_action_parity` (`crates/orrery-cli/src/commands.rs`): verifies `Cli::try_parse_from` succeeds for every `AppAction` variant including all 8 new catalog actions across all backend/transport/lifecycle variants.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'SaveRole' crates/orrery-tui/src/app.rs && grep -Fq 'SaveInference(InferenceConfig)' crates/orrery-tui/src/app.rs && grep -Fq 'pub catalog_sources:' crates/orrery-tui/src/app.rs && grep -Fq 'fn catalog_actions_persist_preserve_concurrent_edits_and_refresh_stamp' crates/orrery-tui/src/bridge.rs && grep -Fq 'fn catalog_actions_block_while_running_and_roll_back_on_save_failure' crates/orrery-tui/src/bridge.rs && grep -Fq 'AppAction::SaveMcpServer(' crates/orrery-cli/src/commands.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 236: TUI Catalog Browser & Role/Inference Editor Modals (`FEAT-0001`)
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 236: Add `Modal::CatalogList` and `Modal::CatalogForm` state, validation, keyboard flows, and rendering for all four catalog tabs plus Role and Inference add/edit/remove (`FEAT-0001`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/app.rs
+  - crates/orrery-tui/src/widgets.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/config.rs:903-1002 (RoleKind, RoleConfig, validate_role_rules)
+  - crates/orrery-core/src/config.rs:1362-1484 (InferenceMode, InferenceLifecycle, InferenceConfig)
+  - crates/orrery-tui/src/app.rs:84-165 (Modal, AppAction, App)
+  - crates/orrery-tui/src/app.rs:612-652 (Modal::Settings key handling)
+  - crates/orrery-tui/src/app.rs:1192-1202 (clamp_modal_scroll)
+  - crates/orrery-tui/src/widgets.rs:774-1133 (modal_scroll_max, centered_modal_rect, render_modal, settings_paragraph)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not close `Modal::CatalogForm` or lose user-typed field text when validation fails. Do not bind `Space` or letter keys to close/toggle while typing in a text field.
+
+[PRE_GATE]
+grep -Fq 'SaveRole' crates/orrery-tui/src/app.rs && grep -Fq 'SaveInference(InferenceConfig)' crates/orrery-tui/src/app.rs
+
+[MUTATION_SPEC]
+Goal: From `Modal::Settings`, operators can open the tabbed `Catalog` browser (`Roles`, `Agents`, `MCP`, `Inference`), delete project or override items across tabs (with global-only items guarded), and add or edit Roles and Inference servers via validated forms rendered cleanly inside a centered catalog modal.
+
+Contract & Behavior:
+  1. Catalog modal types & state in `crates/orrery-tui/src/app.rs`:
+     - Define `pub enum CatalogTab { Roles, Agents, McpServers, Inference }` (`Debug, Clone, Copy, PartialEq, Eq`).
+     - Define `pub struct CatalogListState { pub tab: CatalogTab, pub selected: usize, pub scroll: usize }` (`Debug, Clone, PartialEq, Eq`).
+     - Define `pub struct CatalogFormState` (`Debug, Clone, PartialEq, Eq`) carrying `editing_id: Option<String>` (`None` = Add, `Some(id)` = Edit with ID field locked/read-only), `focused_field: usize`, `error: Option<String>`, and `pub kind: CatalogFormKind` with variants for `Role` (`role_id`, `display_name`, `kind: RoleKind`, `allowed_mcp_tools`, `skills`, `rules_markdown`) and `Inference` (`inference_id`, `endpoint_url`, `mode: InferenceMode`, `lifecycle_kind` (`External` | `Container` | `Compose`), `container_name`, `compose_file`, `compose_service`, `unload_after_stage: bool`, `startup_timeout_secs`).
+     - Add `CatalogList(CatalogListState)` and `CatalogForm(Box<CatalogFormState>)` to `pub enum Modal`.
+  2. Keyboard flows & validation in `crates/orrery-tui/src/app.rs`:
+     - In `Modal::Settings`: pressing `'r'` opens `Modal::CatalogList` on `CatalogTab::Roles`; pressing `'i'` opens `CatalogTab::Inference` (each first checking `if self.block_edit_while_running() { return Vec::new(); }` and resetting `self.settings_scroll = 0`).
+     - In `Modal::CatalogList`:
+       - `Left` / `Right` cycles `tab` across the 4 tabs and resets `selected = 0`, `scroll = 0`; `'1'`..`'4'` jumps directly to `Roles` / `Agents` / `McpServers` / `Inference`.
+       - `Up` / `Down` moves `selected` within `0..tab_len`.
+       - `Esc` or `'q'` returns `self.modal = Modal::Settings`.
+       - `'a'` or `'+'` (on `Roles` or `Inference` in this step; checked with `block_edit_while_running()`): opens `Modal::CatalogForm` in Add mode (`editing_id: None`, `focused_field: 0`; defaults for Role: `kind = RoleKind::Implementer`; defaults for Inference: `mode = InferenceMode::Single`, `lifecycle = External`, `unload_after_stage = true`, `startup_timeout_secs = "300"`).
+       - `'e'` or `Enter` (on non-empty `Roles` or `Inference` in this step; checked with `block_edit_while_running()`): opens `Modal::CatalogForm` in Edit mode (`editing_id: Some(id)`, `focused_field: 1` so focus starts on the first mutable field after read-only ID), pre-populated from the selected `RoleConfig` + `self.role_rules.get(&role_id)` (preserving existing multiline `\n` in `rules_markdown`) or `InferenceConfig`.
+       - `'d'` or `Delete` (across all 4 tabs; checked with `block_edit_while_running()`): if `self.catalog_sources.get(&(catalog_kind, id.clone())) == Some(&CatalogSource::Global)`, leave state unchanged and set `self.status_message = Some(format!("cannot remove global {kind_label} '{id}' from project catalog"))` (`kind_label` in `{"role", "agent", "MCP server", "inference"}`); otherwise remove from the corresponding in-memory collection (`roles` + `role_rules`, `agents`, `mcp_servers`, or `inference`), update `catalog_sources`, clamp `selected`, call `self.refresh_warnings()`, and emit the matching `AppAction::Remove*` variant.
+     - In `Modal::CatalogForm`:
+       - `Tab` / `Down` advances `focused_field` across currently visible editable fields (skipping field `0` when `editing_id.is_some()`, and showing/focusing `container_name` only when `Container` or `compose_file` + `compose_service` only when `Compose`); `BackTab` / `Up` moves backward.
+       - On enum/bool fields (`RoleKind`, `InferenceMode`, `InferenceLifecycleKind`, `unload_after_stage`): `Left` / `Right` / `Char(' ')` cycles values (and if switching `InferenceLifecycleKind` shrinks the visible field count, clamp `focused_field`).
+       - On text fields: `Char(c) if !c.is_control()` appends `c` (including `' '`) and clears `form.error = None`; `Backspace` pops the last character and clears `form.error = None`.
+       - `Esc` cancels back to `Modal::CatalogList` on the matching `CatalogTab` without mutating `App`.
+       - `Enter` (checked with `block_edit_while_running()`): parses fields (comma-separated trimmed non-empty tokens for `allowed_mcp_tools` and `skills`; `startup_timeout_secs.trim().parse::<u64>()`), sets `rules_file` to existing `role.rules_file` on Edit or `format!("{}.md", role_id.trim())` on Add, and validates via `role.validate()?` + `orrery_core::config::validate_role_rules(&rules_markdown)?` or `inf.validate()?` + `inf.validate_project_scope()?`. On error, keep `Modal::CatalogForm` open with all typed inputs intact, set `form.error = Some(msg)` and `self.status_message = Some(msg)`, and return `Vec::new()`. On success, upsert into `self.roles` + `self.role_rules` or `self.inference`, update `self.catalog_sources` (`Some(Global) -> ProjectOverridesGlobal`, else `Project`), call `self.refresh_warnings()`, return `self.modal` to `Modal::CatalogList` selecting the saved item, and emit `vec![AppAction::SaveRole { .. }]` or `vec![AppAction::SaveInference(..)]`.
+     - Extend `App::clamp_modal_scroll(area)` so when `Modal::CatalogList` is open, `list.selected` and `list.scroll` stay clamped to the visible list height inside `catalog_modal_rect(area)`.
+  3. Rendering in `crates/orrery-tui/src/widgets.rs`:
+     - Add `pub(crate) fn catalog_modal_rect(area: Rect) -> Rect` computing a centered rect of `85%` width (min `60`, clamped to `area.width`) by `75%` height (min `16`, clamped to `area.height`).
+     - In `settings_paragraph`, render `Inference: <comma-joined sanitized inference_ids or (none)>` immediately after `MCP servers: ...`, and update the bottom dim hint line to `"r/a/m/i: edit catalog | t: theme | Esc/Enter/q: close"`.
+     - In `render_modal`, render `Modal::CatalogList` and `Modal::CatalogForm` inside `catalog_modal_rect(area)` using `theme.focused_block()` and explicit `.bg(theme.panel_bg())` on every cell:
+       - `CatalogList` (`title(" Catalog ")`): top inner row renders tabs `[Roles] [Agents] [MCP] [Inference]` (active tab styled with `theme.highlight().bg(theme.panel_bg())`), middle rows render sanitized item entries (`> <id> ... [<source>]` when selected, or `(none)` when empty), bottom inner row renders `[+ Add] [Edit] [Remove] [Back]` in `theme.dim().bg(theme.panel_bg())`.
+       - `CatalogForm` (`title(" Add Role " / " Edit Role " / " Add Inference " / " Edit Inference ")`): middle rows render wrapped sanitized fields (`Wrap { trim: false }`) auto-scrolled so the focused field's tail and any `form.error` alert line remain visible inside the modal, and bottom inner row renders `[Save] [Next] [Cancel]`.
+
+Must still work:
+  - Existing `settings_lists_mcp_servers`, `settings_shows_agent_details_and_guardrail`, `settings_modal_lists_step_defer_hook`, `theme_renders_custom_palette_and_settings_line`, `settings_modal_title_omits_read_only_when_no_warnings`, and `all_modals_render_without_panic` pass without regression.
+  - Spaces typed in `display_name` or `rules_markdown` insert `' '` rather than triggering buttons or closing the modal.
+
+Drops: none
+
+Tests:
+  - `catalog_role_and_inference_flows_add_edit_remove_and_guard_global` (`crates/orrery-tui/src/app.rs`): drive keys from `Modal::Settings` (`'r'`) -> add a new role `"reviewer"` with spaces in `display_name` (`"Code Reviewer"`), cycled `Validator` kind, `"fs:read_file, git:diff"` tools, `"rust"` skill, and rules text -> assert `SaveRole` emitted and `app.roles`/`app.role_rules` updated; edit `"reviewer"` verifying multiline `rules_markdown` is preserved when editing `display_name`; switch to `Inference` tab (`'4'`) -> add a `Compose` inference (`compose.yml`, service `"llm"`, toggled `unload_after_stage = false`, timeout `"120"`) -> assert `SaveInference` emitted; verify `'d'` on an item marked `CatalogSource::Global` sets `status_message` containing `"cannot remove global"` and emits `[]`, whereas `'d'` on a `Project` item removes it and emits `RemoveInference`.
+  - `catalog_role_and_inference_validation_errors_keep_form_open_and_block_when_running` (`crates/orrery-tui/src/app.rs`): verify reserved `role_id = "user"`, embedded secret `"sk-secret1234567890abcdef"` in `rules_markdown`, non-HTTP `endpoint_url = "ftp://192.0.2.10:8080"`, absolute compose path `"/etc/compose.yml"`, and non-numeric `startup_timeout_secs = "abc"` all keep `Modal::CatalogForm` open with `form.error.is_some()`, typed fields preserved, and `[]` emitted; also verify `'r'`/`'i'` in `Modal::Settings` while `RunStatus::Running` sets `EDIT_BLOCKED_WHILE_RUNNING` and stays on `Modal::Settings`.
+  - `catalog_list_and_role_inference_forms_render_at_80x24` (`crates/orrery-tui/src/widgets.rs`): render `Modal::CatalogList` and `Modal::CatalogForm` (Role with validation error and Inference with long 120-char endpoint URL `http://192.0.2.10:8080/...END_URL` focused) at `80×24` -> assert `" Catalog "`, `"END_URL"`, and `[Save]` render inside `catalog_modal_rect(area)` and every cell background is `BG_BLACK` or `PANEL_BG`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'CatalogList(' crates/orrery-tui/src/app.rs && grep -Fq 'CatalogForm(' crates/orrery-tui/src/app.rs && grep -Fq 'fn catalog_modal_rect' crates/orrery-tui/src/widgets.rs && grep -Fq 'fn catalog_role_and_inference_flows_add_edit_remove_and_guard_global' crates/orrery-tui/src/app.rs && grep -Fq 'fn catalog_role_and_inference_validation_errors_keep_form_open_and_block_when_running' crates/orrery-tui/src/app.rs && grep -Fq 'fn catalog_list_and_role_inference_forms_render_at_80x24' crates/orrery-tui/src/widgets.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 237: TUI Agent & MCP Server Catalog Editor Modals (`FEAT-0001`)
+
+* **Recommended Command:** `/boost`
+
+```text
+[STEP_ID]
+STEP 237: Extend `Modal::Settings`, `Modal::CatalogList`, and `Modal::CatalogForm` with full add/edit flows, quote-aware command/arg round-tripping, keychain `(service, account)` reference fields, and rendering for Agents and MCP servers (`FEAT-0001`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/app.rs
+  - crates/orrery-tui/src/widgets.rs
+READ_ONLY_REFS:
+  - crates/orrery-core/src/config.rs:1004-1276 (WorkspaceMount, AgentBackend, AgentConfig, AGENT_CLI_GUARDRAIL_NOTE)
+  - crates/orrery-core/src/config.rs:1502-1646 (McpTransportConfig, WriteToolSpec, McpServerConfig, parse_write_tool_spec)
+  - crates/orrery-tui/src/app.rs:612-732 (Modal::Settings, CatalogList, CatalogForm key handling)
+  - crates/orrery-tui/src/widgets.rs:800-1133 (render_modal, settings_paragraph, all_modals_render_without_panic)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Never prompt for or store raw secret values in TUI catalog forms — store OS keychain `(service, account)` references (and `secret_env` name for `AgentCli`) only.
+
+[PRE_GATE]
+grep -Fq 'CatalogList(' crates/orrery-tui/src/app.rs && grep -Fq 'fn catalog_modal_rect' crates/orrery-tui/src/widgets.rs
+
+[MUTATION_SPEC]
+Goal: Operators can add and edit all three `AgentBackend` kinds (`LocalModel`, `AgentCli`, `CloudApi`) and both `McpTransportConfig` kinds (`Stdio`, `StreamableHttp`) from the TUI with lossless argument quoting, OS keychain `(service, account)` secret references only, and identical `orrery-core` validation and embedded-secret rejection.
+
+Contract & Behavior:
+  1. `Modal::Settings` & `Modal::CatalogList` wiring in `crates/orrery-tui/src/app.rs`:
+     - In `Modal::Settings`, pressing `'a'` opens `Modal::CatalogList` on `CatalogTab::Agents` and pressing `'m'` opens `CatalogTab::McpServers` (both guarded by `self.block_edit_while_running()` and resetting `self.settings_scroll = 0`).
+     - Enable `'a'`/`'+'` (Add) and `'e'`/`Enter` (Edit) on `CatalogTab::Agents` and `CatalogTab::McpServers` in `Modal::CatalogList`.
+  2. Quote-aware token splitting/formatting & form variants in `crates/orrery-tui/src/app.rs`:
+     - Implement quote-aware token parsing/formatting for `AgentCli.command` and `Stdio.args` (no new dependencies): single-quoted (`'...'`) and double-quoted (`"..."`, supporting `\"` and `\\`) tokens preserve internal spaces; unclosed quotes return a validation error (`Error::Validation`); formatting joins simple tokens with `' '` and wraps tokens containing whitespace, quotes, or backslashes so Edit -> Save round-trips multi-word arguments losslessly.
+     - Extend `CatalogFormKind` with:
+       - `Agent`: `agent_id`, `display_name`, `backend_kind` (`LocalModel` | `AgentCli` | `CloudApi`, default `LocalModel`), plus conditional visible fields:
+         - `LocalModel`: `inference_id`, `model`, `temperature` (default `"0.1"`), `max_context_tokens` (default `"32768"`).
+         - `AgentCli`: `image`, `command`, `workspace_mount` (`None` | `ReadOnly` | `ReadWrite`, default `None`), `memory_limit_mb` (default `"4096"`), `timeout_secs` (default `"1800"`), `secret_env` (optional), `keychain_service` (optional), `keychain_account` (optional).
+         - `CloudApi`: `endpoint_url`, `model`, `temperature` (default `"0.0"`), `max_context_tokens` (default `"65536"`), `keychain_service`, `keychain_account`.
+       - `McpServer`: `server_id`, `transport_kind` (`Stdio` | `StreamableHttp`, default `Stdio`), plus conditional visible fields:
+         - `Stdio`: `command`, `args`, `write_tools`.
+         - `StreamableHttp`: `endpoint_url`, `keychain_service` (optional), `keychain_account` (optional), `write_tools`.
+         - `write_tools` accepts `';'`- or whitespace-separated `<tool>:<arg1>[,<arg2>...]` entries parsed via `orrery_core::config::parse_write_tool_spec` (formatted as `"; "`-joined `<tool>:<arg1>,<arg2>` on Edit).
+     - On `Enter` in `Modal::CatalogForm` for `Agent` or `McpServer` (guarded by `self.block_edit_while_running()`):
+       - Parse numeric/token/write-tool fields and validate via `agent.validate()?` or `server.validate()?` + `server.validate_project_scope()?`.
+       - On error (including embedded secrets such as `sk-...` / `ghp_...` / `xoxb-...`, `:latest` container tags, partial keychain tuples, path separators in project stdio command, absolute stdio args, or `NaN`/`Inf`/invalid numbers), keep `Modal::CatalogForm` open with all typed inputs preserved, set `form.error = Some(msg)` and `self.status_message = Some(msg)`, and return `Vec::new()`.
+       - On success, upsert into `self.agents` or `self.mcp_servers`, update `self.catalog_sources`, call `self.refresh_warnings()`, return `self.modal` to `Modal::CatalogList` selecting the saved item, and emit `vec![AppAction::SaveAgent(agent)]` or `vec![AppAction::SaveMcpServer(server)]`.
+  3. Rendering in `crates/orrery-tui/src/widgets.rs`:
+     - Render `CatalogFormKind::Agent` (`" Add Agent "` / `" Edit Agent "`) and `CatalogFormKind::McpServer` (`" Add MCP Server "` / `" Edit MCP Server "`) inside `catalog_modal_rect(area)` with wrapped sanitized fields, focused-field auto-scroll, `AGENT_CLI_GUARDRAIL_NOTE` in `theme.alert()` when `backend_kind == AgentCli`, inline `form.error` in `theme.alert()`, and explicit `.bg(theme.panel_bg())` across all cells.
+     - Add `Modal::CatalogList` and `Modal::CatalogForm` (covering Role, Inference, Agent `AgentCli`, and MCP `StreamableHttp`) to `all_modals_render_without_panic` in `widgets::tests`.
+
+Must still work:
+  - Role and Inference catalog flows from STEP 236 and all existing `app::tests::*` and `widgets::tests::*` continue to pass.
+  - Global `'m'` (toggle mouse capture) and `'a'` (Approve) outside `Modal::Settings` keep their exact existing behavior when `Modal::None` is active.
+
+Drops: none
+
+Tests:
+  - `agent_and_mcp_forms_validate_roundtrip_and_reject_secrets` (`crates/orrery-tui/src/app.rs`):
+    - Add a `LocalModel` agent, an `AgentCli` agent (`registry.example.com/worker:1.0`, command `runner --prompt "fix step 1"`, `ReadWrite`, optional keychain/secret_env), and a `CloudApi` agent (`https://api.example.com/v1`, keychain `("orrery", "cloud")`), then open Edit on the `AgentCli` agent and press `Enter` without edits -> assert `"fix step 1"` stays a single argument token in `vec!["runner", "--prompt", "fix step 1"]`.
+    - Add both `Stdio` (`mcp-fs`, args `--root "sub dir"`, write_tools `write_file:path,dest; edit_file:path`) and `StreamableHttp` (`https://mcp.example.com/sse`, keychain `("orrery", "mcp")`) MCP servers and verify Edit -> Save lossless round-trip.
+    - Verify embedded secrets (`"sk-live1234567890abcdef"` in `keychain_account` or `args`), container `"worker:latest"`, partial keychain (`keychain_service` set without `keychain_account`), project stdio path `"./bin/mcp"`, and unclosed quote `"runner \"unterminated"` all fail with `form.error.is_some()` while keeping `Modal::CatalogForm` open.
+  - `agent_cli_and_mcp_forms_render_guardrail_and_errors_at_80x24` (`crates/orrery-tui/src/widgets.rs`): render `Agent` (`AgentCli` with guardrail note and `form.error`) and `McpServer` (`StreamableHttp`) forms at `80×24` -> assert `AGENT_CLI_GUARDRAIL_NOTE` prefix and error text render cleanly without escaping `catalog_modal_rect(area)`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'fn agent_and_mcp_forms_validate_roundtrip_and_reject_secrets' crates/orrery-tui/src/app.rs && grep -Fq 'fn agent_cli_and_mcp_forms_render_guardrail_and_errors_at_80x24' crates/orrery-tui/src/widgets.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+### STEP 238: Catalog Modal Mouse Hit-Testing, Help Entry & Viewport/Sanitization Polish (`FEAT-0001`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 238: Add Settings/Catalog modal mouse click and wheel hit-testing, Help modal catalog documentation, and `80×24` / long-text / ANSI-sanitization verification across all catalog modals (`FEAT-0001`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/layout.rs
+  - crates/orrery-tui/src/app.rs
+  - crates/orrery-tui/src/widgets.rs
+READ_ONLY_REFS:
+  - crates/orrery-tui/src/layout.rs:38-135 (UiLayoutRegions, inner_rect, button strip layout)
+  - crates/orrery-tui/src/layout.rs:194-282 (UiLayoutRegions::compute, region_at)
+  - crates/orrery-tui/src/app.rs:1263-1405 (handle_mouse_event)
+  - crates/orrery-tui/src/widgets.rs:766-1193 (tail_scroll, modal_scroll_max, render_modal, settings_paragraph, help_paragraph)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not alter `pub struct UiLayoutRegions` public fields or `TOP_MENU_SPEC` / `FOOTER_MENU_SPEC`. Do not allow mouse clicks to leak through an open modal into background panels.
+
+[PRE_GATE]
+grep -Fq 'CatalogForm(' crates/orrery-tui/src/app.rs && grep -Fq 'fn agent_and_mcp_forms_validate_roundtrip_and_reject_secrets' crates/orrery-tui/src/app.rs
+
+[MUTATION_SPEC]
+Goal: Operators can navigate Settings and add/edit/remove catalog items entirely via mouse clicks and scroll wheel as well as keyboard, Help lists the catalog shortcut keys, and all catalog modals are verified for narrowest-size (`80×24`), long-text wrapping, and ANSI/C0/C1 control-sequence sanitization.
+
+Contract & Behavior:
+  1. Viewport & modal hit-test geometry in `crates/orrery-tui/src/layout.rs` and `crates/orrery-tui/src/widgets.rs`:
+     - Add `pub fn viewport(&self) -> Option<Rect>` on `UiLayoutRegions`: returns `None` when `self.too_small`, otherwise returns the full terminal `Rect` (`x = self.header.x`, `y = self.header.y`, `width = self.header.width`, `height = self.footer_menu.y.saturating_add(self.footer_menu.height).saturating_sub(self.header.y)`), keeping `UiLayoutRegions`'s public fields unchanged.
+     - Share exact button/row hit-test geometry between rendering (`widgets.rs`) and mouse handling (`app.rs`):
+       - `Modal::Settings` inside `centered_modal_rect(area)`: render the bordered block on `modal_rect`, the scrollable Settings body in the upper `inner.height.saturating_sub(1)` rows (updating `modal_scroll_max` for `Modal::Settings` to compute `tail_scroll` against that body height so max scroll lands cleanly above the footer), and a fixed 1-row footer bar `[Roles] [Agents] [MCP] [Inference] [Theme]` (`42` cols <= `46` inner cols at `80×24`) on the bottom inner row (`inner.y + inner.height - 1`).
+       - `Modal::CatalogList` inside `catalog_modal_rect(area)`: top inner row `[Roles] [Agents] [MCP] [Inference]` tab rects; middle inner rows `0..visible_rows` item rects (`list.scroll + row_offset`); bottom inner row `[+ Add] [Edit] [Remove] [Back]` button rects.
+       - `Modal::CatalogForm` inside `catalog_modal_rect(area)`: middle inner rows mapped to visible editable field spans (accounting for wrapped row counts and active scroll offset) and bottom inner row `[Save] [Next] [Cancel]` button rects.
+     - In `help_paragraph` (`widgets.rs`), insert `"r/a/m/i (Settings): Edit roles, agents, MCP, inference"` immediately above `"Up / Down       : Scroll this help"`, keeping `"Esc             : Close modal"` as the final row and total lines `<= 25` so `modal_scroll_max` at `200×60` remains `0`.
+  2. Modal mouse handling in `App::handle_mouse_event` (`crates/orrery-tui/src/app.rs`):
+     - When `!self.mouse_capture` or `regions.viewport()` is `None`, return `Vec::new()`.
+     - When `self.modal != Modal::None`: never dispatch to background workspace panels. Handle modal mouse events as follows (all other modals such as `Ingest`, `CyclesEntry`, `QuitConfirm`, `RejectFeedback`, `DeferReason`, and `Selector` continue returning `Vec::new()`):
+       - `Modal::Help`: `ScrollUp` / `ScrollDown` inside `centered_modal_rect(area)` decrements/increments `self.help_scroll`.
+       - `Modal::Settings`: `ScrollUp` / `ScrollDown` inside `centered_modal_rect(area)` decrements/increments `self.settings_scroll`; left-click on `[Roles]`, `[Agents]`, `[MCP]`, `[Inference]`, or `[Theme]` triggers the exact `'r'`, `'a'`, `'m'`, `'i'`, or `'t'` key action (including `block_edit_while_running()`).
+       - `Modal::CatalogList`: `ScrollUp` / `ScrollDown` inside `catalog_modal_rect(area)` moves `selected` up/down; left-click on a tab switches `tab` (`selected = 0`, `scroll = 0`); left-click on a visible item row selects that item (and if already selected, opens Edit); left-click on `[+ Add]`, `[Edit]`, `[Remove]`, or `[Back]` triggers the corresponding `'a'`, `'e'`, `'d'`, or `Esc` behavior.
+       - `Modal::CatalogForm`: `ScrollUp` / `ScrollDown` inside `catalog_modal_rect(area)` moves `focused_field` prev/next; left-click on a visible editable field row focuses that field (and if already focused on an enum/bool field, cycles it like `Space`); left-click on `[Save]`, `[Next]`, or `[Cancel]` triggers `Enter`, `Tab`, or `Esc`.
+
+Must still work:
+  - All existing `layout::tests::*` (including `too_small_below_80x24`, `rows_cover_height_80x24`, `hit_test_corners`, `top_menu_fits_at_80_columns`), `widgets::tests::*` (including `modal_scroll_max_stops_at_last_row`, `settings_lists_mcp_servers`, `settings_modal_lists_step_defer_hook`, `theme_renders_custom_palette_and_settings_line`), and `app::tests::*` pass unchanged.
+  - Clicking background regions (`RunStopButton`, `StageHeader`, etc.) while any modal is open never triggers background actions.
+
+Drops: none
+
+Tests:
+  - `catalog_mouse_clicks_and_wheel_navigate_settings_list_and_form` (`crates/orrery-tui/src/app.rs`): at `80×24`, click `[Settings]` in footer -> click `[Agents]` in Settings footer -> click `[+ Add]` in `CatalogList` -> click fields and `[Save]` in `CatalogForm` (verifying invalid save stays open, then valid agent save emits `SaveAgent` and returns to `CatalogList`) -> click tab `[MCP]` -> wheel scroll items -> click `[Remove]` -> click `[Back]` to `Modal::Settings`; also verify clicking `RunStopButton` outside the modal while `Modal::CatalogList` is open is a no-op, and clicking `[Agents]` while `RunStatus::Running` sets `EDIT_BLOCKED_WHILE_RUNNING`.
+  - `catalog_modals_sanitize_ansi_controls_and_wrap_long_fields_at_80x24` (`crates/orrery-tui/src/widgets.rs`): populate `CatalogList` and all 4 `CatalogForm` kinds (`Role`, `Inference`, `Agent`, `McpServer`) with ANSI CSI/OSC/8-bit CSI/C0/C1 payloads (`"\x1b[31mevil\x1b[0m\t\x07\u{009b}2J\x1b]0;title\x07ok"`) and 200-char focused field values ending in `"TAIL_MARK"`, render at `80×24`, and assert: (a) zero cells in the buffer contain `'\x1b'`, `'\r'`, `'\t'`, `< '\x20'`, `'\x7f'`, or `'\u{0080}'..='\u{009f}'`, (b) `"TAIL_MARK"` is visible inside `catalog_modal_rect(area)` for each focused long field, and (c) `Modal::Help` contains `"r/a/m/i (Settings)"` while `modal_scroll_max` at `200×60` remains `0`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'pub fn viewport(&self)' crates/orrery-tui/src/layout.rs && grep -Fq 'fn catalog_mouse_clicks_and_wheel_navigate_settings_list_and_form' crates/orrery-tui/src/app.rs && grep -Fq 'fn catalog_modals_sanitize_ansi_controls_and_wrap_long_fields_at_80x24' crates/orrery-tui/src/widgets.rs
 
 [HALT_INVARIANT]
 Halt immediately after POST_GATE exits 0 and report verification status.
