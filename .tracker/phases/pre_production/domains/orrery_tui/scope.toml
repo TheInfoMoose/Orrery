@@ -472,6 +472,6 @@ created_at = "2026-12-03T13:47:24Z"
 [[items.tasks]]
 id = "TASK-0173"
 title = "Pin CatalogForm error banner above [Save] [Next] [Cancel] so focused top fields stay visible and clickable at 80×24 (BUG-0093)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-03T13:47:24Z"

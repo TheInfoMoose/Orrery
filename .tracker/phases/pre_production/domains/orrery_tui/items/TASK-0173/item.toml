@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0173"
 type = "task"
 title = "Pin CatalogForm error banner above [Save] [Next] [Cancel] so focused top fields stay visible and clickable at 80×24 (BUG-0093)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-12-03T13:47:24Z"
-updated_at = "2026-12-03T13:47:24Z"
+updated_at = "2026-12-03T14:31:41Z"
 source_ref = "STEP 240"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 6
 iteration_count = 1
+last_timer_session = "TASK-0173@2026-12-03T14:25:32Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-03"
+commit = "5d250be"
+summary = "STEP 240: Pin CatalogForm Error Banner for 80×24 Top-Field Visibility & Clickability (`BUG-0093`) (phased check PASS)"
