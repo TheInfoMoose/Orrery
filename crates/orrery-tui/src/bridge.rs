@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -13,7 +14,7 @@ use futures_util::StreamExt;
 use orrery_core::checkpoint::{
     CheckpointManager, OperatorDecision, StepStatus, WorkflowCheckpoint,
 };
-use orrery_core::config::{ConfigStore, ProjectConfig};
+use orrery_core::config::{ConfigScope, ConfigStore, InferenceLifecycle, ProjectConfig};
 use orrery_core::engine::{Backends, EngineEvent, RunOptions, RunOutcome, build_engine};
 use orrery_core::plan::ImplementationPlan;
 use orrery_core::security::{LazySecretStore, SecretStore};
@@ -46,7 +47,7 @@ pub enum BridgeInput {
     Tick,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Effects {
     pub actions: Vec<AppAction>,
     pub redraw: bool,
@@ -422,6 +423,106 @@ impl EngineController {
         app.refresh_warnings();
     }
 
+    fn restore_catalog_from_disk(&self, app: &mut App) {
+        if let Ok(original) = self.store.load_project() {
+            app.config = original;
+        }
+        if let Ok(roles) = self.store.load_roles() {
+            let mut role_rules = BTreeMap::new();
+            for role in &roles {
+                if let Ok(rules) = self.store.load_role_rules(&role.role_id) {
+                    role_rules.insert(role.role_id.clone(), rules);
+                }
+            }
+            app.roles = roles;
+            app.role_rules = role_rules;
+        }
+        if let Ok(agents) = self.store.load_agents() {
+            app.agents = agents;
+        }
+        if let Ok(mcp_servers) = self.store.load_mcp_servers() {
+            app.mcp_servers = mcp_servers;
+        }
+        if let Ok(inference) = self.store.load_inference_catalog() {
+            app.inference = inference;
+        }
+        if let Ok(entries) = self.store.catalog_entries() {
+            app.catalog_sources = entries
+                .into_iter()
+                .map(|entry| ((entry.kind, entry.id), entry.source))
+                .collect();
+        }
+        clamp_stage_selection(app);
+        app.refresh_warnings();
+    }
+
+    fn handle_catalog_action(&self, action: &AppAction, app: &mut App) -> Result<bool> {
+        if self.has_running_task() {
+            self.restore_catalog_from_disk(app);
+            app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
+            return Ok(false);
+        }
+
+        let outcome: Result<String> = match action {
+            AppAction::SaveRole {
+                role,
+                rules_markdown,
+            } => self
+                .store
+                .save_role(role, rules_markdown)
+                .map(|()| format!("Saved role '{}'", role.role_id)),
+            AppAction::RemoveRole(id) => self
+                .store
+                .remove_role(id)
+                .map(|()| format!("Removed role '{id}'")),
+            AppAction::SaveAgent(agent) => self
+                .store
+                .save_agent(agent)
+                .map(|()| format!("Saved agent '{}'", agent.agent_id)),
+            AppAction::RemoveAgent(id) => self
+                .store
+                .remove_agent(id)
+                .map(|()| format!("Removed agent '{id}'")),
+            AppAction::SaveMcpServer(server) => self
+                .store
+                .save_mcp_server(server)
+                .map(|()| format!("Saved MCP server '{}'", server.server_id)),
+            AppAction::RemoveMcpServer(id) => self
+                .store
+                .remove_mcp_server(id)
+                .map(|()| format!("Removed MCP server '{id}'")),
+            AppAction::SaveInference(inf) => (|| {
+                if let InferenceLifecycle::Compose { file, .. } = &inf.lifecycle {
+                    orrery_core::config::resolve_compose_file(
+                        file,
+                        ConfigScope::Project,
+                        self.store.project_root(),
+                        None,
+                    )?;
+                }
+                self.store.save_inference(inf)?;
+                Ok(format!("Saved inference '{}'", inf.inference_id))
+            })(),
+            AppAction::RemoveInference(id) => self
+                .store
+                .remove_inference(id)
+                .map(|()| format!("Removed inference '{id}'")),
+            _ => unreachable!("handle_catalog_action called with non-catalog action"),
+        };
+
+        match outcome {
+            Ok(status_msg) => {
+                self.restore_catalog_from_disk(app);
+                app.status_message = Some(status_msg);
+                Ok(true)
+            }
+            Err(err) => {
+                self.restore_catalog_from_disk(app);
+                Err(err)
+            }
+        }
+    }
+
     fn apply_operator_decision(&mut self, decision: OperatorDecision, app: &mut App) -> Result<()> {
         if self.has_running_task() {
             if let Some(tx) = &self.operator_tx {
@@ -614,6 +715,16 @@ impl EngineController {
                     reload_app_from_disk(&self.store, app)
                         .unwrap_or_else(|| "Reloaded from disk".to_string()),
                 );
+            }
+            AppAction::SaveRole { .. }
+            | AppAction::RemoveRole(_)
+            | AppAction::SaveAgent(_)
+            | AppAction::RemoveAgent(_)
+            | AppAction::SaveMcpServer(_)
+            | AppAction::RemoveMcpServer(_)
+            | AppAction::SaveInference(_)
+            | AppAction::RemoveInference(_) => {
+                return self.handle_catalog_action(action, app);
             }
             AppAction::SetMouseCapture(_) | AppAction::Quit => {}
         }
@@ -832,16 +943,22 @@ fn disk_stamp(store: &ConfigStore, plan_path: &Path) -> Vec<Option<SystemTime>> 
         orrery.join(orrery_core::phase::PHASE_FILE),
         orrery.join("checkpoints").join("workflow_state.toml"),
         store.project_root().join(plan_path),
+        orrery.join("inference.toml"),
     ]
     .iter()
     .map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
     .collect();
 
-    for sub in ["roles", "agents", "mcp", "themes"] {
+    for sub in ["roles", "agents", "mcp", "skills", "themes"] {
         push_dir_stamps(&mut stamps, &orrery.join(sub));
     }
     if let Some(global) = store.global_dir() {
-        for sub in ["roles", "agents", "mcp", "themes"] {
+        stamps.push(
+            std::fs::metadata(global.join("inference.toml"))
+                .and_then(|m| m.modified())
+                .ok(),
+        );
+        for sub in ["roles", "agents", "mcp", "skills", "themes"] {
             push_dir_stamps(&mut stamps, &global.join(sub));
         }
     }
@@ -873,6 +990,9 @@ fn reload_app_from_disk(store: &ConfigStore, app: &mut App) -> Option<String> {
     app.roles = fresh.roles;
     app.agents = fresh.agents;
     app.mcp_servers = fresh.mcp_servers;
+    app.inference = fresh.inference;
+    app.role_rules = fresh.role_rules;
+    app.catalog_sources = fresh.catalog_sources;
     app.plan = fresh.plan;
     app.step_statuses = fresh.step_statuses;
     app.theme = fresh.theme;
@@ -897,10 +1017,23 @@ fn reload_app_from_disk(store: &ConfigStore, app: &mut App) -> Option<String> {
 fn load_initial_app(store: &ConfigStore, project_root: &Path) -> Result<App> {
     let config = store.load_project()?;
     let roles = store.load_roles()?;
+    let mut role_rules = BTreeMap::new();
+    for role in &roles {
+        role_rules.insert(role.role_id.clone(), store.load_role_rules(&role.role_id)?);
+    }
     let agents = store.load_agents()?;
     let mcp_servers = store.load_mcp_servers()?;
+    let inference = store.load_inference_catalog()?;
+    let catalog_sources = store
+        .catalog_entries()?
+        .into_iter()
+        .map(|entry| ((entry.kind, entry.id), entry.source))
+        .collect();
     let mut app = App::new(project_root.to_path_buf(), config, roles, agents);
     app.mcp_servers = mcp_servers;
+    app.inference = inference;
+    app.role_rules = role_rules;
+    app.catalog_sources = catalog_sources;
 
     match store
         .resolve_safe_path(&app.config.plan_path)
@@ -1036,6 +1169,29 @@ where
     .await
 }
 
+fn action_refreshes_disk_stamp(action: &AppAction) -> bool {
+    matches!(
+        action,
+        AppAction::SetMode(_)
+            | AppAction::SetCycles(_)
+            | AppAction::SetStageCount(_)
+            | AppAction::SetStageRole { .. }
+            | AppAction::AssignAgent { .. }
+            | AppAction::UnassignAgent { .. }
+            | AppAction::SetTheme(_)
+            | AppAction::IngestPlan(_)
+            | AppAction::SaveRole { .. }
+            | AppAction::RemoveRole(_)
+            | AppAction::SaveAgent(_)
+            | AppAction::RemoveAgent(_)
+            | AppAction::SaveMcpServer(_)
+            | AppAction::RemoveMcpServer(_)
+            | AppAction::SaveInference(_)
+            | AppAction::RemoveInference(_)
+            | AppAction::Refresh
+    )
+}
+
 async fn run_event_loop_with_poll_interval<B, S, F, M>(
     terminal: &mut Terminal<B>,
     app: &mut App,
@@ -1122,20 +1278,7 @@ where
                         app.status_message = Some(orrery_core::render_error(&err));
                         needs_redraw = true;
                     }
-                    Ok(true)
-                        if matches!(
-                            action,
-                            AppAction::SetMode(_)
-                                | AppAction::SetCycles(_)
-                                | AppAction::SetStageCount(_)
-                                | AppAction::SetStageRole { .. }
-                                | AppAction::AssignAgent { .. }
-                                | AppAction::UnassignAgent { .. }
-                                | AppAction::SetTheme(_)
-                                | AppAction::IngestPlan(_)
-                                | AppAction::Refresh
-                        ) =>
-                    {
+                    Ok(true) if action_refreshes_disk_stamp(action) => {
                         stamp = disk_stamp(&controller.store, &app.config.plan_path);
                     }
                     Ok(_) => {}
@@ -4207,5 +4350,416 @@ max_context_tokens = 4096
             "expected theme_list_warning in app.warnings: {:?}",
             app_both.warnings
         );
+    }
+
+    #[tokio::test]
+    async fn catalog_actions_persist_preserve_concurrent_edits_and_refresh_stamp() {
+        use orrery_core::config::{
+            CatalogKind, CatalogSource, McpServerConfig, McpTransportConfig, WriteToolSpec,
+        };
+        use ratatui::backend::TestBackend;
+
+        let (_tmp, store, _seed) = setup_project_dir(ValidationMode::Auto);
+
+        // Seed a global role so we can test project override and fallback to global on remove.
+        let global_roles_dir = store.global_dir().expect("global dir").join("roles");
+        std::fs::create_dir_all(&global_roles_dir).expect("create global roles dir");
+        std::fs::write(
+            global_roles_dir.join("global_reviewer.toml"),
+            concat!(
+                "role_id = \"global_reviewer\"\n",
+                "display_name = \"Global Reviewer\"\n",
+                "kind = \"Validator\"\n",
+                "rules_file = \"global_reviewer.md\"\n",
+                "allowed_mcp_tools = []\n",
+            ),
+        )
+        .expect("write global role toml");
+        std::fs::write(
+            global_roles_dir.join("global_reviewer.md"),
+            "# Global rules\n",
+        )
+        .expect("write global role rules");
+
+        // Create a valid compose file inside .orrery/ for Compose inference testing.
+        std::fs::write(
+            store.orrery_dir().join("compose.yml"),
+            "services:\n  llm:\n    image: example.com/llm:latest\n",
+        )
+        .expect("write compose.yml");
+
+        let mut app =
+            load_initial_app(&store, store.project_root()).expect("load_initial_app should work");
+        assert_eq!(
+            app.catalog_sources
+                .get(&(CatalogKind::Role, "global_reviewer".into())),
+            Some(&CatalogSource::Global)
+        );
+        assert_eq!(
+            app.role_rules.get("global_reviewer").map(String::as_str),
+            Some("# Global rules\n")
+        );
+
+        let driver = Arc::new(MockAgentDriver::new());
+        let mut controller = EngineController::new(
+            store.clone(),
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver) as _))),
+        );
+
+        // Concurrently modify project.toml on disk (execution_mode = Loop).
+        let mut external_cfg = store.load_project().expect("load project");
+        external_cfg.execution_mode = ExecutionMode::Loop;
+        store
+            .save_project(&external_cfg)
+            .expect("save external project.toml edit");
+
+        // 1. Override the global role in project scope, then remove it to reveal global again.
+        let project_override_role = RoleConfig {
+            role_id: "global_reviewer".into(),
+            display_name: "Project Reviewer".into(),
+            kind: RoleKind::Validator,
+            rules_file: "global_reviewer.md".into(),
+            allowed_mcp_tools: vec!["fs:read".into()],
+            skills: vec![],
+        };
+        controller
+            .handle(
+                &AppAction::SaveRole {
+                    role: project_override_role.clone(),
+                    rules_markdown: "# Project override rules\n".into(),
+                },
+                &mut app,
+            )
+            .await
+            .expect("SaveRole override should succeed");
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("Saved role 'global_reviewer'")
+        );
+        assert_eq!(app.config.execution_mode, ExecutionMode::Loop);
+        assert_eq!(
+            store.load_project().expect("reload project").execution_mode,
+            ExecutionMode::Loop
+        );
+        assert_eq!(
+            app.catalog_sources
+                .get(&(CatalogKind::Role, "global_reviewer".into())),
+            Some(&CatalogSource::ProjectOverridesGlobal)
+        );
+        assert_eq!(
+            app.role_rules.get("global_reviewer").map(String::as_str),
+            Some("# Project override rules\n")
+        );
+
+        controller
+            .handle(&AppAction::RemoveRole("global_reviewer".into()), &mut app)
+            .await
+            .expect("RemoveRole should succeed");
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("Removed role 'global_reviewer'")
+        );
+        assert_eq!(
+            app.catalog_sources
+                .get(&(CatalogKind::Role, "global_reviewer".into())),
+            Some(&CatalogSource::Global)
+        );
+        assert_eq!(
+            app.role_rules.get("global_reviewer").map(String::as_str),
+            Some("# Global rules\n")
+        );
+
+        // 2. Save, edit, and remove an MCP server.
+        let mcp = McpServerConfig {
+            server_id: "fs_srv".into(),
+            transport: McpTransportConfig::Stdio {
+                command: "mcp-fs".into(),
+                args: vec!["--ro".into()],
+            },
+            write_tools: vec![WriteToolSpec {
+                tool: "write_file".into(),
+                path_args: vec!["path".into()],
+            }],
+        };
+        controller
+            .handle(&AppAction::SaveMcpServer(mcp.clone()), &mut app)
+            .await
+            .expect("SaveMcpServer should succeed");
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("Saved MCP server 'fs_srv'")
+        );
+        assert!(app.mcp_servers.iter().any(|s| s.server_id == "fs_srv"));
+        assert_eq!(
+            app.catalog_sources
+                .get(&(CatalogKind::McpServer, "fs_srv".into())),
+            Some(&CatalogSource::Project)
+        );
+        controller
+            .handle(&AppAction::RemoveMcpServer("fs_srv".into()), &mut app)
+            .await
+            .expect("RemoveMcpServer should succeed");
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("Removed MCP server 'fs_srv'")
+        );
+        assert!(!app.mcp_servers.iter().any(|s| s.server_id == "fs_srv"));
+
+        // 3. Save a Compose inference server, verify sync, then remove it.
+        let compose_inf = InferenceConfig {
+            inference_id: "compose_llm".into(),
+            endpoint_url: "http://192.0.2.20:8080".into(),
+            mode: InferenceMode::Router,
+            lifecycle: InferenceLifecycle::Compose {
+                file: PathBuf::from("compose.yml"),
+                service: Some("llm".into()),
+            },
+            unload_after_stage: false,
+            startup_timeout_secs: 60,
+        };
+        controller
+            .handle(&AppAction::SaveInference(compose_inf.clone()), &mut app)
+            .await
+            .expect("SaveInference should succeed");
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("Saved inference 'compose_llm'")
+        );
+        assert!(
+            app.inference
+                .iter()
+                .any(|i| i.inference_id == "compose_llm")
+        );
+        assert_eq!(
+            app.catalog_sources
+                .get(&(CatalogKind::Inference, "compose_llm".into())),
+            Some(&CatalogSource::Project)
+        );
+        controller
+            .handle(&AppAction::RemoveInference("compose_llm".into()), &mut app)
+            .await
+            .expect("RemoveInference should succeed");
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("Removed inference 'compose_llm'")
+        );
+        assert!(
+            !app.inference
+                .iter()
+                .any(|i| i.inference_id == "compose_llm")
+        );
+
+        // 4. Save an agent, verify stamp refresh flag and event loop idle poll ticks preserve
+        //    "Saved agent '...'" without spurious reload.
+        let new_agent = AgentConfig {
+            agent_id: "helper_1".into(),
+            display_name: "Helper 1".into(),
+            backend: AgentBackend::LocalModel {
+                inference_id: "inf".into(),
+                model: "m2".into(),
+                temperature: 0.2,
+                max_context_tokens: 8192,
+            },
+        };
+        let save_agent_action = AppAction::SaveAgent(new_agent.clone());
+        assert!(action_refreshes_disk_stamp(&save_agent_action));
+        let stamp_before = disk_stamp(&controller.store, &app.config.plan_path);
+        let handled = controller
+            .handle_action(&save_agent_action, &mut app)
+            .await
+            .expect("SaveAgent should succeed");
+        assert!(handled);
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("Saved agent 'helper_1'")
+        );
+        let stamp_after = disk_stamp(&controller.store, &app.config.plan_path);
+        assert_ne!(stamp_before, stamp_after);
+
+        // Confirm execution_mode = Loop survived all catalog mutations.
+        assert_eq!(app.config.execution_mode, ExecutionMode::Loop);
+        assert_eq!(
+            store.load_project().expect("reload project").execution_mode,
+            ExecutionMode::Loop
+        );
+
+        // Run event loop with fast poll interval and verify "Saved agent 'helper_1'" is preserved
+        // across idle poll ticks (no spurious reload).
+        let backend = TestBackend::new(100, 30);
+        let mut terminal = Terminal::new(backend).expect("terminal");
+        let shutdown_signal = async {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+        };
+        tokio::pin!(shutdown_signal);
+        let mut event_stream = futures_util::stream::pending::<std::io::Result<Event>>();
+
+        run_event_loop_with_poll_interval(
+            &mut terminal,
+            &mut app,
+            &mut controller,
+            &mut event_stream,
+            &mut shutdown_signal,
+            |_| Ok(()),
+            Duration::from_millis(10),
+        )
+        .await
+        .expect("event loop should exit cleanly");
+
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("Saved agent 'helper_1'")
+        );
+
+        // Clean up by removing the agent via RemoveAgent.
+        controller
+            .handle(&AppAction::RemoveAgent("helper_1".into()), &mut app)
+            .await
+            .expect("RemoveAgent should succeed");
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("Removed agent 'helper_1'")
+        );
+        assert!(!app.agents.iter().any(|a| a.agent_id == "helper_1"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn catalog_actions_block_while_running_and_roll_back_on_save_failure() {
+        use std::os::unix::fs::PermissionsExt;
+
+        use orrery_core::config::{McpServerConfig, McpTransportConfig};
+
+        let (_tmp, store, _seed) = setup_project_dir(ValidationMode::Auto);
+        let mut app =
+            load_initial_app(&store, store.project_root()).expect("load_initial_app should work");
+        let driver = Arc::new(MockAgentDriver::new());
+        let mut controller = EngineController::new(
+            store.clone(),
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver) as _))),
+        );
+
+        let disk_agents = app.agents.clone();
+        let disk_roles = app.roles.clone();
+        let disk_mcp = app.mcp_servers.clone();
+        let disk_inference = app.inference.clone();
+
+        // (a) Simulate an active running task.
+        controller.task = Some(tokio::spawn(async {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            Ok(RunOutcome::Interrupted)
+        }));
+
+        let optimistic_agent = AgentConfig {
+            agent_id: "optimistic_agent".into(),
+            display_name: "Optimistic".into(),
+            backend: AgentBackend::LocalModel {
+                inference_id: "inf".into(),
+                model: "m".into(),
+                temperature: 0.1,
+                max_context_tokens: 4096,
+            },
+        };
+        let optimistic_role = RoleConfig {
+            role_id: "optimistic_role".into(),
+            display_name: "Optimistic Role".into(),
+            kind: RoleKind::Implementer,
+            rules_file: "optimistic_role.md".into(),
+            allowed_mcp_tools: vec![],
+            skills: vec![],
+        };
+        let optimistic_mcp = McpServerConfig {
+            server_id: "optimistic_mcp".into(),
+            transport: McpTransportConfig::Stdio {
+                command: "mcp-test".into(),
+                args: vec![],
+            },
+            write_tools: vec![],
+        };
+        let optimistic_inf = InferenceConfig {
+            inference_id: "optimistic_inf".into(),
+            endpoint_url: "http://192.0.2.30:8080".into(),
+            mode: InferenceMode::Single,
+            lifecycle: InferenceLifecycle::External,
+            unload_after_stage: true,
+            startup_timeout_secs: 30,
+        };
+
+        for action in [
+            AppAction::SaveAgent(optimistic_agent.clone()),
+            AppAction::SaveRole {
+                role: optimistic_role.clone(),
+                rules_markdown: "# optimistic\n".into(),
+            },
+            AppAction::SaveMcpServer(optimistic_mcp.clone()),
+            AppAction::SaveInference(optimistic_inf.clone()),
+        ] {
+            app.agents.push(optimistic_agent.clone());
+            app.roles.push(optimistic_role.clone());
+            app.mcp_servers.push(optimistic_mcp.clone());
+            app.inference.push(optimistic_inf.clone());
+
+            let handled = controller
+                .handle_action(&action, &mut app)
+                .await
+                .expect("blocked action should return Ok(false)");
+            assert!(!handled, "blocked action must return Ok(false)");
+            assert_eq!(
+                app.status_message.as_deref(),
+                Some(EDIT_BLOCKED_WHILE_RUNNING)
+            );
+            assert_eq!(app.agents, disk_agents);
+            assert_eq!(app.roles, disk_roles);
+            assert_eq!(app.mcp_servers, disk_mcp);
+            assert_eq!(app.inference, disk_inference);
+        }
+
+        // Stop the simulated running task so controller is idle.
+        if let Some(handle) = controller.task.take() {
+            handle.abort();
+            let _ = handle.await;
+        }
+
+        // (b) When idle, make .orrery/agents read-only so SaveAgent fails and rolls back.
+        let agents_dir = store.orrery_dir().join("agents");
+        let orig_perms = std::fs::metadata(&agents_dir)
+            .expect("agents dir metadata")
+            .permissions();
+        std::fs::set_permissions(&agents_dir, std::fs::Permissions::from_mode(0o555))
+            .expect("chmod 0o555 agents dir");
+
+        app.agents.push(optimistic_agent.clone());
+        let save_res = controller
+            .handle(&AppAction::SaveAgent(optimistic_agent), &mut app)
+            .await;
+        // Restore permissions before asserting so TempDir cleanup always succeeds.
+        let _ = std::fs::set_permissions(&agents_dir, orig_perms);
+
+        assert!(
+            save_res.is_err(),
+            "SaveAgent into read-only directory should fail"
+        );
+        assert_eq!(app.agents, disk_agents);
+
+        // (c) SaveInference with a missing compose file fails and rolls back app.inference.
+        let missing_compose = InferenceConfig {
+            inference_id: "missing_compose".into(),
+            endpoint_url: "http://192.0.2.31:8080".into(),
+            mode: InferenceMode::Single,
+            lifecycle: InferenceLifecycle::Compose {
+                file: PathBuf::from("does-not-exist.yml"),
+                service: None,
+            },
+            unload_after_stage: true,
+            startup_timeout_secs: 30,
+        };
+        app.inference.push(missing_compose.clone());
+        let inf_res = controller
+            .handle(&AppAction::SaveInference(missing_compose), &mut app)
+            .await;
+        assert!(
+            inf_res.is_err(),
+            "SaveInference with missing compose file should fail"
+        );
+        assert_eq!(app.inference, disk_inference);
     }
 }

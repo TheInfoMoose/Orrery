@@ -977,23 +977,10 @@ fn dispatch_role(command: RoleCmd, project: &Path, ctx: &mut CliContext) -> Resu
 }
 
 fn parse_write_tool_specs(specs: &[String]) -> Result<Vec<WriteToolSpec>> {
-    let mut out = Vec::with_capacity(specs.len());
-    for raw in specs {
-        let (tool, args_part) = raw.split_once(':').ok_or_else(|| Error::Validation {
-            field: "write_tools".into(),
-            message: format!("expected '<tool>:<arg>[,<arg>]' in '{raw}'"),
-        })?;
-        let tool = tool.trim().to_string();
-        let path_args: Vec<String> = args_part.split(',').map(|s| s.trim().to_string()).collect();
-        if tool.is_empty() || path_args.is_empty() || path_args.iter().any(String::is_empty) {
-            return Err(Error::Validation {
-                field: "write_tools".into(),
-                message: format!("expected '<tool>:<arg>[,<arg>]' in '{raw}'"),
-            });
-        }
-        out.push(WriteToolSpec { tool, path_args });
-    }
-    Ok(out)
+    specs
+        .iter()
+        .map(|raw| orrery_core::config::parse_write_tool_spec(raw))
+        .collect()
 }
 
 async fn validate_connect_and_save_mcp(
@@ -4497,6 +4484,239 @@ mod tests {
                 "theme".into(),
                 name.clone(),
             ]),
+            AppAction::SaveRole { role, .. } => {
+                let kind_str = match role.kind {
+                    RoleKind::Orchestrator => "orchestrator",
+                    RoleKind::Implementer => "implementer",
+                    RoleKind::Validator => "validator",
+                };
+                let mut argv = vec![
+                    "orrery".into(),
+                    "role".into(),
+                    "add".into(),
+                    "--id".into(),
+                    role.role_id.clone(),
+                    "--name".into(),
+                    role.display_name.clone(),
+                    "--kind".into(),
+                    kind_str.into(),
+                    "--rules-file".into(),
+                    if role.rules_file.is_empty() {
+                        format!("{}.md", role.role_id)
+                    } else {
+                        role.rules_file.clone()
+                    },
+                ];
+                for tool in &role.allowed_mcp_tools {
+                    argv.push("--allow-tool".into());
+                    argv.push(tool.clone());
+                }
+                for skill in &role.skills {
+                    argv.push("--skill".into());
+                    argv.push(skill.clone());
+                }
+                Some(argv)
+            }
+            AppAction::RemoveRole(id) => Some(vec![
+                "orrery".into(),
+                "role".into(),
+                "remove".into(),
+                id.clone(),
+            ]),
+            AppAction::SaveAgent(agent) => {
+                let mut argv = vec!["orrery".into(), "agent".into()];
+                match &agent.backend {
+                    AgentBackend::LocalModel {
+                        inference_id,
+                        model,
+                        temperature,
+                        max_context_tokens,
+                    } => {
+                        argv.extend([
+                            "add-local-model".into(),
+                            "--id".into(),
+                            agent.agent_id.clone(),
+                            "--name".into(),
+                            agent.display_name.clone(),
+                            "--inference".into(),
+                            inference_id.clone(),
+                            "--model".into(),
+                            model.clone(),
+                            "--temperature".into(),
+                            temperature.to_string(),
+                            "--context".into(),
+                            max_context_tokens.to_string(),
+                        ]);
+                    }
+                    AgentBackend::AgentCli {
+                        image,
+                        command,
+                        workspace_mount,
+                        memory_limit_mb,
+                        timeout_secs,
+                        keychain_service,
+                        keychain_account,
+                        secret_env,
+                    } => {
+                        let mount_str = match workspace_mount {
+                            WorkspaceMount::None => "none",
+                            WorkspaceMount::ReadOnly => "ro",
+                            WorkspaceMount::ReadWrite => "rw",
+                        };
+                        argv.extend([
+                            "add-cli".into(),
+                            "--id".into(),
+                            agent.agent_id.clone(),
+                            "--name".into(),
+                            agent.display_name.clone(),
+                            "--image".into(),
+                            image.clone(),
+                            "--mount".into(),
+                            mount_str.into(),
+                            "--memory-mb".into(),
+                            memory_limit_mb.to_string(),
+                            "--timeout".into(),
+                            timeout_secs.to_string(),
+                        ]);
+                        if let Some(env) = secret_env {
+                            argv.extend(["--secret-env".into(), env.clone()]);
+                        }
+                        if let Some(svc) = keychain_service {
+                            argv.extend(["--keychain-service".into(), svc.clone()]);
+                        }
+                        if let Some(acct) = keychain_account {
+                            argv.extend(["--keychain-account".into(), acct.clone()]);
+                        }
+                        argv.push("--command".into());
+                        argv.extend(command.iter().cloned());
+                    }
+                    AgentBackend::CloudApi {
+                        endpoint_url,
+                        model,
+                        temperature,
+                        max_context_tokens,
+                        keychain_service,
+                        keychain_account,
+                    } => {
+                        argv.extend([
+                            "add-cloud".into(),
+                            "--id".into(),
+                            agent.agent_id.clone(),
+                            "--name".into(),
+                            agent.display_name.clone(),
+                            "--endpoint".into(),
+                            endpoint_url.clone(),
+                            "--model".into(),
+                            model.clone(),
+                            "--temperature".into(),
+                            temperature.to_string(),
+                            "--max-context-tokens".into(),
+                            max_context_tokens.to_string(),
+                            "--keychain-service".into(),
+                            keychain_service.clone(),
+                            "--keychain-account".into(),
+                            keychain_account.clone(),
+                        ]);
+                    }
+                }
+                Some(argv)
+            }
+            AppAction::RemoveAgent(id) => Some(vec![
+                "orrery".into(),
+                "agent".into(),
+                "remove".into(),
+                id.clone(),
+            ]),
+            AppAction::SaveMcpServer(server) => {
+                let mut argv = vec!["orrery".into(), "mcp".into()];
+                match &server.transport {
+                    McpTransportConfig::Stdio { command, args } => {
+                        argv.extend([
+                            "add-stdio".into(),
+                            "--id".into(),
+                            server.server_id.clone(),
+                            "--command".into(),
+                            command.clone(),
+                        ]);
+                        for arg in args {
+                            argv.extend(["--arg".into(), arg.clone()]);
+                        }
+                    }
+                    McpTransportConfig::StreamableHttp {
+                        endpoint_url,
+                        keychain_service,
+                        keychain_account,
+                    } => {
+                        argv.extend([
+                            "add-http".into(),
+                            "--id".into(),
+                            server.server_id.clone(),
+                            "--endpoint".into(),
+                            endpoint_url.clone(),
+                        ]);
+                        if let Some(svc) = keychain_service {
+                            argv.extend(["--keychain-service".into(), svc.clone()]);
+                        }
+                        if let Some(acct) = keychain_account {
+                            argv.extend(["--keychain-account".into(), acct.clone()]);
+                        }
+                    }
+                }
+                for wt in &server.write_tools {
+                    argv.extend([
+                        "--write-tool".into(),
+                        format!("{}:{}", wt.tool, wt.path_args.join(",")),
+                    ]);
+                }
+                Some(argv)
+            }
+            AppAction::RemoveMcpServer(id) => Some(vec![
+                "orrery".into(),
+                "mcp".into(),
+                "remove".into(),
+                id.clone(),
+            ]),
+            AppAction::SaveInference(inf) => {
+                let mode_str = match inf.mode {
+                    InferenceMode::Single => "single",
+                    InferenceMode::Router => "router",
+                };
+                let mut argv = vec![
+                    "orrery".into(),
+                    "inference".into(),
+                    "add".into(),
+                    "--id".into(),
+                    inf.inference_id.clone(),
+                    "--endpoint".into(),
+                    inf.endpoint_url.clone(),
+                    "--mode".into(),
+                    mode_str.into(),
+                    "--startup-timeout".into(),
+                    inf.startup_timeout_secs.to_string(),
+                ];
+                match &inf.lifecycle {
+                    InferenceLifecycle::External => {}
+                    InferenceLifecycle::Container { name } => {
+                        argv.extend(["--container".into(), name.clone()]);
+                    }
+                    InferenceLifecycle::Compose { file, service } => {
+                        argv.extend(["--compose".into(), file.to_string_lossy().into_owned()]);
+                        if let Some(svc) = service {
+                            argv.extend(["--service".into(), svc.clone()]);
+                        }
+                    }
+                }
+                if !inf.unload_after_stage {
+                    argv.push("--no-unload".into());
+                }
+                Some(argv)
+            }
+            AppAction::RemoveInference(id) => Some(vec![
+                "orrery".into(),
+                "inference".into(),
+                "remove".into(),
+                id.clone(),
+            ]),
             AppAction::Interrupt
             | AppAction::SetMouseCapture(_)
             | AppAction::Quit
@@ -4532,6 +4752,113 @@ mod tests {
                 stage: 1,
                 agent_id: "coder-1".to_string(),
             },
+            AppAction::SaveRole {
+                role: RoleConfig {
+                    role_id: "reviewer".to_string(),
+                    display_name: "Reviewer".to_string(),
+                    kind: RoleKind::Validator,
+                    rules_file: "reviewer.md".to_string(),
+                    allowed_mcp_tools: vec!["fs:read".to_string()],
+                    skills: vec!["repo-rules".to_string()],
+                },
+                rules_markdown: "# Reviewer rules\n".to_string(),
+            },
+            AppAction::RemoveRole("reviewer".to_string()),
+            AppAction::SaveAgent(AgentConfig {
+                agent_id: "local-1".to_string(),
+                display_name: "Local 1".to_string(),
+                backend: AgentBackend::LocalModel {
+                    inference_id: "inf".to_string(),
+                    model: "qwen".to_string(),
+                    temperature: 0.1,
+                    max_context_tokens: 32768,
+                },
+            }),
+            AppAction::SaveAgent(AgentConfig {
+                agent_id: "cli-1".to_string(),
+                display_name: "CLI 1".to_string(),
+                backend: AgentBackend::AgentCli {
+                    image: "example.com/cli:latest".to_string(),
+                    command: vec![
+                        "agent-cli".to_string(),
+                        "--flag".to_string(),
+                        "val".to_string(),
+                    ],
+                    workspace_mount: WorkspaceMount::ReadWrite,
+                    memory_limit_mb: 4096,
+                    timeout_secs: 900,
+                    keychain_service: Some("orrery".to_string()),
+                    keychain_account: Some("cli-token".to_string()),
+                    secret_env: Some("CLI_TOKEN".to_string()),
+                },
+            }),
+            AppAction::SaveAgent(AgentConfig {
+                agent_id: "cloud-1".to_string(),
+                display_name: "Cloud 1".to_string(),
+                backend: AgentBackend::CloudApi {
+                    endpoint_url: "https://api.example.com/v1".to_string(),
+                    model: "claude-sonnet".to_string(),
+                    temperature: 0.0,
+                    max_context_tokens: 65536,
+                    keychain_service: "orrery".to_string(),
+                    keychain_account: "cloud-key".to_string(),
+                },
+            }),
+            AppAction::RemoveAgent("local-1".to_string()),
+            AppAction::SaveMcpServer(McpServerConfig {
+                server_id: "stdio-1".to_string(),
+                transport: McpTransportConfig::Stdio {
+                    command: "mcp-fs".to_string(),
+                    args: vec!["--root".to_string(), "/workspace".to_string()],
+                },
+                write_tools: vec![WriteToolSpec {
+                    tool: "write_file".to_string(),
+                    path_args: vec!["path".to_string()],
+                }],
+            }),
+            AppAction::SaveMcpServer(McpServerConfig {
+                server_id: "http-1".to_string(),
+                transport: McpTransportConfig::StreamableHttp {
+                    endpoint_url: "https://mcp.example.com/rpc".to_string(),
+                    keychain_service: Some("orrery".to_string()),
+                    keychain_account: Some("mcp-token".to_string()),
+                },
+                write_tools: vec![WriteToolSpec {
+                    tool: "patch".to_string(),
+                    path_args: vec!["target".to_string(), "backup".to_string()],
+                }],
+            }),
+            AppAction::RemoveMcpServer("stdio-1".to_string()),
+            AppAction::SaveInference(InferenceConfig {
+                inference_id: "ext-1".to_string(),
+                endpoint_url: "http://192.0.2.10:8080".to_string(),
+                mode: InferenceMode::Single,
+                lifecycle: InferenceLifecycle::External,
+                unload_after_stage: true,
+                startup_timeout_secs: 300,
+            }),
+            AppAction::SaveInference(InferenceConfig {
+                inference_id: "ctr-1".to_string(),
+                endpoint_url: "http://192.0.2.11:8080".to_string(),
+                mode: InferenceMode::Router,
+                lifecycle: InferenceLifecycle::Container {
+                    name: "llama-srv".to_string(),
+                },
+                unload_after_stage: true,
+                startup_timeout_secs: 180,
+            }),
+            AppAction::SaveInference(InferenceConfig {
+                inference_id: "cmp-1".to_string(),
+                endpoint_url: "http://192.0.2.12:8080".to_string(),
+                mode: InferenceMode::Router,
+                lifecycle: InferenceLifecycle::Compose {
+                    file: PathBuf::from("compose.yml"),
+                    service: Some("llm".to_string()),
+                },
+                unload_after_stage: false,
+                startup_timeout_secs: 120,
+            }),
+            AppAction::RemoveInference("ext-1".to_string()),
             AppAction::SetMouseCapture(false),
             AppAction::SetTheme("solar".to_string()),
             AppAction::Quit,

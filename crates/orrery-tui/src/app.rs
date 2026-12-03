@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 
 use crossterm::event::{
@@ -6,8 +6,8 @@ use crossterm::event::{
 };
 use orrery_core::checkpoint::{EnginePhase, StepStatus};
 use orrery_core::config::{
-    AgentConfig, ExecutionMode, MAX_STAGE_AGENTS, MAX_STAGES, MIN_STAGES, McpServerConfig,
-    ProjectConfig, RoleConfig,
+    AgentConfig, CatalogKind, CatalogSource, ExecutionMode, InferenceConfig, MAX_STAGE_AGENTS,
+    MAX_STAGES, MIN_STAGES, McpServerConfig, ProjectConfig, RoleConfig,
 };
 use orrery_core::engine::{EngineEvent, RunOutcome};
 use orrery_core::plan::ImplementationPlan;
@@ -105,7 +105,7 @@ pub enum Modal {
     Selector(Selector),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum AppAction {
     Run,
     Interrupt,
@@ -116,9 +116,29 @@ pub enum AppAction {
     SetMode(ExecutionMode),
     SetCycles(usize),
     SetStageCount(usize),
-    SetStageRole { stage: usize, role_id: String },
-    AssignAgent { stage: usize, agent_id: String },
-    UnassignAgent { stage: usize, agent_id: String },
+    SetStageRole {
+        stage: usize,
+        role_id: String,
+    },
+    AssignAgent {
+        stage: usize,
+        agent_id: String,
+    },
+    UnassignAgent {
+        stage: usize,
+        agent_id: String,
+    },
+    SaveRole {
+        role: RoleConfig,
+        rules_markdown: String,
+    },
+    RemoveRole(String),
+    SaveAgent(AgentConfig),
+    RemoveAgent(String),
+    SaveMcpServer(McpServerConfig),
+    RemoveMcpServer(String),
+    SaveInference(InferenceConfig),
+    RemoveInference(String),
     SetMouseCapture(bool),
     SetTheme(String),
     Quit,
@@ -132,6 +152,9 @@ pub struct App {
     pub roles: Vec<RoleConfig>,
     pub agents: Vec<AgentConfig>,
     pub mcp_servers: Vec<McpServerConfig>,
+    pub inference: Vec<InferenceConfig>,
+    pub role_rules: BTreeMap<String, String>,
+    pub catalog_sources: BTreeMap<(CatalogKind, String), CatalogSource>,
     pub plan: Option<ImplementationPlan>,
     pub step_statuses: Vec<StepStatus>,
     pub focus: Focus,
@@ -174,6 +197,9 @@ impl App {
             roles,
             agents,
             mcp_servers: Vec::new(),
+            inference: Vec::new(),
+            role_rules: BTreeMap::new(),
+            catalog_sources: BTreeMap::new(),
             plan: None,
             step_statuses: Vec::new(),
             focus: Focus::TopMenu,
