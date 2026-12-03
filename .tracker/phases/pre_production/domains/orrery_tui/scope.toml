@@ -465,7 +465,7 @@ created_at = "2026-12-03T02:20:36Z"
 [[items.tasks]]
 id = "TASK-0172"
 title = "Reconcile post-save CatalogList.selected after sorted disk reload (BUG-0092) and reopen CatalogForm with form.error on bridge save/compose failure (BUG-0094)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-03T13:47:24Z"
 
