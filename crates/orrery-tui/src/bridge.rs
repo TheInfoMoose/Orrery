@@ -28,7 +28,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::app::{App, AppAction, EDIT_BLOCKED_WHILE_RUNNING, RunStatus};
+use crate::app::{App, AppAction, CatalogTab, EDIT_BLOCKED_WHILE_RUNNING, Modal, RunStatus};
 use crate::layout::UiLayoutRegions;
 use crate::theme::Theme;
 use crate::widgets::render;
@@ -452,14 +452,42 @@ impl EngineController {
                 .map(|entry| ((entry.kind, entry.id), entry.source))
                 .collect();
         }
+        if let Modal::CatalogList(list) = &mut app.modal {
+            let len = match list.tab {
+                CatalogTab::Roles => app.roles.len(),
+                CatalogTab::Agents => app.agents.len(),
+                CatalogTab::McpServers => app.mcp_servers.len(),
+                CatalogTab::Inference => app.inference.len(),
+            };
+            if len == 0 {
+                list.selected = 0;
+                list.scroll = 0;
+            } else {
+                list.selected = list.selected.min(len - 1);
+                list.scroll = list.scroll.min(list.selected);
+            }
+        }
         clamp_stage_selection(app);
         app.refresh_warnings();
     }
 
     fn handle_catalog_action(&self, action: &AppAction, app: &mut App) -> Result<bool> {
+        let pending_form = app.pending_catalog_form.take();
+        let is_save = matches!(
+            action,
+            AppAction::SaveRole { .. }
+                | AppAction::SaveAgent(_)
+                | AppAction::SaveMcpServer(_)
+                | AppAction::SaveInference(_)
+        );
+
         if self.has_running_task() {
             self.restore_catalog_from_disk(app);
             app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
+            if is_save && let Some(mut form) = pending_form {
+                form.error = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
+                app.modal = Modal::CatalogForm(Box::new(form));
+            }
             return Ok(false);
         }
 
@@ -513,11 +541,38 @@ impl EngineController {
         match outcome {
             Ok(status_msg) => {
                 self.restore_catalog_from_disk(app);
+                if let Modal::CatalogList(list) = &mut app.modal {
+                    let pos = match (action, list.tab) {
+                        (AppAction::SaveRole { role, .. }, CatalogTab::Roles) => {
+                            app.roles.iter().position(|r| r.role_id == role.role_id)
+                        }
+                        (AppAction::SaveAgent(agent), CatalogTab::Agents) => {
+                            app.agents.iter().position(|a| a.agent_id == agent.agent_id)
+                        }
+                        (AppAction::SaveMcpServer(server), CatalogTab::McpServers) => app
+                            .mcp_servers
+                            .iter()
+                            .position(|s| s.server_id == server.server_id),
+                        (AppAction::SaveInference(inf), CatalogTab::Inference) => app
+                            .inference
+                            .iter()
+                            .position(|i| i.inference_id == inf.inference_id),
+                        _ => None,
+                    };
+                    if let Some(pos) = pos {
+                        list.selected = pos;
+                        list.scroll = list.scroll.min(pos);
+                    }
+                }
                 app.status_message = Some(status_msg);
                 Ok(true)
             }
             Err(err) => {
                 self.restore_catalog_from_disk(app);
+                if is_save && let Some(mut form) = pending_form {
+                    form.error = Some(orrery_core::render_error(&err));
+                    app.modal = Modal::CatalogForm(Box::new(form));
+                }
                 Err(err)
             }
         }
@@ -4761,5 +4816,281 @@ max_context_tokens = 4096
             "SaveInference with missing compose file should fail"
         );
         assert_eq!(app.inference, disk_inference);
+    }
+
+    fn send_key(app: &mut App, code: KeyCode) -> Vec<AppAction> {
+        app.handle_key_event(KeyEvent::new(code, KeyModifiers::NONE))
+    }
+
+    fn type_text(app: &mut App, text: &str) {
+        for ch in text.chars() {
+            let actions = send_key(app, KeyCode::Char(ch));
+            assert!(
+                actions.is_empty(),
+                "typing '{ch}' should not emit an action"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn catalog_save_reconciles_sorted_selection_across_key_to_bridge_flow() {
+        let (_tmp, store, _seed) = setup_project_dir(ValidationMode::Auto);
+        let mut app =
+            load_initial_app(&store, store.project_root()).expect("load_initial_app should work");
+        let driver = Arc::new(MockAgentDriver::new());
+        let mut controller = EngineController::new(
+            store.clone(),
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver) as _))),
+        );
+
+        let role_ids: Vec<&str> = app.roles.iter().map(|r| r.role_id.as_str()).collect();
+        assert_eq!(role_ids, vec!["coder", "orchestrator", "validator"]);
+
+        // Open Settings -> CatalogList(Roles) -> Add Role "alpha" (sorts before "coder").
+        app.modal = Modal::Settings;
+        assert!(send_key(&mut app, KeyCode::Char('r')).is_empty());
+        assert!(send_key(&mut app, KeyCode::Char('a')).is_empty());
+
+        // Role form fields: RoleId (0), RoleDisplayName (1), RoleKind (2),
+        // RoleAllowedMcpTools (3), RoleSkills (4), RoleRulesMarkdown (5).
+        type_text(&mut app, "alpha");
+        send_key(&mut app, KeyCode::Tab);
+        type_text(&mut app, "Alpha Role");
+        send_key(&mut app, KeyCode::Tab); // RoleKind (default Implementer)
+        send_key(&mut app, KeyCode::Tab); // RoleAllowedMcpTools
+        send_key(&mut app, KeyCode::Tab); // RoleSkills
+        send_key(&mut app, KeyCode::Tab); // RoleRulesMarkdown
+        type_text(&mut app, "# Alpha rules");
+
+        let actions = send_key(&mut app, KeyCode::Enter);
+        assert_eq!(actions.len(), 1);
+        assert!(matches!(actions[0], AppAction::SaveRole { .. }));
+
+        let handled = controller
+            .handle_action(&actions[0], &mut app)
+            .await
+            .expect("SaveRole should succeed");
+        assert!(handled);
+
+        match &app.modal {
+            Modal::CatalogList(list) => {
+                assert_eq!(list.tab, CatalogTab::Roles);
+                assert_eq!(app.roles[list.selected].role_id, "alpha");
+            }
+            other => panic!("expected Modal::CatalogList(Roles), got {other:?}"),
+        }
+
+        // Pressing 'd' must target the newly saved "alpha" role, not a shifted index.
+        let remove_actions = send_key(&mut app, KeyCode::Char('d'));
+        assert_eq!(remove_actions, vec![AppAction::RemoveRole("alpha".into())]);
+        let removed = controller
+            .handle_action(&remove_actions[0], &mut app)
+            .await
+            .expect("RemoveRole should succeed");
+        assert!(removed);
+
+        // Switch to Agents tab ('2') -> Add Agent "aaa-worker" (sorts before existing agents).
+        assert!(send_key(&mut app, KeyCode::Char('2')).is_empty());
+        assert!(send_key(&mut app, KeyCode::Char('a')).is_empty());
+
+        // Agent form fields (LocalModel): AgentId (0), AgentDisplayName (1),
+        // AgentBackendKind (2), AgentInferenceId (3), AgentModel (4),
+        // AgentTemperature (5, default 0.1), AgentMaxContextTokens (6, default 32768).
+        type_text(&mut app, "aaa-worker");
+        send_key(&mut app, KeyCode::Tab);
+        type_text(&mut app, "AAA Worker");
+        send_key(&mut app, KeyCode::Tab); // AgentBackendKind (default LocalModel)
+        send_key(&mut app, KeyCode::Tab); // AgentInferenceId
+        type_text(&mut app, "inf");
+        send_key(&mut app, KeyCode::Tab); // AgentModel
+        type_text(&mut app, "local-model");
+
+        let actions = send_key(&mut app, KeyCode::Enter);
+        assert_eq!(actions.len(), 1);
+        assert!(matches!(actions[0], AppAction::SaveAgent(_)));
+
+        let handled = controller
+            .handle_action(&actions[0], &mut app)
+            .await
+            .expect("SaveAgent should succeed");
+        assert!(handled);
+
+        match &app.modal {
+            Modal::CatalogList(list) => {
+                assert_eq!(list.tab, CatalogTab::Agents);
+                assert_eq!(app.agents[list.selected].agent_id, "aaa-worker");
+            }
+            other => panic!("expected Modal::CatalogList(Agents), got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn catalog_save_bridge_failure_reopens_form_preserving_inputs() {
+        use crate::app::{CatalogFormKind, InferenceLifecycleKind};
+
+        let (_tmp, store, _seed) = setup_project_dir(ValidationMode::Auto);
+        let mut app =
+            load_initial_app(&store, store.project_root()).expect("load_initial_app should work");
+        let driver = Arc::new(MockAgentDriver::new());
+        let mut controller = EngineController::new(
+            store.clone(),
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver) as _))),
+        );
+
+        // Case 1: missing compose file on SaveInference.
+        app.modal = Modal::Settings;
+        assert!(send_key(&mut app, KeyCode::Char('i')).is_empty());
+        assert!(send_key(&mut app, KeyCode::Char('a')).is_empty());
+
+        // Inference form fields: InferenceId (0), InferenceEndpointUrl (1),
+        // InferenceMode (2), InferenceLifecycleKind (3: External -> Container -> Compose),
+        // InferenceComposeFile (4), InferenceComposeService (5).
+        type_text(&mut app, "bad-compose");
+        send_key(&mut app, KeyCode::Tab);
+        type_text(&mut app, "http://192.0.2.30:8080");
+        send_key(&mut app, KeyCode::Tab); // InferenceMode (default Single)
+        send_key(&mut app, KeyCode::Tab); // InferenceLifecycleKind
+        send_key(&mut app, KeyCode::Right); // Container
+        send_key(&mut app, KeyCode::Right); // Compose
+        send_key(&mut app, KeyCode::Tab); // InferenceComposeFile
+        type_text(&mut app, "missing-compose.yml");
+        send_key(&mut app, KeyCode::Tab); // InferenceComposeService
+        type_text(&mut app, "llm");
+
+        let actions = send_key(&mut app, KeyCode::Enter);
+        assert_eq!(actions.len(), 1);
+        assert!(matches!(actions[0], AppAction::SaveInference(_)));
+
+        let res = controller.handle_action(&actions[0], &mut app).await;
+        assert!(res.is_err(), "missing compose file must fail in bridge");
+        assert!(
+            !app.inference
+                .iter()
+                .any(|i| i.inference_id == "bad-compose"),
+            "failed SaveInference must not persist bad-compose in app.inference"
+        );
+        match &app.modal {
+            Modal::CatalogForm(form) => {
+                assert!(form.error.is_some(), "reopened form must carry error");
+                match &form.kind {
+                    CatalogFormKind::Inference {
+                        inference_id,
+                        endpoint_url,
+                        lifecycle_kind,
+                        compose_file,
+                        compose_service,
+                        ..
+                    } => {
+                        assert_eq!(inference_id, "bad-compose");
+                        assert_eq!(endpoint_url, "http://192.0.2.30:8080");
+                        assert_eq!(*lifecycle_kind, InferenceLifecycleKind::Compose);
+                        assert_eq!(compose_file, "missing-compose.yml");
+                        assert_eq!(compose_service, "llm");
+                    }
+                    other => panic!("expected CatalogFormKind::Inference, got {other:?}"),
+                }
+            }
+            other => panic!("expected Modal::CatalogForm, got {other:?}"),
+        }
+
+        // Case 2: `..`-traversing compose path "../outside.yml".
+        assert!(send_key(&mut app, KeyCode::Esc).is_empty());
+        assert!(send_key(&mut app, KeyCode::Char('a')).is_empty());
+
+        type_text(&mut app, "escape-compose");
+        send_key(&mut app, KeyCode::Tab);
+        type_text(&mut app, "http://192.0.2.31:8080");
+        send_key(&mut app, KeyCode::Tab); // InferenceMode
+        send_key(&mut app, KeyCode::Tab); // InferenceLifecycleKind
+        send_key(&mut app, KeyCode::Right); // Container
+        send_key(&mut app, KeyCode::Right); // Compose
+        send_key(&mut app, KeyCode::Tab); // InferenceComposeFile
+        type_text(&mut app, "../outside.yml");
+        send_key(&mut app, KeyCode::Tab); // InferenceComposeService
+        type_text(&mut app, "llm");
+
+        let actions = send_key(&mut app, KeyCode::Enter);
+        assert_eq!(actions.len(), 1);
+        assert!(matches!(actions[0], AppAction::SaveInference(_)));
+
+        let res = controller.handle_action(&actions[0], &mut app).await;
+        assert!(res.is_err(), "parent-traversing compose file must fail");
+        assert!(
+            !app.inference
+                .iter()
+                .any(|i| i.inference_id == "escape-compose"),
+            "failed SaveInference must not persist escape-compose"
+        );
+        match &app.modal {
+            Modal::CatalogForm(form) => {
+                assert!(form.error.is_some(), "reopened form must carry error");
+                match &form.kind {
+                    CatalogFormKind::Inference {
+                        inference_id,
+                        endpoint_url,
+                        lifecycle_kind,
+                        compose_file,
+                        compose_service,
+                        ..
+                    } => {
+                        assert_eq!(inference_id, "escape-compose");
+                        assert_eq!(endpoint_url, "http://192.0.2.31:8080");
+                        assert_eq!(*lifecycle_kind, InferenceLifecycleKind::Compose);
+                        assert_eq!(compose_file, "../outside.yml");
+                        assert_eq!(compose_service, "llm");
+                    }
+                    other => panic!("expected CatalogFormKind::Inference, got {other:?}"),
+                }
+            }
+            other => panic!("expected Modal::CatalogForm, got {other:?}"),
+        }
+
+        // Case 3: deterministic disk write failure on SaveRole by pre-creating
+        // a directory at `.orrery/roles/fail-role.toml` so atomic rename fails.
+        let blocking_dir = store.orrery_dir().join("roles").join("fail-role.toml");
+        std::fs::create_dir_all(&blocking_dir).expect("create blocking directory");
+
+        assert!(send_key(&mut app, KeyCode::Esc).is_empty());
+        assert!(send_key(&mut app, KeyCode::Char('1')).is_empty()); // Roles tab
+        assert!(send_key(&mut app, KeyCode::Char('a')).is_empty());
+
+        type_text(&mut app, "fail-role");
+        send_key(&mut app, KeyCode::Tab);
+        type_text(&mut app, "Fail Role");
+        send_key(&mut app, KeyCode::Tab); // RoleKind
+        send_key(&mut app, KeyCode::Tab); // RoleAllowedMcpTools
+        send_key(&mut app, KeyCode::Tab); // RoleSkills
+        send_key(&mut app, KeyCode::Tab); // RoleRulesMarkdown
+        type_text(&mut app, "# Keep me");
+
+        let actions = send_key(&mut app, KeyCode::Enter);
+        assert_eq!(actions.len(), 1);
+        assert!(matches!(actions[0], AppAction::SaveRole { .. }));
+
+        let res = controller.handle_action(&actions[0], &mut app).await;
+        assert!(res.is_err(), "SaveRole onto blocking directory must fail");
+        assert!(
+            !app.roles.iter().any(|r| r.role_id == "fail-role"),
+            "failed SaveRole must not persist fail-role in app.roles"
+        );
+        match &app.modal {
+            Modal::CatalogForm(form) => {
+                assert!(form.error.is_some(), "reopened form must carry error");
+                match &form.kind {
+                    CatalogFormKind::Role {
+                        role_id,
+                        display_name,
+                        rules_markdown,
+                        ..
+                    } => {
+                        assert_eq!(role_id, "fail-role");
+                        assert_eq!(display_name, "Fail Role");
+                        assert_eq!(rules_markdown, "# Keep me");
+                    }
+                    other => panic!("expected CatalogFormKind::Role, got {other:?}"),
+                }
+            }
+            other => panic!("expected Modal::CatalogForm, got {other:?}"),
+        }
     }
 }

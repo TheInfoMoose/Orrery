@@ -676,6 +676,7 @@ pub struct App {
     pub available_themes: Vec<String>,
     pub theme_warning: Option<String>,
     pub theme_list_warning: Option<String>,
+    pub(crate) pending_catalog_form: Option<CatalogFormState>,
 }
 
 impl App {
@@ -721,6 +722,7 @@ impl App {
             available_themes: vec![orrery_core::theme::BUILTIN_THEME_NAME.to_string()],
             theme_warning: None,
             theme_list_warning: None,
+            pending_catalog_form: None,
         };
         app.refresh_warnings();
         app
@@ -973,11 +975,13 @@ impl App {
                                 self.config.step_marker = new_marker;
                             }
                             self.refresh_warnings();
+                            self.pending_catalog_form = None;
                             self.modal = Modal::None;
                             vec![AppAction::IngestPlan(path)]
                         }
                     }
                     KeyCode::Esc => {
+                        self.pending_catalog_form = None;
                         self.modal = Modal::None;
                         Vec::new()
                     }
@@ -1005,10 +1009,12 @@ impl App {
                         };
                         self.config.cycle_count = n;
                         self.refresh_warnings();
+                        self.pending_catalog_form = None;
                         self.modal = Modal::None;
                         vec![AppAction::SetCycles(n)]
                     }
                     KeyCode::Esc => {
+                        self.pending_catalog_form = None;
                         self.modal = Modal::None;
                         Vec::new()
                     }
@@ -1027,10 +1033,12 @@ impl App {
                     }
                     KeyCode::Enter => {
                         let text = std::mem::take(input);
+                        self.pending_catalog_form = None;
                         self.modal = Modal::None;
                         vec![AppAction::Reject(text)]
                     }
                     KeyCode::Esc => {
+                        self.pending_catalog_form = None;
                         self.modal = Modal::None;
                         Vec::new()
                     }
@@ -1052,11 +1060,13 @@ impl App {
                             Vec::new()
                         } else {
                             let text = std::mem::take(input);
+                            self.pending_catalog_form = None;
                             self.modal = Modal::None;
                             vec![AppAction::Defer(text)]
                         }
                     }
                     KeyCode::Esc => {
+                        self.pending_catalog_form = None;
                         self.modal = Modal::None;
                         Vec::new()
                     }
@@ -1077,6 +1087,7 @@ impl App {
                         Vec::new()
                     }
                     KeyCode::Esc => {
+                        self.pending_catalog_form = None;
                         self.modal = Modal::None;
                         Vec::new()
                     }
@@ -1085,6 +1096,7 @@ impl App {
                         let slot = selector.slot;
                         let kind = selector.kind;
                         let chosen = selector.options.get(selector.index).cloned();
+                        self.pending_catalog_form = None;
                         self.modal = Modal::None;
                         if let Some(option) = chosen {
                             self.apply_selector_choice(stage, slot, kind, option)
@@ -1099,11 +1111,13 @@ impl App {
             Modal::QuitConfirm => {
                 return match key.code {
                     KeyCode::Enter | KeyCode::Char('y' | 'Y') => {
+                        self.pending_catalog_form = None;
                         self.modal = Modal::None;
                         self.should_quit = true;
                         vec![AppAction::Interrupt, AppAction::Quit]
                     }
                     KeyCode::Esc | KeyCode::Char('n' | 'N') => {
+                        self.pending_catalog_form = None;
                         self.modal = Modal::None;
                         Vec::new()
                     }
@@ -1122,6 +1136,7 @@ impl App {
                         Vec::new()
                     }
                     KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => {
+                        self.pending_catalog_form = None;
                         self.modal = Modal::None;
                         self.help_scroll = 0;
                         Vec::new()
@@ -1743,6 +1758,7 @@ impl App {
 
         match code {
             KeyCode::Left => {
+                self.pending_catalog_form = None;
                 if let Modal::CatalogList(list) = &mut self.modal {
                     list.tab = list.tab.prev();
                     list.selected = 0;
@@ -1751,6 +1767,7 @@ impl App {
                 Vec::new()
             }
             KeyCode::Right => {
+                self.pending_catalog_form = None;
                 if let Modal::CatalogList(list) = &mut self.modal {
                     list.tab = list.tab.next();
                     list.selected = 0;
@@ -1759,6 +1776,7 @@ impl App {
                 Vec::new()
             }
             KeyCode::Char('1') => {
+                self.pending_catalog_form = None;
                 if let Modal::CatalogList(list) = &mut self.modal {
                     list.tab = CatalogTab::Roles;
                     list.selected = 0;
@@ -1767,6 +1785,7 @@ impl App {
                 Vec::new()
             }
             KeyCode::Char('2') => {
+                self.pending_catalog_form = None;
                 if let Modal::CatalogList(list) = &mut self.modal {
                     list.tab = CatalogTab::Agents;
                     list.selected = 0;
@@ -1775,6 +1794,7 @@ impl App {
                 Vec::new()
             }
             KeyCode::Char('3') => {
+                self.pending_catalog_form = None;
                 if let Modal::CatalogList(list) = &mut self.modal {
                     list.tab = CatalogTab::McpServers;
                     list.selected = 0;
@@ -1783,6 +1803,7 @@ impl App {
                 Vec::new()
             }
             KeyCode::Char('4') => {
+                self.pending_catalog_form = None;
                 if let Modal::CatalogList(list) = &mut self.modal {
                     list.tab = CatalogTab::Inference;
                     list.selected = 0;
@@ -1807,6 +1828,7 @@ impl App {
                 Vec::new()
             }
             KeyCode::Esc | KeyCode::Char('q') => {
+                self.pending_catalog_form = None;
                 self.modal = Modal::Settings;
                 Vec::new()
             }
@@ -1863,6 +1885,7 @@ impl App {
                         startup_timeout_secs: "300".to_string(),
                     },
                 };
+                self.pending_catalog_form = None;
                 self.modal = Modal::CatalogForm(Box::new(CatalogFormState {
                     editing_id: None,
                     focused_field: 0,
@@ -1886,6 +1909,7 @@ impl App {
                             .cloned()
                             .unwrap_or_default();
                         let editing_id = role.role_id.clone();
+                        self.pending_catalog_form = None;
                         self.modal = Modal::CatalogForm(Box::new(CatalogFormState {
                             editing_id: Some(editing_id),
                             focused_field: 1,
@@ -1982,6 +2006,7 @@ impl App {
                                 keychain_account: keychain_account.clone(),
                             },
                         };
+                        self.pending_catalog_form = None;
                         self.modal = Modal::CatalogForm(Box::new(CatalogFormState {
                             editing_id: Some(editing_id),
                             focused_field: 1,
@@ -2023,6 +2048,7 @@ impl App {
                                 write_tools,
                             },
                         };
+                        self.pending_catalog_form = None;
                         self.modal = Modal::CatalogForm(Box::new(CatalogFormState {
                             editing_id: Some(editing_id),
                             focused_field: 1,
@@ -2056,6 +2082,7 @@ impl App {
                                 ),
                             };
                         let editing_id = inf.inference_id.clone();
+                        self.pending_catalog_form = None;
                         self.modal = Modal::CatalogForm(Box::new(CatalogFormState {
                             editing_id: Some(editing_id),
                             focused_field: 1,
@@ -2093,6 +2120,7 @@ impl App {
                     ));
                     return Vec::new();
                 }
+                self.pending_catalog_form = None;
                 let action = match tab {
                     CatalogTab::Roles => {
                         self.roles.remove(selected);
@@ -2144,6 +2172,7 @@ impl App {
                 return Vec::new();
             }
             KeyCode::Esc => {
+                self.pending_catalog_form = None;
                 if let Modal::CatalogForm(form) = &self.modal {
                     let tab = form.tab();
                     self.modal = Modal::CatalogList(CatalogListState {
@@ -2450,6 +2479,14 @@ impl App {
         Vec::new()
     }
 
+    fn snapshot_pending_catalog_form(&mut self) {
+        if let Modal::CatalogForm(form) = &self.modal {
+            let mut snapshot = (**form).clone();
+            snapshot.error = None;
+            self.pending_catalog_form = Some(snapshot);
+        }
+    }
+
     fn submit_catalog_form(&mut self) -> Vec<AppAction> {
         if self.block_edit_while_running() {
             return Vec::new();
@@ -2529,6 +2566,7 @@ impl App {
                 };
                 self.catalog_sources.insert(key, source);
                 self.refresh_warnings();
+                self.snapshot_pending_catalog_form();
                 self.modal = Modal::CatalogList(CatalogListState {
                     tab: CatalogTab::Roles,
                     selected: idx,
@@ -2656,6 +2694,7 @@ impl App {
                 };
                 self.catalog_sources.insert(key, source);
                 self.refresh_warnings();
+                self.snapshot_pending_catalog_form();
                 self.modal = Modal::CatalogList(CatalogListState {
                     tab: CatalogTab::Agents,
                     selected: idx,
@@ -2738,6 +2777,7 @@ impl App {
                 };
                 self.catalog_sources.insert(key, source);
                 self.refresh_warnings();
+                self.snapshot_pending_catalog_form();
                 self.modal = Modal::CatalogList(CatalogListState {
                     tab: CatalogTab::McpServers,
                     selected: idx,
@@ -2820,6 +2860,7 @@ impl App {
                 };
                 self.catalog_sources.insert(key, source);
                 self.refresh_warnings();
+                self.snapshot_pending_catalog_form();
                 self.modal = Modal::CatalogList(CatalogListState {
                     tab: CatalogTab::Inference,
                     selected: idx,
@@ -2905,6 +2946,7 @@ impl App {
                     return Vec::new();
                 }
                 self.settings_scroll = 0;
+                self.pending_catalog_form = None;
                 self.modal = Modal::CatalogList(CatalogListState {
                     tab: CatalogTab::Roles,
                     selected: 0,
@@ -2917,6 +2959,7 @@ impl App {
                     return Vec::new();
                 }
                 self.settings_scroll = 0;
+                self.pending_catalog_form = None;
                 self.modal = Modal::CatalogList(CatalogListState {
                     tab: CatalogTab::Agents,
                     selected: 0,
@@ -2929,6 +2972,7 @@ impl App {
                     return Vec::new();
                 }
                 self.settings_scroll = 0;
+                self.pending_catalog_form = None;
                 self.modal = Modal::CatalogList(CatalogListState {
                     tab: CatalogTab::McpServers,
                     selected: 0,
@@ -2941,6 +2985,7 @@ impl App {
                     return Vec::new();
                 }
                 self.settings_scroll = 0;
+                self.pending_catalog_form = None;
                 self.modal = Modal::CatalogList(CatalogListState {
                     tab: CatalogTab::Inference,
                     selected: 0,
@@ -2960,6 +3005,7 @@ impl App {
                 let active = self.config.theme.as_deref().unwrap_or(BUILTIN_THEME_NAME);
                 let index = options.iter().position(|opt| opt == active).unwrap_or(0);
                 self.settings_scroll = 0;
+                self.pending_catalog_form = None;
                 self.modal = Modal::Selector(Selector {
                     stage: 0,
                     slot: 0,
@@ -2970,6 +3016,7 @@ impl App {
                 Vec::new()
             }
             KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => {
+                self.pending_catalog_form = None;
                 self.modal = Modal::None;
                 self.settings_scroll = 0;
                 Vec::new()
@@ -3039,6 +3086,7 @@ impl App {
                     MouseEventKind::Down(MouseButton::Left) => {
                         for (tab, tab_rect) in geom.tabs {
                             if crate::layout::contains(tab_rect, col, row) {
+                                self.pending_catalog_form = None;
                                 if let Modal::CatalogList(list) = &mut self.modal {
                                     list.tab = tab;
                                     list.selected = 0;
