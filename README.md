@@ -26,7 +26,7 @@ cargo build --workspace --locked --release
 cargo test --workspace --locked
 ```
 
-The compiled binary is placed at `target/release/orrery`.
+The compiled binary is placed at `target/release/orrery`. Print the installed binary version with `orrery --version`.
 
 ## Quickstart
 
@@ -111,6 +111,8 @@ The TUI also reloads from disk on its own: before each Run, and every 2 seconds 
 
 In the `Ingest` modal, `Tab` / `BackTab` switches between the plan path input and the step marker input.
 
+In the `Settings` modal (`s`), press `t` to open the theme picker or press `r` (Roles), `a` (Agents), `m` (MCP servers), or `i` (Inference servers) to open the catalog browser. Inside the catalog browser, use `Up` / `Down` to select an entry, `a` (`[+ Add]`) or `e` (`[Edit]`) to open the editor modal, `d` (`[Remove]`) to remove a project entry, and `Esc` (`[Back]`) to return to `Settings`. Catalog entries that require credentials take OS keychain `(service, account)` secret references (stored via `orrery secret set`) rather than plaintext keys.
+
 TUI config changes reload `project.toml` from disk and write back only the changed setting, so CLI or hand edits made while the TUI is open are kept.
 
 ## Project layout
@@ -120,6 +122,7 @@ TUI config changes reload `project.toml` from disk and write back only the chang
 ├── roles/<role_id>.toml + .md
 ├── skills/<name>.md
 ├── profiles/<name>.toml
+├── themes/<name>.ron
 ├── agents/<agent_id>.toml
 ├── inference.toml                # [[inference]] servers shared by every project
 └── mcp/servers.toml
@@ -129,6 +132,7 @@ TUI config changes reload `project.toml` from disk and write back only the chang
 ├── phase.toml                                    # optional: this phase's run queue
 ├── roles/<role_id>.toml + .md
 ├── skills/<name>.md
+├── themes/<name>.ron
 ├── agents/<agent_id>.toml
 ├── mcp/servers.toml
 ├── checkpoints/
@@ -138,13 +142,14 @@ TUI config changes reload `project.toml` from disk and write back only the chang
 └── logs/live_stream.log, .log.1, .log.2, raw/<run_id>/<agent_id>.jsonl
 ```
 
-- `project.toml`: Workflow stages, `plan_path`, `step_marker`, `execution_mode` (`Run` or `Loop`), `validation_mode` (`Auto`, `Agents`, or `GateAndOperator`), `gate_tools` (with optional `[gate_args]`), `[hooks]` (each with optional `args`), `[[inference]]`, and optional `[limits]`.
+- `project.toml`: Workflow stages, `plan_path`, `step_marker`, `execution_mode` (`Run` or `Loop`), `validation_mode` (`Auto`, `Agents`, or `GateAndOperator`), `gate_tools` (with optional `[gate_args]`), `[hooks]` (each with optional `args`), `[[inference]]`, optional `[limits]`, and optional `theme`.
 - `~/.config/orrery/inference.toml`: `[[inference]]` server entries shared by every project. A project's `[[inference]]` entry with the same `inference_id` overrides the global one.
 - `roles/<role_id>.toml` + `.md`: Role kind (`Orchestrator`, `Implementer`, or `Validator`), allowed MCP tools (`<server>:<tool>` or `<server>:*`), Markdown system-prompt rules, and optional `skills` (skill names).
+- `themes/<name>.ron`: Optional RON color palette definitions for the TUI; project themes override global themes with the same name.
 - `agents/<agent_id>.toml`: Agent backend definition (`LocalModel`, `AgentCli`, or `CloudApi`).
 - `mcp/servers.toml`: Configured `Stdio` and `StreamableHttp` MCP servers and their `write_tools` path-argument definitions.
 - `checkpoints/`: Atomic workflow checkpoint (`workflow_state.toml`) and per-round stamped agent reports.
-- `logs/`: Redacted JSON-lines event logs rotated across `live_stream.log`, `live_stream.log.1`, and `live_stream.log.2`. `logs/raw/<run_id>/<agent_id>.jsonl` keeps each AgentCli agent's raw, redacted output lines; each file is rotated once to `.jsonl.1` at `limits.live_stream_max_file_bytes`, and the newest 5 run dirs are kept.
+- `logs/`: Redacted JSON-lines event logs rotated across up to `limits.live_stream_max_files` files (default `3`, range `1..=10`; e.g., `live_stream.log`, `live_stream.log.1`, and `live_stream.log.2`). `logs/raw/<run_id>/<agent_id>.jsonl` keeps each AgentCli agent's raw, redacted output lines; each file is rotated once to `.jsonl.1` at `limits.live_stream_max_file_bytes`, and the newest 5 run dirs are kept.
 
 AgentCli agents that print `--output-format stream-json` (agy and Claude Code) are decoded for the Live Stream: assistant text as plain lines, one tool-call line per tool call (the tool and its main argument, cut at 160 characters) and a one-line result. Any other line passes through unchanged. The raw lines stay in `logs/raw/`.
 
@@ -195,16 +200,30 @@ orrery role skills coder repo-rules
 
 ### Project settings
 
-`orrery config set <KEY> <VALUE>` updates one of the eleven settable project fields (`validation_mode`, `max_step_retries`, `max_concurrent_agents`, `on_retries_exhausted` (`await-operator` or `defer`), `limits.max_tool_calls`, `limits.model_idle_timeout_secs`, `limits.mcp_call_timeout_secs`, `limits.live_stream_ring_capacity`, `limits.live_stream_max_file_bytes`, `limits.live_stream_max_files`, `limits.max_deferred_steps`) and validates before saving. `orrery config show [--json]` prints the project configuration plus every catalog entry marked `global`, `project`, or `project_overrides_global`. `config show` ends its project section with `limits (effective):`, the limits in force even when `project.toml` leaves them out.
+`orrery config set <KEY> <VALUE>` updates one of the twelve settable project fields (`validation_mode`, `max_step_retries`, `max_concurrent_agents`, `on_retries_exhausted` (`await-operator` or `defer`), `limits.max_tool_calls`, `limits.model_idle_timeout_secs`, `limits.mcp_call_timeout_secs`, `limits.live_stream_ring_capacity`, `limits.live_stream_max_file_bytes`, `limits.live_stream_max_files` (`1..=10`, default `3`), `limits.max_deferred_steps`, `theme`) and validates before saving. `orrery config show [--json]` prints the project configuration plus every catalog entry marked `global`, `project`, or `project_overrides_global`. `config show` ends its project section with `limits (effective):`, the limits in force even when `project.toml` leaves them out.
 
 ```bash
 orrery config set validation_mode agents
 orrery config set limits.mcp_call_timeout_secs 1800
+orrery config set limits.live_stream_max_files 5
+orrery config set theme default
+```
+
+### Themes
+
+TUI palettes can be customized with RON files placed in `~/.config/orrery/themes/<name>.ron` (global) or `.orrery/themes/<name>.ron` (project, overriding a global theme with the same name). When `theme` is unset or set to `default`, Orrery falls back to its built-in default palette. List discovered themes with `orrery theme list [--json]`, set the active theme with `orrery config set theme <name>`, or pick a theme interactively in the TUI `Settings` modal (`s` → `t`).
+
+```bash
+orrery theme list
+orrery theme list --json
+orrery config set theme <name>
 ```
 
 ### Phase queue
 
-An optional `.orrery/phase.toml` defines an explicit run queue for the current phase with an optional `phase` label and `[[queue]]` entries (each with either `step` for a plan step ID or `user` for an operator item ID, an optional tracker `item`, and an optional `title` on `user` entries). The queue order is the run order and every other plan step is ignored; a `user` entry pauses the run until `orrery approve` (or `reject`), `item` reaches hooks and gates as `orrery.item_id`, and with no `phase.toml` the whole plan runs in file order.
+An optional `.orrery/phase.toml` defines an explicit run queue for the current phase with an optional `phase` label and `[[queue]]` entries (each with either `step` for a plan step ID or `user` for an operator item ID, an optional tracker `item`, and an optional `title` on `user` entries). The queue order is the run order and every other plan step is ignored; `item` reaches hooks and gates as `orrery.item_id`, and with no `phase.toml` the whole plan runs in file order.
+
+A `user` entry (`StepKind::User`) runs no hooks, no gate, and no agents, and pauses the run (`AwaitingOperator`) until the operator decides it. Under §9.20.5, approving a user step (`orrery approve` followed by `orrery resume`, or `a` in the TUI) marks it `Passed` without counting it toward the single-step limit in `Run` mode, so both `Run` and `Loop` modes continue to the next queued item automatically. Rejecting a user step (`orrery reject --feedback "<reason>"` followed by `orrery resume`, or `x` in the TUI) keeps it `AwaitingOperator` with `user step rejected: <reason>` and halts the run until it is approved.
 
 ```toml
 phase = "O"
@@ -226,6 +245,8 @@ orrery run --step 12A
 orrery mark --step 12A --note "validated on the host"
 orrery reset --step 12A
 ```
+
+During phased runs managed by `scripts/phased-step.sh`, bounded L1–L3 spec lapses can be applied, validated, and committed with `scripts/phased-step.sh amend <ID>` (pass `--lapse <L1|L2|L3> --reason "<reason>" [--post-gate "<cmd>"]` to create `.phased/amendments/<ID>.toml`, or omit those flags to validate and commit an existing amendment file; `--no-gate` skips re-running the gate).
 
 ### Global profiles
 
@@ -257,9 +278,13 @@ MCP servers named by a profile's gate or hooks must be present in the global `mc
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+cargo deny --locked check
+cargo check -p orrery-core --all-targets --features live-backends --locked
+cargo llvm-cov --workspace --locked --fail-under-lines 80
+cargo build --release --workspace --locked
 ```
 
-CI runs on Ubuntu x86_64 with Rust 1.99.1 and installs `libdbus-1-dev` and `pkg-config`. The live-backend tests are not run in CI because they need a feature flag and real backends.
+CI runs on Ubuntu x86_64 with Rust 1.99.1 (`rustfmt`, `clippy`, `llvm-tools-preview`), `cargo-deny`, `cargo-llvm-cov`, `libdbus-1-dev`, and `pkg-config`. CI compile-checks the `live-backends` feature with `cargo check`, but does not execute the live-backend tests because they require real backends.
 
 ## Live-backend tests
 

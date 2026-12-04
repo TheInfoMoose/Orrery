@@ -593,4 +593,75 @@ mod tests {
         assert!(plan.steps[0].body.contains("more text"));
         assert_eq!(plan.steps[1].body, "second body");
     }
+
+    fn find_banned_doc_term(text: &str) -> Option<&'static str> {
+        const BANNED_TERMS: &[&str] = &[
+            "world-class",
+            "blazing",
+            "revolutionary",
+            "seamless",
+            "effortless",
+            "game-changing",
+            "cutting-edge",
+            "next-gen",
+            "magical",
+            "supercharge",
+            "best-in-class",
+            "state-of-the-art",
+            "phosphor",
+            "amberglow",
+            "crt_amber",
+            "retro",
+        ];
+
+        let lower = text.to_ascii_lowercase();
+        let bytes = lower.as_bytes();
+        let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+
+        for &term in BANNED_TERMS {
+            let mut start = 0;
+            while let Some(rel) = lower[start..].find(term) {
+                let pos = start + rel;
+                let end = pos + term.len();
+                let before_ok = pos == 0 || !is_ident(bytes[pos - 1]);
+                let after_ok = end == bytes.len() || !is_ident(bytes[end]);
+                if before_ok && after_ok {
+                    return Some(term);
+                }
+                start = pos + 1;
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn docs_use_plain_technical_wording() {
+        assert_eq!(
+            find_banned_doc_term("Enable Phosphor mode for the TUI."),
+            Some("phosphor")
+        );
+        assert_eq!(
+            find_banned_doc_term("A World-Class workflow engine."),
+            Some("world-class")
+        );
+        assert_eq!(find_banned_doc_term("unlocked_slots and secret"), None);
+
+        let docs = [
+            ("README.md", include_str!("../../../README.md")),
+            (
+                "ORRERY_TECHNICAL_SPECIFICATION.md",
+                include_str!("../../../ORRERY_TECHNICAL_SPECIFICATION.md"),
+            ),
+            (
+                "Orrery_Initial.md",
+                include_str!("../../../Orrery_Initial.md"),
+            ),
+        ];
+
+        for (doc_name, content) in docs {
+            if let Some(term) = find_banned_doc_term(content) {
+                panic!("{doc_name} contains banned wording or stylistic theme label: '{term}'");
+            }
+        }
+    }
 }
