@@ -1,0 +1,19 @@
+schema_version = 2
+
+[item]
+id = "TASK-0176"
+type = "task"
+title = "Remove embedded python3 block from phased-step.sh amend"
+status = "pending"
+severity = "low"
+scope_ref = "scripts"
+created_at = "2026-12-04T13:21:10Z"
+updated_at = "2026-12-04T13:21:42Z"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

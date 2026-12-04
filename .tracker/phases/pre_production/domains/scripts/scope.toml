@@ -33,7 +33,7 @@ created_at = "2026-11-21T05:12:43Z"
 [[items.tasks]]
 id = "TASK-0084"
 title = "Add an amendment path for phased runs under Orrery"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-11-22T03:47:05Z"
 

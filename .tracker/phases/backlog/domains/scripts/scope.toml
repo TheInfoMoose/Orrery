@@ -1,0 +1,28 @@
+[scope]
+id = "scripts"
+target = "crates/scripts"
+tech_stack = []
+
+[items]
+features = []
+
+[[items.bugs]]
+id = "BUG-0096"
+title = "phased-step.sh amend writes file and locks amend_hash before validating arguments"
+status = "pending"
+severity = "medium"
+created_at = "2026-12-04T13:21:06Z"
+
+[[items.bugs]]
+id = "BUG-0097"
+title = "phased-step.sh leaks Python traceback (exit 1) on non-UTF-8 or non-table item.toml"
+status = "pending"
+severity = "low"
+created_at = "2026-12-04T13:21:08Z"
+
+[[items.tasks]]
+id = "TASK-0176"
+title = "Remove embedded python3 block from phased-step.sh amend"
+status = "pending"
+severity = "low"
+created_at = "2026-12-04T13:21:10Z"

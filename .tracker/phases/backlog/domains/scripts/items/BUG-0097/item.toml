@@ -1,0 +1,17 @@
+[item]
+id = "BUG-0097"
+type = "bug"
+title = "phased-step.sh leaks Python traceback (exit 1) on non-UTF-8 or non-table item.toml"
+status = "pending"
+severity = "low"
+scope_ref = "scripts"
+created_at = "2026-12-04T13:21:08Z"
+updated_at = "2026-12-04T13:21:41Z"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

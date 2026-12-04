@@ -14,6 +14,16 @@ id = "orrery_tui"
 type = "rust_crate"
 path = "domains/orrery_tui"
 
+[[scopes.manifest]]
+id = "scripts"
+type = "rust_crate"
+path = "domains/scripts"
+
+[[scopes.manifest]]
+id = "orrery_core"
+type = "rust_crate"
+path = "domains/orrery_core"
+
 [summary]
-total_items = 1
+total_items = 5
 completed_items = 0

@@ -115,7 +115,7 @@ created_at = "2026-11-25T01:33:33Z"
 [[items.tasks]]
 id = "TASK-0090"
 title = "Reconcile docs and tracker metadata (README, spec §9.24.3, .tracker/project.toml) and harden phased-step.sh TOML error handling"
-status = "pending"
+status = "closed"
 severity = "low"
 created_at = "2026-11-25T01:33:33Z"
 

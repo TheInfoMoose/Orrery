@@ -57,7 +57,7 @@ external_id = "FEAT-0009"
 
 [[external_tasks]]
 external_id = "STEPS-orrery_core"
-title = "Completed 75 implementation steps"
+title = "Completed 76 implementation steps"
 status = "complete"
 
 [[external_tasks]]
@@ -373,4 +373,9 @@ status = "pending"
 [[external_tasks]]
 external_id = "TASK-0139"
 title = "Avoid failing live_stdio_list_and_call when tools[0] requires arguments"
+status = "pending"
+
+[[external_tasks]]
+external_id = "TASK-0177"
+title = "Exercise word-boundary guard in docs_use_plain_technical_wording unit assertion"
 status = "pending"

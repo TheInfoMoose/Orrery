@@ -31,7 +31,7 @@ path = "domains/orrery_tui"
 
 [[scopes.manifest]]
 id = "scripts"
-type = "build_scripts"
+type = "rust_crate"
 path = "domains/scripts"
 
 [[scopes.manifest]]
@@ -41,4 +41,4 @@ path = "domains/docs"
 
 [summary]
 total_items = 280
-completed_items = 255
+completed_items = 257

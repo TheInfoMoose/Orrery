@@ -27,11 +27,16 @@ pushed = true
 external_id = "FEAT-0011"
 
 [[external_tasks]]
+external_id = "STEPS-scripts"
+title = "Completed 1 implementation step"
+status = "complete"
+
+[[external_tasks]]
 external_id = "FEAT-0011"
 title = "Phased-workflow step gate, amendment path, and agent dispatch scripts"
 status = "pending"
 
 [[external_tasks]]
-external_id = "TASK-0084"
-title = "Add an amendment path for phased runs under Orrery"
+external_id = "TASK-0176"
+title = "Remove embedded python3 block from phased-step.sh amend"
 status = "pending"

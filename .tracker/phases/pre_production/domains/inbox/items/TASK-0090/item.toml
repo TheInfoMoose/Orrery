@@ -4,11 +4,11 @@ schema_version = 2
 id = "TASK-0090"
 type = "task"
 title = "Reconcile docs and tracker metadata (README, spec §9.24.3, .tracker/project.toml) and harden phased-step.sh TOML error handling"
-status = "pending"
+status = "closed"
 severity = "low"
 scope_ref = "inbox"
 created_at = "2026-11-25T01:33:33Z"
-updated_at = "2026-11-25T01:33:33Z"
+updated_at = "2026-12-04T13:21:46Z"
 
 [effort]
 logged_time_minutes = 0
@@ -16,4 +16,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-04"
+commit = "e5f035e"
+summary = "Phase AJ STEP 241, STEP 242, and [USER] AJ-1: docs, spec, tracker metadata, and script TOML/regex hardening completed"
