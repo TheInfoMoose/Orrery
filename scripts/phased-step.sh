@@ -9,6 +9,7 @@
 #   phased-step.sh start     <ID>                 snapshot before Neon starts
 #   phased-step.sh check     <ID> [--no-gate]     verify scope, tracker, amendment, POST_GATE
 #   phased-step.sh commit    <ID>                 commit a step whose last check passed
+#   phased-step.sh amend     <ID> [--lapse <L1|L2|L3> --reason "<r>" [--post-gate "<cmd>"]] [--no-gate]  apply/validate amendment, check, and commit
 #   phased-step.sh defer     <ID> --reason "<r>"  save attempt, restore tree, park the task
 #   phased-step.sh status                         phase log + early-stop verdict (exit 3 = stop)
 #   phased-step.sh new-phase                      rotate the phase log, write .orrery/phase.toml (Claude, after approval)
@@ -42,16 +43,18 @@
 set -euo pipefail
 
 usage() {
-    sed -n '8,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+    sed -n '8,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
+
+SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 
 [[ $# -ge 1 ]] || usage
 MODE="$1"
 shift
 STEP_ID=""
 case "$MODE" in
-    pregate | start | check | commit | defer)
+    pregate | start | check | commit | amend | defer)
         [[ $# -ge 1 ]] || usage
         STEP_ID="$1"
         shift
@@ -62,6 +65,11 @@ case "$MODE" in
 esac
 RUN_GATE=1
 REASON=""
+LAPSE=""
+AMEND_POST_GATE=""
+HAS_LAPSE=0
+HAS_REASON=0
+HAS_POST_GATE=0
 PLAN="${PHASED_PLAN:-STEPPED_IMPLEMENTATION_PLAN.md}"
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -74,6 +82,19 @@ while [[ $# -gt 0 ]]; do
         --reason)
             [[ $# -ge 2 ]] || usage
             REASON="$2"
+            HAS_REASON=1
+            shift
+            ;;
+        --lapse)
+            [[ $# -ge 2 ]] || usage
+            LAPSE="$2"
+            HAS_LAPSE=1
+            shift
+            ;;
+        --post-gate)
+            [[ $# -ge 2 ]] || usage
+            AMEND_POST_GATE="$2"
+            HAS_POST_GATE=1
             shift
             ;;
         *) usage ;;
@@ -170,8 +191,9 @@ if tracker.is_dir():
     for p in sorted(tracker.rglob("item.toml")):
         try:
             item = tomllib.loads(p.read_text()).get("item", {})
-        except Exception:
-            continue
+        except (tomllib.TOMLDecodeError, OSError) as exc:
+            print(f"error reading {p}: {exc}", file=sys.stderr)
+            sys.exit(2)
         ref = item.get("source_ref", "")
         if ref.startswith("STEP ") and item.get("status") != "closed":
             tasks.setdefault(ref[5:], item.get("id", ""))
@@ -257,8 +279,9 @@ want = f"STEP {sys.argv[1]}"
 for p in sorted(pathlib.Path(".tracker").rglob("item.toml")):
     try:
         item = tomllib.loads(p.read_text()).get("item", {})
-    except Exception:
-        continue
+    except (tomllib.TOMLDecodeError, OSError) as exc:
+        print(f"error reading {p}: {exc}", file=sys.stderr)
+        sys.exit(2)
     if item.get("source_ref") == want and item.get("status") != "closed":
         print(f'{item.get("id", "")}\t{item.get("scope_ref", "")}')
         break
@@ -365,6 +388,51 @@ if [[ "$MODE" == "start" ]]; then
     echo "STEP ${STEP_ID}: snapshot taken (HEAD $(cut -c1-12 "${SNAP}/head"), $(wc -l <"${SNAP}/tree") pre-existing dirty paths)."
     echo "Allowed files:"
     printf '  %s\n' "${ALLOWED[@]}"
+    exit 0
+fi
+
+# --- amend -------------------------------------------------------------------------
+if [[ "$MODE" == "amend" ]]; then
+    [[ -d "$SNAP" ]] || { echo "no snapshot for STEP ${STEP_ID}; run: $0 start ${STEP_ID}" >&2; exit 2; }
+    if [[ "$HAS_LAPSE" -eq 1 || "$HAS_REASON" -eq 1 || "$HAS_POST_GATE" -eq 1 ]]; then
+        [[ -n "$LAPSE" && -n "$REASON" ]] || {
+            echo "amend requires both --lapse <L1|L2|L3> and --reason \"<r>\" when creating ${AMEND}" >&2
+            exit 2
+        }
+        case "$LAPSE" in
+            L1 | L2 | L3) ;;
+            *) echo "amend --lapse must be L1, L2 or L3 (L4 lapses are deferred, not amended)" >&2; exit 2 ;;
+        esac
+        [[ ! -e "$AMEND" ]] || {
+            echo "STEP ${STEP_ID}: ${AMEND} already exists; refusing to overwrite (one amendment per step)" >&2
+            exit 2
+        }
+        python3 -I - "$AMEND" "$STEP_ID" "$LAPSE" "$REASON" "$HAS_POST_GATE" "$AMEND_POST_GATE" <<'PY'
+import json, pathlib, sys
+path, step, lapse, reason, has_gate, post_gate = sys.argv[1:7]
+lines = [
+    f"step = {json.dumps(step, ensure_ascii=False)}",
+    f"lapse = {json.dumps(lapse, ensure_ascii=False)}",
+    f"reason = {json.dumps(reason, ensure_ascii=False)}",
+]
+if has_gate == "1":
+    lines.append(f"post_gate = {json.dumps(post_gate, ensure_ascii=False)}")
+out = pathlib.Path(path)
+out.parent.mkdir(parents=True, exist_ok=True)
+out.write_text("\n".join(lines) + "\n")
+PY
+    elif [[ ! -f "$AMEND" ]]; then
+        echo "missing amendment file ${AMEND}; create it first or pass --lapse <L1|L2|L3> --reason \"<r>\" [--post-gate \"<cmd>\"]" >&2
+        exit 2
+    fi
+    CHECK_ARGS=(check "$STEP_ID" --plan "$PLAN")
+    [[ "$RUN_GATE" -eq 0 ]] && CHECK_ARGS+=(--no-gate)
+    rc=0
+    "$SELF" "${CHECK_ARGS[@]}" || rc=$?
+    [[ "$rc" -eq 0 ]] || exit "$rc"
+    if [[ "$RUN_GATE" -eq 1 ]]; then
+        "$SELF" commit "$STEP_ID" --plan "$PLAN"
+    fi
     exit 0
 fi
 

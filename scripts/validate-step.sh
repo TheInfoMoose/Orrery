@@ -36,7 +36,7 @@ STEP_ID="$2"
 RUN_GATE=1
 [[ "${3:-}" == "--no-gate" ]] && RUN_GATE=0
 [[ "$MODE" == "start" || "$MODE" == "check" ]] || usage
-[[ "$STEP_ID" =~ ^[0-9]+[A-Z]?$ ]] || { echo "STEP_ID must look like 6 or 13A" >&2; exit 2; }
+[[ "$STEP_ID" =~ ^[0-9]+[A-Z]*$ ]] || { echo "STEP_ID must look like 13A, 25 or 7AB" >&2; exit 2; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null)" || { echo "script is not inside a git repo" >&2; exit 2; }
