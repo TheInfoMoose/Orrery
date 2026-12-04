@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0175"
 type = "task"
 title = "Update README.md (RON themes, TUI catalog editing, --version, §9.20.5, limits.live_stream_max_files, CI gates, phased amend) and add docs_use_plain_technical_wording regression test (TASK-0090)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-04T11:52:05Z"
-updated_at = "2026-12-04T11:52:05Z"
+updated_at = "2026-12-04T12:25:01Z"
 source_ref = "STEP 242"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 3
 iteration_count = 1
+last_timer_session = "TASK-0175@2026-12-04T12:21:44Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-04"
+commit = "7b1fd3c"
+summary = "STEP 242: Update `README.md` & Add Automated Plain-Technical-Wording Doc Test (`TASK-0090`) (phased check PASS)"
