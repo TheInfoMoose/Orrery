@@ -45,67 +45,76 @@ Orrery **only orchestrates**. Version control, builds and similar actions are pe
 
 ## 3. Workspace & Dependencies
 
-Resolver 3, edition 2024, `rust-version` = installed stable toolchain at Step 1.
+Resolver 3, edition 2024, `rust-version = "1.99.1"` (pinned in `rust-toolchain.toml`), `[profile.release]` (`strip = true`, `lto = "thin"`).
 
 ```text
 Orrery/
-├── Cargo.toml                        # Workspace manifest, [workspace.dependencies], [workspace.lints]
+├── Cargo.toml                        # Workspace manifest, [workspace.dependencies], [workspace.lints], [profile.release]
 ├── Cargo.lock                        # Committed
 ├── deny.toml                         # cargo-deny policy (§8)
+├── clippy.toml                       # Test-only unwrap/expect exemption
+├── rust-toolchain.toml               # Pinned Rust 1.99.1 toolchain
+├── LICENSE-MIT                       # Dual license (MIT OR Apache-2.0)
+├── LICENSE-APACHE
+├── .github/workflows/ci.yml          # CI quality gates (§8)
 ├── Orrery_Initial.md
 ├── ORRERY_TECHNICAL_SPECIFICATION.md
 ├── STEPPED_IMPLEMENTATION_PLAN.md
 └── crates/
     ├── orrery-core/src/
-    │   ├── lib.rs           # Module exports, Error, Result
-    │   ├── config.rs        # Project/Role/Agent/MCP models, ConfigStore
-    │   ├── security.rs      # SecretValue, SecretStore, SecretRedactor
+    │   ├── lib.rs           # Module exports, Error, Result, render_error, loopback-safe HTTP builder
+    │   ├── config.rs        # Project/Role/Agent/MCP/Inference/Profile/Theme models, ConfigStore
+    │   ├── security.rs      # SecretValue, SecretStore, LazySecretStore, SecretRedactor
     │   ├── plan.rs          # Plan step parser
+    │   ├── phase.rs         # Phase queue loader (phase.toml, apply_queue, load_run_plan)
     │   ├── checkpoint.rs    # Reports, WorkflowCheckpoint, CheckpointManager
-    │   ├── stream_log.rs    # LiveStreamHub, rotating log
-    │   ├── docker.rs        # ContainerBackend, ResourceManager
+    │   ├── stream_log.rs    # LiveStreamHub, rotating log, raw AgentCli stream files, LogFollower
+    │   ├── cli_stream.rs    # AgentCli stream-json decoder
+    │   ├── theme.rs         # RON theme schema, parser, and validator
+    │   ├── docker.rs        # ContainerBackend, ResourceManager, LineSplitter
     │   ├── mcp.rs           # McpTransport, McpGatekeeper
     │   ├── llm.rs           # Prompt builders, AgentDriver implementations
     │   └── engine.rs        # Workflow state machine
     ├── orrery-tui/src/
     │   ├── lib.rs           # Exports, run_tui
-    │   ├── theme.rs         # Nebulous palette, banner
+    │   ├── theme.rs         # Theme runtime adapter, built-in default palette, border/chrome helpers
     │   ├── layout.rs        # UiLayoutRegions
-    │   ├── app.rs           # App state, AppAction, input handling
-    │   ├── widgets.rs       # Leaf widget rendering
-    │   └── bridge.rs        # Engine ↔ TUI channel wiring
+    │   ├── app.rs           # App state, AppAction, input handling, catalog/theme modals
+    │   ├── widgets.rs       # Leaf widget rendering, ANSI/control sanitization
+    │   └── bridge.rs        # Engine ↔ TUI channel wiring, disk reload, SIGTERM handling
     └── orrery-cli/src/
-        ├── main.rs          # Entry point
+        ├── main.rs          # Entry point, lazy keyring wiring, redacted fallback errors
         ├── args.rs          # clap definitions
         └── commands.rs      # Command handlers
 ```
 
 ### 3.1 Dependencies
 
-Versions and features below were resolved together, built, and checked with `cargo deny` on 2026-11-12 (latest stable releases at that date). Plan steps add each crate with exactly this line; they do not look up versions or feature names. Never edit `Cargo.lock` by hand.
+Versions and features below reflect the workspace manifest (`Cargo.toml`, reconciled through Phase AJ). Never edit `Cargo.lock` by hand.
 
 | Crate | `[workspace.dependencies]` line | Purpose / constraints | Added in |
 |---|---|---|---|
-| `thiserror`, `serde`, `serde_json`, `toml`, `tempfile`, `dirs` | already present | Errors, configs, fixtures, XDG paths. `deny_unknown_fields` on every on-disk struct | Steps 1–3 |
+| `thiserror`, `serde`, `serde_json`, `toml`, `tempfile`, `dirs` | `thiserror = "2.0.21"`, `serde = { version = "1.0.229", features = ["derive"] }`, `serde_json = "1.0.154"`, `toml = "1.1.5"`, `tempfile = "3.27.0"`, `dirs = "7.0.0"` | Errors, configs, fixtures, XDG paths. `deny_unknown_fields` on every on-disk struct | Steps 1–3 |
 | `secrecy` | `secrecy = "0.10.3"` | `SecretString` | Step 4 |
 | `zeroize` | `zeroize = "1.9.1"` | Secret memory hygiene | Step 4 |
 | `keyring-core` | `keyring-core = "1.0.1"` | Credential-store API (`Entry`, `CredentialStore`, `Error`) | Step 4 |
 | `dbus-secret-service-keyring-store` | `dbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }` | Secret Service via libdbus. Build host needs `libdbus-1-dev` + `pkg-config`. **Not** the zbus store: zbus 5 pulls `zvariant`/`zbus_names`, flagged unmaintained (RUSTSEC-2026-0370/0371/0372) | Step 4 |
 | `linux-keyutils-keyring-store` | `linux-keyutils-keyring-store = "1.0.0"` | Kernel keyutils fallback | Step 4 |
 | `sha2` | `sha2 = "0.11.1"` | FIPS 180-4 SHA-256. Hex encoding is hand-written (no `hex` crate: last release 2021) | Step 6 |
-| `jiff` | `jiff = { version = "1.0.1", default-features = false, features = ["std", "serde"] }` | Timestamps: `jiff::Timestamp` (UTC instant, RFC 3339 with `Z` on the wire). Replaced chrono in Step 84 | Step 7 |
+| `jiff` | `jiff = { version = "1.0.1", default-features = false, features = ["std", "serde"] }` | Timestamps: `jiff::Timestamp` (UTC instant, RFC 3339 with `Z` on the wire). Replaced chrono in Step 84 | Step 7 / 84 |
 | `uuid` | `uuid = { version = "1.29.2", features = ["v4", "serde"] }` | Run IDs | Step 8 |
-| `tokio` | `tokio = { version = "1.54.1", features = ["sync"] }` — features grow per step (§3.2) | Runtime | Step 9 |
+| `tokio` | `tokio = { version = "1.54.1", features = ["sync", "macros", "rt", "rt-multi-thread", "process", "io-util", "time", "signal"] }` — features grew per step (§3.2) | Runtime | Step 9 |
 | `async-trait` | `async-trait = "0.1.92"` | `dyn`-compatible async traits (native `async fn` in traits is not `dyn`-compatible) | Step 10 |
-| `reqwest` | `reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "stream"] }` | HTTP. `rustls` uses aws-lc-rs. No `openssl-sys` | Step 11 |
+| `reqwest` | `reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "stream"] }` | HTTP. `rustls` uses aws-lc-rs. No `openssl-sys`. Transitive `url` updated to `>=2.5.9` in Step 169 (`RUSTSEC-2026-0592`) | Step 11 |
 | `rmcp` | `rmcp = { version = "3.9.0", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest"] }` | MCP client | Step 11 |
 | `futures-util` | `futures-util = "0.3.34"` | `StreamExt`, `join_all` | Step 15 |
 | `bollard` | `bollard = "0.21.1"` | Docker Engine API (default features `http`, `pipe`) | Step 15 |
 | `tokio-util` | `tokio-util = "0.7.20"` | `CancellationToken` (no features needed) | Step 20 |
-| `ratatui` | `ratatui = "0.30.2"` | TUI | Step 27 |
+| `ratatui` | `ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }` | TUI (`unstable-rendered-line-info` added in Step 165 for `Paragraph::line_count`) | Step 27 / 165 |
 | `crossterm` | `crossterm = { version = "0.29.0", features = ["event-stream"] }` | Terminal I/O, `EventStream` | Step 27 |
 | `clap` | `clap = { version = "4.6.7", features = ["derive"] }` | CLI | Step 33 |
 | `rpassword` | `rpassword = "7.5.5"` | No-echo secret prompt for `orrery secret set` | Step 35 |
+| `ron` | `ron = "0.12.0"` | RON theme file deserialization (`orrery_core::theme`) | Step 227 |
 
 There is no `keyring` facade crate: `keyring` 4.x's `v1::Entry` hard-codes the zbus store and has no keyutils fallback, and 3.x is an older release (not permitted).
 
@@ -127,22 +136,29 @@ The workspace line's `features` list is replaced (not appended) at these steps:
 ```text
 ~/.config/orrery/                 # Global catalog (optional). Project files override by id.
 ├── roles/<role_id>.toml + .md
+├── skills/<name>.md
+├── profiles/<name>.toml
+├── themes/<name>.ron
 ├── agents/<agent_id>.toml
+├── inference.toml                # [[inference]] servers shared by every project
 └── mcp/servers.toml
 
 <project_root>/.orrery/
 ├── project.toml
+├── phase.toml                                        # Optional: current phase run queue (§9.20)
 ├── roles/<role_id>.toml + .md
+├── skills/<name>.md
+├── themes/<name>.ron
 ├── agents/<agent_id>.toml
 ├── mcp/servers.toml
 ├── checkpoints/
-│   ├── workflow_state.toml                       # WorkflowCheckpoint
-│   └── step_001/round_02_stage_01_<agent_id>.toml # StampedReport
-├── agent_io/<run_id>/<agent_id>/                 # AgentCli mounts: in/ (ro), out/ (rw), mask/ (empty, ro over /workspace/.orrery). Deleted after the stage.
-└── logs/live_stream.log, .log.1, .log.2
+│   ├── workflow_state.toml                           # WorkflowCheckpoint
+│   └── step_id_<id>/round_02_stage_01_<agent_id>.toml # StampedReport (legacy step_001/ read fallback)
+├── agent_io/<run_id>/<agent_id>/                     # AgentCli mounts: in/ (ro), out/ (rw), mask/ (empty, ro over /workspace/.orrery). Deleted after the stage.
+└── logs/live_stream.log, .log.1, .log.2, raw/<run_id>/<agent_id>.jsonl
 ```
 
-All on-disk writes are atomic (write temp file in the same directory, `fsync`, rename).
+Live-stream logs rotate across up to `limits.live_stream_max_files` files (`1..=10`, default `3`). All on-disk writes are atomic (write temp file in the same directory, `fsync`, rename).
 
 ### 4.1 `project.toml` — `ProjectConfig`
 
@@ -155,7 +171,10 @@ cycle_count = 0                   # Loop only: plan steps to pass. 0 = until out
 max_concurrent_agents = 2         # Upper bound for parallel agents within one stage
 max_step_retries = 3              # Validator/gate failures per plan step before escalating to the operator
 validation_mode = "Auto"          # "Auto" | "Agents" | "GateAndOperator" (§5.10.2)
+on_retries_exhausted = "AwaitOperator"  # Optional: "AwaitOperator" (default) | "Defer" (§9.23)
 gate_tools = []                   # Ordered MCP tools run by Orrery, e.g. ["cargo:test"]
+# [gate_args."<server>:<tool>"]   # Optional per-gate JSON arguments merged with `orrery` (§9.17)
+# theme = "default"               # Optional RON theme name; unset or "default" uses built-in palette (§6.3, §9.31)
 
 [[stages]]
 role_id = "orchestrator"
@@ -169,11 +188,14 @@ agent_ids = ["local-coder"]
 role_id = "validator"
 agent_ids = ["cloud-validator"]
 
-[hooks]                           # Optional. Each names an MCP tool (§5.10.4)
+[hooks]                           # Optional. Each names an MCP tool (§5.10.4, §9.17, §9.23)
 on_step_start = { tool = "git:create_branch", on_failure = "Halt" }
 on_step_pass  = { tool = "git:commit", on_failure = "Halt" }
 on_step_retry = { tool = "git:restore", on_failure = "Warn" }
 on_halt       = { tool = "git:stash", on_failure = "Warn" }
+# on_step_defer = { tool = "neb:defer_step", on_failure = "Halt" }
+# Optional `args = { ... }` table on any hook; `on_failure = "Defer"` is valid on `on_step_start` only.
+# Optional `[[inference]]` entries (§9.6a) and `[limits]` table (§9.11.2, §9.23).
 ```
 
 Stage index = position in `stages` (0-based). There is no separate `column_index` field.
@@ -197,6 +219,7 @@ display_name = "Implementation"
 kind = "Implementer"              # "Orchestrator" | "Implementer" | "Validator"
 rules_file = "coder.md"           # Markdown appended to the system prompt
 allowed_mcp_tools = ["filesystem:read_file", "filesystem:write_file", "cargo:check"]
+skills = ["house-style"]          # Optional: skill names resolved from .orrery/skills/ or global skills/ (§9.18.3–9.18.4)
 ```
 
 `RoleConfig` exposes `is_orchestrator()` / `is_validator()` derived from `kind` (one field, no conflicting booleans). A role is a **writer** if any of its allowed tools is listed in a server's `write_tools` (§4.4), or if any of its agents uses `AgentCli` with `workspace_mount = "ReadWrite"`.
@@ -512,27 +535,27 @@ At 80×24: 3 + 3 + 9 + 6 + 3 = 24. No unused rows.
 ### 6.2 Widgets
 - **Header:** banner or compact header; project path; status badge `IDLE | RUNNING | AWAITING OPERATOR | PASSED | ERROR`.
 - **Top menu:** `[Ingest]`, `[Mode: RUN|LOOP]`, `[Cycles: N]` (dimmed in Run mode), `[Passed: X/Y]` (read-only), `[Stages: - N +]`.
-- **Steps panel:** plan steps with badges `[ ]` pending, `[>]` in progress, `[✓]` passed, `[?]` awaiting operator, `[!]` failed.
+- **Steps panel:** plan steps with badges `[ ]` pending, `[>]` in progress, `[✓]` passed, `[?]` awaiting operator, `[»]` deferred (§9.23.2), `[!]` failed.
 - **Stage canvas:** header = role selector. Slots locked until a role is chosen. Orchestrator: 1 slot. Other roles: choosing an agent in slot k unlocks slot k+1, up to 15. Each slot shows the backend kind tag (`LM`, `CLI`, `API`).
-- **Live stream:** redacted events from `LiveStreamHub::subscribe`, newest at the bottom, scrollable; auto-follows unless the user scrolled up.
-- **Footer:** `[Run]`/`[Stop]`, `[Approve]`/`[Reject]` (only in `AWAITING OPERATOR` + `GateAndOperator`; amended: §9.11.10, any mode), `[Settings]`, `[Help]`, `[Mouse: ON|OFF]`, `[Quit]`.
-- **Modals:** Ingest path entry; Settings (read-only lists of roles, agents, MCP servers, hooks — editing is via CLI in v1; amended: §9.11.12); Help (key list); Quit confirm (only while RUNNING); Reject feedback entry.
+- **Live stream:** redacted, ANSI/control-sanitized events from `LiveStreamHub::subscribe`, newest at the bottom, wrapped to panel width (§9.24.5), scrollable; auto-follows unless the user scrolled up.
+- **Footer:** `[Run]`/`[Stop]`, `[Approve]`/`[Reject]`/`[Defer]` (shown in `AWAITING OPERATOR` across any validation mode; amended: §9.11.10, §9.28.2), `[Settings]`, `[Help]`, `[Mouse: ON|OFF]`, `[Quit]`.
+- **Modals:** Ingest path/marker entry (wrapped, cursor-following; §9.11.11, §9.31); Cycles entry (`Loop` mode); Settings (roles, agents, MCP servers, inference servers, hooks including `step_defer`, warnings, theme picker `t`, and interactive catalog browser `r`/`a`/`m`/`i`; amended: §9.11.12, §9.31); `CatalogList` and `CatalogForm` editor modals for project roles, agents, MCP servers, and inference servers (OS keychain `(service, account)` references only, pinned error banner above buttons, edit-locked while running, rollback/reopen on bridge failure; §9.31); `Selector` (role, agent, and theme pickers); `Help` (scrollable key list); `QuitConfirm` (only while RUNNING); `RejectFeedback` and `DeferReason` (wrapped, cursor-following; §9.30.2).
 
-### 6.3 Theme & Banner (`theme.rs`)
+### 6.3 Theme & Banner (`orrery_core::theme` + `orrery_tui::theme`)
 
-Palette copied verbatim from Nebulous (`Nebulous/crates/nebulous_cli/src/tui/theme.rs`):
+Built-in default palette (used when `project.toml` leaves `theme` unset or set to `"default"`, or when a configured RON theme fails to load and falls back with a warning):
 
-| Constant | Hex | RGB | Use |
-|---|---|---|---|
-| `BG_BLACK` | `#000000` | (0, 0, 0) | Every cell's background |
-| `PANEL_BG` | `#0C0800` | (12, 8, 0) | Modals, focused panel background |
-| `AMBER_PRIMARY` | `#FFB000` | (255, 176, 0) | Primary text, active borders, banner letters |
-| `AMBER_BRIGHT` | `#FFD866` | (255, 216, 102) | Focus highlight, running badge, banner sun/planets |
-| `AMBER_DIM` | `#996300` | (153, 99, 0) | Inactive borders, secondary labels, banner orbit |
-| `AMBER_DARK` | `#5C3A00` | (92, 58, 0) | Dividers, locked slots, banner background stars |
-| `AMBER_ALERT` | `#FF5500` | (255, 85, 0) | Denials, errors, guardrail alerts |
+| Constant | `ThemePalette` field | Hex | RGB | Use |
+|---|---|---|---|---|
+| `BG_BLACK` | `bg` | `#000000` | (0, 0, 0) | Every cell's background |
+| `PANEL_BG` | `panel_bg` | `#0C0800` | (12, 8, 0) | Modals, focused panel background |
+| `AMBER_PRIMARY` | `primary` | `#FFB000` | (255, 176, 0) | Primary text, active borders, banner letters |
+| `AMBER_BRIGHT` | `bright` | `#FFD866` | (255, 216, 102) | Focus highlight, running badge, banner sun/planets |
+| `AMBER_DIM` | `dim` | `#996300` | (153, 99, 0) | Inactive borders, secondary labels, banner orbit |
+| `AMBER_DARK` | `dark` | `#5C3A00` | (92, 58, 0) | Dividers, locked slots, banner background stars |
+| `AMBER_ALERT` | `alert` | `#FF5500` | (255, 85, 0) | Denials, errors, guardrail alerts |
 
-Full banner (9 rows × 72 cols, ASCII only). Store as `pub const BANNER: [&str; 9]` of raw string literals — the art contains backslashes. Paste exactly; do not retype or "fix" it.
+Full banner (9 rows × 72 cols, ASCII only). Stored as `DEFAULT_BANNER` in `orrery_core::theme` and `pub const BANNER: [&str; 9]` in `orrery_tui::theme` using raw string literals:
 
 ```text
             .       o            .                *           .
@@ -546,97 +569,105 @@ Full banner (9 rows × 72 cols, ASCII only). Store as `pub const BANNER: [&str; 
      .         *             .        o              .
 ```
 
-Banner coloring (rows and columns 1-based), first matching rule wins: rows 1 and 9 → `AMBER_DARK`. Rows 3–7, columns 13–54 (the `ORRERY` letter block) → `AMBER_PRIMARY`. Rows 2–8, characters `@ O * ( )` (sun and planets) → `AMBER_BRIGHT`. Everything else in rows 2–8 (orbit, including the orbit's `~` and `_` on rows 2 and 8) → `AMBER_DIM`.
+Built-in banner coloring (rows and columns 1-based), first matching rule wins: rows 1 and 9 → `dark`. Rows 3–7, columns 13–54 (the `ORRERY` letter block) → `primary`. Rows 2–8, characters `@ O * ( )` (sun and planets) → `bright`. Everything else in rows 2–8 (orbit, including the orbit's `~` and `_` on rows 2 and 8) → `dim`. Custom banners from RON themes render in `primary` on `bg` after single-line ANSI/control sanitization.
 
-Theme API: the constants above; `BANNER`; `COMPACT_HEADER: &str`; `banner_line(row: usize) -> ratatui::text::Line<'static>` (applies the coloring rules); style helpers `base_block()`, `focused_block()`, `alert_block()`, `muted()`, `highlight()`.
-
-Compact header content (1 row, inside the bordered 3-row header; status badge right-aligned):
+Compact default header content (1 row, inside the bordered 3-row header; status badge right-aligned):
 
 ```text
  -(*)--o---@----O-   O R R E R Y  //  WORKFLOW ORCHESTRATOR        [IDLE]
 ```
+
+**Custom RON themes & runtime API (added in Phase AH, Steps 227–233; §9.31):**
+- **Schema (`orrery_core::theme`):** `ThemeConfig { palette: ThemePalette, chrome: ThemeChrome }` with `#[serde(default, deny_unknown_fields)]`, `RgbColor((u8, u8, u8))`, and `BorderStyle::{Plain, Rounded, Double, Thick}`. Constants: `BUILTIN_THEME_NAME = "default"`, `MAX_THEME_FILE_BYTES = 64 * 1024`, `MAX_COMPACT_HEADER_CHARS = 200`, `MAX_BANNER_ROWS = 9`, `MAX_BANNER_ROW_CHARS = 120`. Validation rejects empty or ANSI/control-only `compact_header`, oversized headers/banners, and non-regular or symlink-escaping theme files.
+- **Layering (`ConfigStore`):** `load_theme(name)`, `load_theme_or_default(Option<&str>)`, and `list_themes()` load RON files from `~/.config/orrery/themes/<name>.ron` (global) and `.orrery/themes/<name>.ron` (project overrides global), with `"default"` always resolved to the built-in default palette.
+- **TUI runtime adapter (`orrery_tui::theme::Theme`):** `Theme::from_config(&ThemeConfig)` (and `Default`) maps palette colors, `BorderType`, and sanitized `compact_header` / `banner_rows`, exposing color accessors (`bg()`, `panel_bg()`, `primary()`, `bright()`, `dim()`, `dark()`, `alert()`, `panel_bg_for(focused)`, `border_type()`, `compact_header()`, `banner_rows()`) and style helpers (`base_block()`, `focused_block()`, `alert_block()`, `muted()`, `highlight()`, `banner_line(row)`). The built-in constants (`BG_BLACK`..`AMBER_ALERT`, `BANNER`, `COMPACT_HEADER`) and free helper functions remain available as default-palette helpers.
 
 ### 6.4 Input
 `App::handle_key_event(&mut self, KeyEvent) -> Vec<AppAction>` and `App::handle_mouse_event(&mut self, MouseEvent, &UiLayoutRegions) -> Vec<AppAction>`. They change only `App` state and return actions; they never render or await.
 
 - **No invented modifier chords.** Standard keys keep standard meanings.
 - `Ctrl+C`: interrupt the running workflow (cancel token). When idle, it does nothing (does not quit).
-- `Tab`/`BackTab`: cycle focus `TopMenu → StepsPanel → StageCanvas → LiveStream → FooterMenu`.
-- Arrows: move within a panel; scroll when the panel is a list.
-- `Enter`/`Space`: activate / open selector / confirm.
+- `Tab`/`BackTab`: cycle focus `TopMenu → StepsPanel → StageCanvas → LiveStream → FooterMenu` (or switch fields inside `Ingest` / `CatalogForm`).
+- Arrows / `PageUp` / `PageDown` / `End`: move within a panel; scroll lists and `LiveStream` (`End` returns to follow mode).
+- `Enter`/`Space`: activate / open selector / confirm (`Selector` accepts `Enter`).
 - `+`/`-`: adjust the focused numeric control.
-- `Esc`: close modal or cancel text entry.
-- `m`: toggle mouse capture. With capture off, the terminal's native text selection works (copying from the live stream).
-- `q`: quit when not editing text; asks for confirmation while RUNNING.
-- `?`: Help modal.
-- Mouse (when captured): left-click focuses + activates via `region_at`; wheel scrolls the panel under the cursor.
+- `Esc`: close modal or cancel text entry (`Settings` / `Help` also close on `Enter` / `q`; `CatalogList` returns to `Settings`).
+- Direct keys (when no modal is open, §9.29.4): `r` Run, `a` Approve, `x` Reject, `d` Defer, `s` Settings, `i` Ingest, `l` toggle `Loop`/`Run`, `c` Cycles (`Loop` mode), `[` / `]` Stages −/+, `1`–`5` panel focus, `F5` hard refresh, `m` toggle mouse capture, `q` quit (confirms while RUNNING), `?` Help modal.
+- Inside `Settings`: `t` opens the theme picker; `r`, `a`, `m`, `i` open the catalog browser for Roles, Agents, MCP servers, and Inference servers (`a` add, `e` edit, `d` remove, `Esc` back).
+- Mouse (when captured): left-click focuses + activates via `region_at` (including Settings/catalog modal controls and form fields); wheel scrolls the panel or modal under the cursor.
 
 ### 6.5 Engine bridge (`bridge.rs`)
-- `run_tui(project_root: PathBuf) -> Result<()>` owns the terminal (raw mode, alternate screen, restores on drop and on panic).
+- `run_tui(project_root: PathBuf) -> Result<()>` and `run_tui_with_config_home(project_root: PathBuf, config_home: Option<PathBuf>) -> Result<()>` own the terminal (raw mode, alternate screen, restores on drop, panic, and `SIGTERM`).
 - The loop body is `fn step(app: &mut App, input: BridgeInput) -> Effects` (pure, testable without a terminal); `run_tui` only does terminal I/O around it.
-- The engine runs on a Tokio task. The TUI receives `EngineEvent`s and `StreamEvent`s through channels and sends `AppAction`s (`Run`, `Stop`, `Approve`, `Reject(feedback)`, config edits) back. The render loop never blocks on engine work. (amended: §9.11.9)
+- The engine runs on a Tokio task. The TUI receives `EngineEvent`s and `StreamEvent`s through channels and sends `AppAction`s (`Run`, `Interrupt`, `Approve`, `Reject`, `Defer`, `Refresh`, `SetTheme`, config edits, and catalog save/remove actions) back. The render loop never blocks on engine work, skips disk edits while running, reloads from disk before Run and every 2 s while idle on stamp change, and rolls back failed saves (amended: §9.11.9, §9.19.2, §9.29, §9.31).
 
 ---
 
 ## 7. CLI (`orrery-cli`)
 
-All commands accept `--project <PATH>` (default `.`). Output is plain text; add `--json` where noted for scripting.
+All commands accept `--project <PATH>` (default `.`), and `orrery --version` prints the binary version (`#[command(name = "orrery", version, about)]`). `--project` cannot be combined with a positional `PATH` on `orrery [PATH]` or `orrery init [PATH]`. Output is plain text; add `--json` where noted for scripting.
 
 | Command | Behavior |
 |---|---|
 | `orrery [PATH]` | Launch TUI. |
-| `orrery init [PATH] [--name <NAME>]` | Create `.orrery/` with the 3-stage template, default roles, empty dirs. |
-| `orrery ingest <MD_FILE> [--marker <STR>]` | Parse/validate plan, set `plan_path`/`step_marker`, print step list. |
+| `orrery init [PATH] [--name <NAME>] [--profile <NAME>]` | Create `.orrery/` with the 3-stage template (or apply global profile `<NAME>`), default roles, empty dirs. Refuses existing `.orrery/project.toml` with exit 1 (§9.19.1, §9.19.9–9.19.10). |
+| `orrery ingest <MD_FILE> [--marker <STR>]` | Parse/validate plan, set `plan_path`/`step_marker`, print step list (queue-aware when `.orrery/phase.toml` exists). |
 | `orrery workflow show [--json]` | Stages, roles, agents, validation mode, warnings. |
 | `orrery workflow stages <COUNT>` | Set stage count (2..=15). |
 | `orrery workflow set-role <STAGE> <ROLE_ID>` | Assign role to a stage. |
 | `orrery workflow assign <STAGE> <AGENT_ID>` | Add agent to a stage. |
 | `orrery workflow unassign <STAGE> <AGENT_ID>` | Remove agent from a stage. |
 | `orrery workflow clear <STAGE>` | Remove all agents from a stage. |
-| `orrery workflow mode <run\|loop> [--cycles <N>]` | Set execution mode / cycle count. |
+| `orrery workflow mode <run\|loop> [--cycles <N>]` | Set execution mode / cycle count (`--cycles` rejected with `run`). |
 | `orrery agent add-local-model --id --name --inference <ID> --model <M> [--temperature] [--context]` | Register `LocalModel`. |
 | `orrery agent add-cli --id --name --image <IMG@DIGEST> [--mount none\|ro\|rw] [--memory-mb] [--timeout] [--secret-env <VAR> --keychain-service --keychain-account] --command <ARG>...` | Register `AgentCli`; prints the §5.7.2 residual-risk note. |
-| `orrery agent add-cloud --id --name --endpoint <URL> --model <M> --keychain-service --keychain-account` | Register `CloudApi`. |
+| `orrery agent add-cloud --id --name --endpoint <URL> --model <M> [--temperature <F>] [--max-context-tokens <N>] --keychain-service --keychain-account` | Register `CloudApi`. |
 | `orrery agent list [--json]` / `show <ID>` / `remove <ID>` | Inspect/remove agents. |
-| `orrery inference add --id --endpoint <URL> [--mode single\|router] [--container <NAME> \| --compose <FILE> [--service <S>]] [--no-unload] [--startup-timeout <SECS>]` / `list` / `remove <ID>` | Register an existing model server. No `--container`/`--compose` → `External`. `--container` and `--compose` conflict. `--compose` is relative to `.orrery/` and must resolve (`resolve_compose_file`, Project) before saving; absolute paths go in the machine-scope `inference.toml` by hand. |
-| `orrery secret set --service <S> --account <A>` | Read secret from a no-echo prompt (or stdin when not a TTY) into the OS keychain. |
-| `orrery secret delete --service <S> --account <A>` | Remove it. |
-| `orrery role add --id --name --kind <orchestrator\|implementer\|validator> --rules-file <MD> [--allow-tool <SERVER:TOOL>]...` / `list` / `show <ID>` / `remove <ID>` | Manage roles. |
-| `orrery mcp add-stdio --id --command <CMD> [--arg <A>]... [--write-tool <TOOL>:<ARG>[,<ARG>]]...` | Register stdio MCP server. Connects first (handshake + `list_tools`) and saves only on success; prints the tool count. Project scope: `--command` is a bare name on `PATH` and no `--arg` is an absolute path. |
+| `orrery inference add --id --endpoint <URL> [--mode single\|router] [--container <NAME> \| --compose <FILE> [--service <S>]] [--no-unload] [--startup-timeout <SECS>]` / `list [--json]` / `remove <ID>` | Register/inspect/remove model servers. No `--container`/`--compose` → `External`. `--container` and `--compose` conflict. `--compose` is relative to `.orrery/` and must resolve (`resolve_compose_file`, Project) before saving; absolute paths go in machine-scope `inference.toml`. |
+| `orrery secret set --service <S> --account <A>` | Read secret from a no-echo prompt (or stdin when not a TTY) into the OS keychain. Rejects empty service/account. |
+| `orrery secret delete --service <S> --account <A>` | Remove secret from the OS keychain. Rejects empty service/account. |
+| `orrery role add --id --name --kind <orchestrator\|implementer\|validator> --rules-file <MD> [--allow-tool <SERVER:TOOL>]... [--skill <NAME>]...` / `list [--json]` / `show <ID>` / `skills <ID> [NAME]...` / `remove <ID>` | Manage roles and role skills (§9.18.5, §9.19.4). |
+| `orrery mcp add-stdio --id --command <CMD> [--arg <A>]... [--write-tool <TOOL>:<ARG>[,<ARG>]]...` | Register stdio MCP server. Connects first (handshake + `list_tools`) and saves only on success; prints tool count. Project scope: `--command` is a bare name on `PATH` and no `--arg` is an absolute path. Decoupled from `project.toml`/Docker (§9.31). |
 | `orrery mcp add-http --id --endpoint <URL> [--keychain-service --keychain-account] [--write-tool ...]` | Register Streamable HTTP MCP server. Connects first and saves only on success, as `add-stdio`. |
-| `orrery mcp list` / `tools <ID>` / `remove <ID>` | Inspect/remove; `tools` connects and lists tools. |
-| `orrery gate set <SERVER:TOOL>...` / `clear` | Set/clear `gate_tools`. |
-| `orrery hook set <start\|pass\|retry\|halt> <SERVER:TOOL> [--on-failure halt\|warn]` / `clear <EVENT>` | Configure hooks. |
-| `orrery run [--loop] [--cycles <N>] [--step <N>]` | Run headless; streams the live stream to stdout. Ctrl+C interrupts cleanly. |
-| `orrery approve` / `orrery reject --feedback <TEXT>` | Operator decision for an `AwaitingOperator` step. |
+| `orrery mcp list [--json]` / `tools <ID>` / `remove <ID>` | Inspect/remove; `tools` connects and lists tools. |
+| `orrery gate set <SERVER:TOOL>...` / `args <SERVER:TOOL> <JSON>` / `clear` | Set/clear `gate_tools` and per-gate `gate_args` (§9.17). |
+| `orrery hook set <start\|pass\|retry\|halt\|defer> <SERVER:TOOL> [--on-failure halt\|warn\|defer] [--args <JSON>]` / `clear <EVENT>` | Configure hooks (`--on-failure defer` is valid on `start` only; §9.17, §9.23). |
+| `orrery config set <KEY> <VALUE>` / `show [--json]` | Update one of the 12 settable project fields (§9.19.5) or inspect project config, effective limits, and catalog sources (§9.19.7, §9.20.11). |
+| `orrery profile save <NAME>` / `list [--json]` | Save or list global workflow profiles in `~/.config/orrery/profiles/` (§9.19.10, §9.21.2). |
+| `orrery theme list [--json]` | List built-in, global, and project RON themes (§6.3, §9.31). |
+| `orrery run [--loop] [--cycles <N>] [--step <ID>]` | Run headless (`--cycles` requires `--loop`; `--step` accepts step ID or 1-based position); streams live events to stdout. `SIGINT` and `SIGTERM` interrupt cleanly. |
+| `orrery approve` / `orrery reject --feedback <TEXT>` / `orrery defer --reason <TEXT>` | Operator decision for an `AwaitingOperator` step (reconciles checkpoint against plan first; §9.23.7, §9.31). |
 | `orrery resume` | Continue an interrupted or escalated run. |
-| `orrery reset --step <N>` | Mark step N and later steps `Pending` (needed after editing a passed step). |
-| `orrery status [--json]` | Plan steps, statuses, phase, retries. |
-| `orrery logs [--tail <N>] [--follow]` | Redacted live stream log. |
+| `orrery reset --step <ID>` | Mark step `<ID>` (step ID or 1-based position) and later steps `Pending` (`--step` is required; preserves `run_id`; §9.20.7). |
+| `orrery mark --step <ID> [--note <TEXT>]` | Record a host-validated `Passed` status directly in the checkpoint (§9.20.7). |
+| `orrery status [--json]` | Plan steps, IDs, kinds, statuses, phase, retries (queue-aware). |
+| `orrery logs [--tail <N>] [--follow]` | Redacted live stream log (`--follow` handles `SIGINT` and `SIGTERM`). |
 
-Exit codes: `0` success, `1` error, `2` usage error (clap), `3` awaiting operator, `130` interrupted.
+Exit codes: `0` success, `1` error, `2` usage error (clap), `3` awaiting operator (or `Loop` defer limit reached), `4` step deferred (`Run` mode), `130` interrupted.
 
 ---
 
 ## 8. Quality Gates
 
-Every plan step ends with all of these passing:
+Every plan step and CI run (`.github/workflows/ci.yml`) enforces these gates:
 
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-cargo deny check
+cargo deny --locked check
+cargo check -p orrery-core --all-targets --features live-backends --locked
 cargo llvm-cov --workspace --locked --fail-under-lines 80
+cargo build --release --workspace --locked
 ```
 
-- `deny.toml`: advisories = deny (including `unmaintained` and `yanked`); bans `openssl-sys` and `openssl`; licenses allow-list (MIT, Apache-2.0, BSD-2/3-Clause, ISC, Unicode-3.0, Zlib, MPL-2.0 — MPL-2.0 approved 2026-11-12 for `option-ext` via `dirs`; extend only with operator approval); sources = crates.io only; `[graph] targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]` (Orrery is Linux-only; without this, cargo-deny also checks Android-only `webpki-root-certs`, licensed CDLA-Permissive-2.0).
-- If the sandbox blocks network access, run `cargo deny --offline check` and say so in the step report.
+- `deny.toml`: advisories = deny (including `unmaintained` and `yanked`; `RUSTSEC-2026-0543` for transitive `chrono` via `rmcp 3.9` ignored until `rmcp` drops `chrono`); bans `openssl-sys` and `openssl`; licenses allow-list (MIT, Apache-2.0, BSD-2/3-Clause, ISC, Unicode-3.0, Zlib, MPL-2.0 — MPL-2.0 approved 2026-11-12 for `option-ext` via `dirs`; extend only with operator approval); sources = crates.io only; `[graph] targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]` (Orrery is Linux-only; without this, cargo-deny also checks Android-only `webpki-root-certs`, licensed CDLA-Permissive-2.0).
+- If the sandbox blocks network access, run `cargo deny --offline --locked check` and say so in the step report.
 - Build host packages (operator installs once): `libdbus-1-dev`, `pkg-config`.
 - `[workspace.lints]`: `rust.unsafe_code = "forbid"`, `clippy.unwrap_used = "deny"`, `clippy.expect_used = "deny"`. Tests may unwrap through `clippy.toml` (`allow-unwrap-in-tests = true`, `allow-expect-in-tests = true`), not through `#[allow]` attributes.
 - No `#[ignore]`, no empty/assertion-free tests, no `#[allow(...)]` in non-test code.
-- Tests cover behaviors and invariants. Trivial tests (e.g. asserting an error's `Display` string) don't count toward intent; coverage floor is the measured gate.
-- **Live-backend tests** (real Docker, a real local model server, real MCP servers) live in `crates/orrery-core/tests/live_*.rs` with `required-features = ["live-backends"]`. They aren't compiled in the default gate, and the operator runs them with `cargo test --workspace --locked --features live-backends`. `live_keyring` uses the real OS keychain (service `orrery.test`, account `testuser`) and needs no env var. Other inputs come from env vars: `ORRERY_LIVE_MCP_CMD` (stdio MCP server command), `ORRERY_LIVE_IMAGE` (small test image), `ORRERY_LIVE_CONTAINER` (an existing container Orrery may start and stop; never removed), `ORRERY_LIVE_LLM_URL` + `ORRERY_LIVE_LLM_MODEL` (OpenAI-compatible endpoint). A missing var fails the test with a clear message; it never silently passes. (amended: §9.11.13)
+- Tests cover behaviors and invariants, including permanent regression invariants: `tui_action_parity` (CLI/TUI parity), `acceptance_fixture_counts_plan_steps` (structural `### STEP ` invariants, `>= 223` floor), §9.20.5 `StepKind::User` continuation, and `docs_use_plain_technical_wording` (enforcing plain technical wording across `README.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`, and `Orrery_Initial.md`). Coverage floor is the measured gate (`>= 80%` lines).
+- **Live-backend tests** (real Docker, a real local model server, real MCP servers, cloud chat completions, OS keychain) live in `crates/orrery-core/tests/live_*.rs` with `required-features = ["live-backends"]` (plus the feature-gated keyutils unit test in `security.rs`, §9.25.2). They are compile-checked in CI via `cargo check -p orrery-core --all-targets --features live-backends --locked` and run by the operator with `cargo test --workspace --locked --features orrery-core/live-backends`. Inputs come from env vars: `ORRERY_LIVE_MCP_CMD`, `ORRERY_LIVE_MCP_TOOL`, `ORRERY_LIVE_MCP_ARGS`, `ORRERY_LIVE_IMAGE`, `ORRERY_LIVE_CONTAINER`, `ORRERY_LIVE_LLM_URL`, `ORRERY_LIVE_LLM_MODEL`, `ORRERY_LIVE_CLOUD_URL`, `ORRERY_LIVE_CLOUD_MODEL`. A missing var fails the test with a clear message; it never silently passes. (amended: §9.11.13, §9.17, §9.25, §9.31)
 - Fixtures use reserved placeholders only: `example.com`/`.test` domains, `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `testuser`. No absolute host paths in code, tests or docs.
 - NIST alignment: SP 800-218 (SSDF) practices via these gates and `cargo deny`; FIPS 180-4 SHA-256 for integrity; SP 800-63B-aligned secret handling (§5.3).
 
@@ -1119,18 +1150,28 @@ pub async fn run_tui(project_root: PathBuf) -> Result<()>;   // async (overrides
 ```
 
 ### 9.10 `orrery-cli`
-- `args.rs`: `#[derive(Parser)] #[command(name = "orrery")] pub struct Cli { #[arg(long, global = true, default_value = ".")] pub project: PathBuf, #[command(subcommand)] pub command: Option<Command>, pub path: Option<PathBuf> }` and `impl Cli { pub fn validate(&self) -> Result<(), clap::Error>; pub fn into_command(self) -> Command }` (`validate`: `path` together with a subcommand → `ErrorKind::ArgumentConflict`, exit 2; `main` calls it right after parsing; not `args_conflicts_with_subcommands`, which in clap 4.6.7 parses `--project X status` as `path = "status"`) (no subcommand → `Command::Tui { path: self.path.unwrap_or(".".into()) }`). `Command` has one variant per §7 row; nested groups use their own `Subcommand` enums (`WorkflowCmd`, `AgentCmd`, `InferenceCmd`, `SecretCmd`, `RoleCmd`, `McpCmd`, `GateCmd`, `HookCmd`). Flag names are exactly §7's. Stage count uses `value_parser = clap::value_parser!(u8).range(2..=15)`.
+- `args.rs`: `#[derive(Parser)] #[command(name = "orrery", version, about)] pub struct Cli { #[arg(long, global = true, default_value = ".")] pub project: PathBuf, #[command(subcommand)] pub command: Option<Command>, pub path: Option<PathBuf> }` and `impl Cli { pub fn validate(&self) -> Result<(), clap::Error>; pub fn into_command(self) -> Command }` (`validate` rejects: `path` with a subcommand, non-default `--project` with positional `path` on `orrery [PATH]` or `orrery init [PATH]`, `--cycles` without `--loop` on `run`, and `--cycles` with `mode run` on `workflow mode` → `ErrorKind::ArgumentConflict`, exit 2; `main` calls it right after parsing; no subcommand → `Command::Tui { path: self.path.unwrap_or(".".into()) }`). `Command` has one variant per §7 row; nested groups use their own `Subcommand` enums (`WorkflowCmd`, `AgentCmd`, `InferenceCmd`, `SecretCmd`, `RoleCmd`, `McpCmd`, `GateCmd`, `HookCmd`, `ConfigCmd`, `ProfileCmd`, `ThemeCmd`). Flag names are §7's. Stage count uses `value_parser = clap::value_parser!(u8).range(2..=15)`.
 - `commands.rs`:
 ```rust
-pub struct CliContext { pub out: Box<dyn Write>, pub err: Box<dyn Write>, pub secrets: Arc<dyn SecretStore>,
-    pub read_secret: Box<dyn FnMut() -> Result<String>>, pub make_backends: Box<dyn Fn(&Path) -> Result<Backends> + Send + Sync> }
+pub type ReadSecretFn = Box<dyn FnMut() -> Result<String>>;
+pub type MakeBackendsFn = Box<dyn Fn(&Path, Option<&Path>) -> Result<Backends> + Send + Sync>;
+pub type MakeMcpConnectorFn = Box<dyn Fn(&Path) -> Result<Arc<dyn McpConnector>> + Send + Sync>;
+pub struct CliContext {
+    pub out: Box<dyn Write>,
+    pub err: Box<dyn Write>,
+    pub secrets: Arc<dyn SecretStore>,
+    pub read_secret: ReadSecretFn,
+    pub make_backends: MakeBackendsFn,
+    pub make_mcp_connector: MakeMcpConnectorFn,
+    pub config_home: Option<PathBuf>,
+}
 pub async fn dispatch(command: Command, project: &Path, ctx: &mut CliContext) -> Result<u8>;  // returns the exit code
 pub fn exit_code_for(err: &Error) -> u8;   // 130 for Interrupted, else 1
 ```
-- `main.rs`: `#[tokio::main] async fn main() -> std::process::ExitCode`; parse with `Cli::parse()` (clap exits 2 itself), then `cli.validate()` (on `Err`, `e.exit()`); build the real `CliContext` (`OsKeyringStore`, `read_secret` = `rpassword::prompt_password("Secret: ")` when stdin `is_terminal()`, else one line from stdin with the trailing newline trimmed); print errors to stderr; return the code.
-- JSON shapes: `workflow show --json` → `{"validation_mode": str, "stages": [{"index", "role_id", "agent_ids"}], "warnings": [str]}`. `status --json` → `{"run_id", "phase", "current_step", "round", "retry_count", "awaiting_reason", "steps": [{"number", "title", "status"}]}`. `agent list --json` → array of `AgentConfig`. `role list --json`, `mcp list --json`, `inference list --json` → arrays of their config types.
-- `run` prints each live-stream event as `"[{kind:?}] {agent_id or -}: {text}"` and maps `RunOutcome` to exit codes: `Completed`/`NoPendingSteps` → 0, `AwaitingOperator` → 3, `Interrupted` → 130. Ctrl+C: `tokio::signal::ctrl_c()` cancels the token.
-- `approve` / `reject --feedback` set `operator_decision` on a checkpoint whose current step is `AwaitingOperator` (else exit 1, "no step awaiting operator") and save it. `resume` = `run` with no overrides.
+- `main.rs`: `#[tokio::main] async fn main() -> std::process::ExitCode`; parse with `Cli::parse()` (clap exits 2 itself), then `cli.validate()` (on `Err`, `e.exit()`); build the real `CliContext` (`LazySecretStore::os_keyring()`, `Backends::real_with_config_home`, `RmcpConnector`, `read_secret` = `rpassword::prompt_password("Secret: ")` when stdin `is_terminal()`, else one line from stdin with the trailing newline trimmed in place); redact and print fallback errors to stderr via `format_cli_error`; return the code.
+- JSON shapes: `workflow show --json` → `{"validation_mode": str, "stages": [{"index", "role_id", "agent_ids"}], "warnings": [str]}`. `status --json` → `{"run_id", "phase", "current_step", "round", "retry_count", "awaiting_reason", "steps": [{"number", "id", "kind", "title", "status", "item_id"?}]}`. `agent list --json`, `role list --json`, `mcp list --json`, `inference list --json` → arrays of their config types. `config show --json` → `{"project": <ProjectConfig>, "catalog": [<CatalogEntry>...]}`. `profile list --json` → array of profile name strings. `theme list --json` → array of `ThemeEntry` (`{"name", "source"}`).
+- `run` prints each live-stream event as `"[{kind:?}] {agent_id or -}: {text}"` and maps `RunOutcome` to exit codes: `Completed`/`NoPendingSteps` → 0, `AwaitingOperator`/`DeferLimitReached` → 3, `Deferred` → 4, `Interrupted` → 130. `SIGINT` (`tokio::signal::ctrl_c()`) and `SIGTERM` cancel the token and run clean engine/MCP shutdown (including on stdout write error).
+- `approve` / `reject --feedback` / `defer --reason` reconcile the checkpoint against the current plan, set `operator_decision` on a checkpoint whose current step is `AwaitingOperator` (else exit 1, "no step awaiting operator"), and save it. `resume` = `run` with no overrides.
 
 ### 9.11 Phase D amendments (Steps 38–51)
 Written 2026-11-15 from the post-Step-37 review. Binding like the rest of §9. Where a line here differs from earlier text, this section wins; the earlier line carries an "(amended: §9.11.x)" tag.
@@ -1503,9 +1544,9 @@ NEB-1 showed a local model (Qwen3.8-27B) follows Orrery's report protocol only w
 - `pub fn compose_role_rules(rules_markdown: &str, skills: &[(String, String)]) -> String` (engine.rs): `rules_markdown`, then for each `(name, body)`: `\n\n# Skill: {name}\n\n{body.trim()}`. Pure.
 - `build_engine`: `role_rules[role_id] = compose_role_rules(&rules, &<(name, load_skill(name)?) for each role.skills>)`.
 
-#### 9.18.5 CLI (Step 97) (adds to §7, §9.10)
+#### 9.18.5 CLI (Step 97; amended Phase R Step 136) (adds to §7, §9.10)
 - `orrery role add ... [--skill <NAME>]...` sets `RoleConfig.skills`.
-- `orrery run` / `resume` ending in `RunOutcome::AwaitingOperator { step_number, reason }` print to stdout `Awaiting operator for step {step_number}: {redacted reason}` and `Run 'orrery approve' or 'orrery reject --feedback <TEXT>', then 'orrery resume'.` before returning exit code 3. The reason goes through `engine.redact`.
+- `orrery run` / `resume` ending in `RunOutcome::AwaitingOperator { step_number, reason }` print to stdout `Awaiting operator for step {step_number}: {redacted reason}` and `Run 'orrery approve', 'orrery reject --feedback <TEXT>' or 'orrery defer --reason <TEXT>', then 'orrery resume'.` before returning exit code 3. The reason goes through `engine.redact`.
 - Removes the `// Args { tool: String, json: String }` comment in `args.rs` (Phase L parked).
 
 #### 9.18.6 Default role rules (Step 98) (overrides the `default_roles_with_rules` text)
@@ -1544,10 +1585,12 @@ A practical run of the cloud-cli profile (2026-11-18, Perigee and ST_Rust_Age) s
 - `orrery role skills <ID> [NAME]...` sets an existing role's `skills` to exactly the names given (none → empty list). It loads the role from `load_roles()` (unknown → `Error::Validation { field: "role_id", message: "unknown role_id '<ID>'" }`), keeps `load_role_rules(<ID>)` as the rules, and calls `save_role` (which validates names and writes the project copy, so a global-only role gains a project override). Prints `Set skills for role '<ID>': <skills:?>`.
 - `orrery role show <ID>` prints `skills: <skills:?>` right after the `allowed_mcp_tools:` line (TASK-0007).
 
-#### 9.19.5 Settable project fields (Step 104) (adds to §9.2 `ProjectConfig`)
-- config.rs: `pub const SETTABLE_KEYS: [&str; 9] = ["validation_mode", "max_step_retries", "max_concurrent_agents", "limits.max_tool_calls", "limits.model_idle_timeout_secs", "limits.mcp_call_timeout_secs", "limits.live_stream_ring_capacity", "limits.live_stream_max_file_bytes", "limits.live_stream_max_files"];`
+#### 9.19.5 Settable project fields (Step 104; amended Phase R Step 132, Phase AH Step 228) (adds to §9.2 `ProjectConfig`)
+- config.rs: `pub const SETTABLE_KEYS: [&str; 12] = ["validation_mode", "max_step_retries", "max_concurrent_agents", "on_retries_exhausted", "limits.max_tool_calls", "limits.model_idle_timeout_secs", "limits.mcp_call_timeout_secs", "limits.live_stream_ring_capacity", "limits.live_stream_max_file_bytes", "limits.live_stream_max_files", "limits.max_deferred_steps", "theme"];`
 - `impl ProjectConfig { pub fn set_field(&mut self, key: &str, value: &str) -> Result<()> }`:
   - `validation_mode` accepts `auto`/`Auto`, `agents`/`Agents`, `gate-and-operator`/`GateAndOperator`; anything else → `Error::Validation { field: "validation_mode", message: "expected auto, agents or gate-and-operator, got '<value>'" }`.
+  - `on_retries_exhausted` accepts `await-operator`/`AwaitOperator`, `defer`/`Defer`; anything else → `Error::Validation { field: "on_retries_exhausted", message: "expected await-operator or defer, got '<value>'" }`.
+  - `theme` clears `self.theme = None` when `value == "default"`; otherwise validates `validate_config_file_id(value, "theme")?` and sets `Some(value.to_string())` (CLI `orrery config set theme <name>` also validates that the named theme exists and parses cleanly via `store.load_theme`).
   - Every other key parses `value` as the field's integer type; a parse failure → `Error::Validation { field: <key>, message: "expected a non-negative integer, got '<value>'" }`.
   - Unknown key → `Error::Validation { field: "config", message: "unknown key '<key>'; settable keys: <SETTABLE_KEYS joined with ", ">" }`.
   - After setting, returns `self.validate_staging()` (range checks for `limits.*` and `max_concurrent_agents` live there).
@@ -1568,7 +1611,7 @@ A practical run of the cloud-cli profile (2026-11-18, Perigee and ST_Rust_Age) s
 
 #### 9.19.8 Global profiles (Step 107) (adds to §5.2 layout, §9.2)
 - A profile is `<global_dir>/profiles/<name>.toml`. There are no project-level profiles.
-- config.rs: `#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[serde(deny_unknown_fields)] pub struct ProjectProfile` with, in order, each `#[serde(default, skip_serializing_if = "Option::is_none")]`: `step_marker: Option<String>`, `execution_mode: Option<ExecutionMode>`, `cycle_count: Option<usize>`, `max_concurrent_agents: Option<usize>`, `max_step_retries: Option<usize>`, `validation_mode: Option<ValidationMode>`, `gate_tools: Option<Vec<String>>`, `gate_args: Option<BTreeMap<String, serde_json::Map<String, serde_json::Value>>>`, `stages: Option<Vec<StageConfig>>`, `hooks: Option<HooksConfig>`, `limits: Option<RuntimeLimits>`; then `#[serde(default, skip_serializing_if = "BTreeMap::is_empty")] role_skills: BTreeMap<String, Vec<String>>`. All fields `pub`. A profile never carries `project_name`, `plan_path` or `inference`.
+- config.rs: `#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[serde(deny_unknown_fields)] pub struct ProjectProfile` with, in order, each `#[serde(default, skip_serializing_if = "Option::is_none")]`: `step_marker: Option<String>`, `execution_mode: Option<ExecutionMode>`, `cycle_count: Option<usize>`, `max_concurrent_agents: Option<usize>`, `max_step_retries: Option<usize>`, `validation_mode: Option<ValidationMode>`, `on_retries_exhausted: Option<RetriesExhausted>`, `gate_tools: Option<Vec<String>>`, `gate_args: Option<BTreeMap<String, serde_json::Map<String, serde_json::Value>>>`, `stages: Option<Vec<StageConfig>>`, `hooks: Option<HooksConfig>`, `limits: Option<RuntimeLimits>`, `theme: Option<String>`; then `#[serde(default, skip_serializing_if = "BTreeMap::is_empty")] role_skills: BTreeMap<String, Vec<String>>`. All fields `pub`. A profile never carries `project_name`, `plan_path` or `inference`.
 - `ProjectProfile::from_project(cfg: &ProjectConfig, roles: &[RoleConfig]) -> Self`: every `Option` field `Some(<cfg's value>.clone())`; `role_skills` = each role with non-empty `skills`, `role_id → skills`.
 - `ProjectProfile::apply(&self, cfg: &mut ProjectConfig)`: each `Some` field overwrites `cfg`'s; `role_skills` is not touched here (§9.19.9).
 - `ConfigStore::load_profile(&self, name: &str) -> Result<ProjectProfile>`: `validate_config_file_id(name, "profile")?`; no global dir → `Error::Validation { field: "profile", message: "no global config directory; profiles live in <config>/orrery/profiles/" }`; file missing → `Error::Validation { field: "profile", message: "profile '<name>' not found in <profiles dir display>" }`; parse error → `Error::TomlDe`.
@@ -1828,7 +1871,7 @@ impl LiveStreamHub {
   3. Append `line` + `'\n'`.
   - Every IO error goes through `record_error` (the same kept-error path as `live_stream.log`). The thread carries on.
 - **Bound:** at most `RAW_RUNS_KEPT` run dirs × agents × 2 files × `max_file_bytes`.
-- **Note:** `run_id` is the checkpoint's run id, so it lives as long as the checkpoint. `orrery reset` with no step, or a fresh checkpoint, starts a new run dir.
+- **Note:** `run_id` is the checkpoint's run id, so it lives as long as the checkpoint. `orrery reset --step <ID>` (`--step` is required; §7, §9.20.7) resets step statuses in place while preserving `run_id`; a new run directory is started only when a fresh checkpoint is created (for example, after moving or removing `.orrery/checkpoints/workflow_state.toml`). `ProjectConfig` validates `limits.live_stream_max_files` in `1..=10` (default `3`).
 
 #### 9.24.4 Decoding in the AgentCli driver (Step 143) (overrides §9.11 `CliContainerDriver::run_turn` output handling)
 - Each attempt in `run_turn` makes a `Mutex<CliStreamDecoder>`.
@@ -2024,3 +2067,31 @@ Wrapped-row counts come from ratatui's own `Paragraph::line_count`, so the count
 
 #### 9.30.4 README (Step 167) (BUG-0026)
 - The `F5` row's `(skipped while a run is in progress)` becomes `(while a run is in progress it only repaints; the reload is skipped)`, matching §9.29.2.
+
+### 9.31 Phases Z–AJ: Release Hardening, Themes, TUI Catalog Editing & Reconciliation (Steps 168–242)
+Consolidated summary of post-Phase-Y changes shipped across Phases Z through AJ so §1–§9 remain aligned with the codebase.
+
+#### 9.31.1 Security, networking & packaging hardening (Phases Z–AA, AF, Steps 168–180, 204–208)
+- **Dependency advisory & packaging:** `url` updated to `>=2.5.9` in `Cargo.lock` (`RUSTSEC-2026-0592`), root `LICENSE-MIT` / `LICENSE-APACHE`, `rust-toolchain.toml` (`1.99.1`), `[profile.release]` (`strip = true`, `lto = "thin"`), full crate metadata, and `.github/workflows/ci.yml` enforcing all 7 §8 gates.
+- **Loopback-safe HTTP builder (`lib.rs`):** Shared `reqwest` client builder disables proxies for loopback endpoints (`127.0.0.1`, `::1`, `localhost`) so local `llama.cpp` inference and HTTP unit tests succeed under `HTTP_PROXY`.
+- **Container & file-boundary hardening:** `CliContainerDriver` verifies `/orrery/out/report.toml` is a bounded regular non-symlink file and checks container exit status; `AgentCli` containers support Docker hardening options (`cap_drop`, `no-new-privileges`, `pids_limit`, `network_mode`).
+- **Secret redaction & config containment:** `SecretRedactor::redact` scrubs `xox` tokens alongside `Bearer `, `sk-`, `AIza`, `ghp_`, and both `SecretRedactor` and `check_no_embedded_secret` enforce non-alphanumeric pre-prefix boundaries (preventing false positives such as `task-1` or `flask-api`). `SecretValue::new` zeroizes its source buffer. `ConfigStore` enforces subdirectory symlink containment and regular-file filtering across roles, agents, skills, profiles, and themes, and validates `http://`/`https://` schemes, finite `temperature`, valid `secret_env` names, and embedded-secret rules on `AgentConfig`, `McpServerConfig`, and `RoleConfig`.
+
+#### 9.31.2 Engine, checkpoint, driver & stream durability (Phases AB–AC, AE–AG4, Steps 182–226)
+- **Engine & checkpoints:** `build_engine` scopes skill/MCP/keychain checks to active stages and validates `gate_tools`/`hooks` server IDs. `WorkflowCheckpoint` persists `EnginePhase::Done` on queue completion, handles sole/trailing `StepKind::User` items, preserves `StepStatus::Passed` across cancel during `StepPass` hooks (routing interrupted/halted `StepPass` or `StepDefer` `Halt` through `AwaitingOperator` with `on_halt`), persists `pending_notes`, `reset_last_stage_run`, and one-shot `allow_recovery_retry` across restarts, and keys report directories by `step_id` (`checkpoints/step_id_<id>/` with legacy `step_001/` fallback).
+- **Drivers & streams:** `DockerInferenceControl::unload` enforces an HTTP timeout; `end_stage`/`shutdown` run best-effort cleanup across all resources; `DockerComposeCli` uses the active `SecretRedactor`; `RmcpTransport` tracks stderr handles with explicit shutdown; `HttpChatDriver` handles reprompt role alternation, non-2xx bodies, transient retries, SSE error payloads, and MCP `isError` responses; `LiveStreamHub` and `LogFollower` surface writer errors and close rotation gaps cleanly.
+- **Lazy keyring & signal handling:** `LazySecretStore::os_keyring()` defers OS keychain initialization until first secret access so non-secret CLI commands and TUI run on keyring-less hosts; `orrery mcp` uses a dedicated `MakeMcpConnectorFn` decoupled from `project.toml`/Docker; both CLI (`dispatch_run`, `logs --follow`) and TUI (`run_tui_with_config_home`) handle `SIGTERM` cleanly.
+
+#### 9.31.3 User-customizable RON themes (Phases AH–AH2, Steps 227–233)
+- `ron = "0.12.0"` and `Error::RonDe` added to `orrery-core`; `crates/orrery-core/src/theme.rs` defines `RgbColor`, `BorderStyle`, `ThemePalette`, `ThemeChrome`, `ThemeConfig`, `ThemeSource`, `ThemeEntry`, and validation/parsing helpers (§6.3).
+- `ProjectConfig.theme`, `ProjectProfile.theme`, `SETTABLE_KEYS` `"theme"` (12 keys total, §9.19.5), and `ConfigStore::{load_theme, load_theme_or_default, list_themes}` layer `~/.config/orrery/themes/<name>.ron` and `.orrery/themes/<name>.ron` with built-in `"default"` fallback.
+- CLI adds `orrery theme list [--json]` and validates theme loading on `orrery config set theme <name>`. TUI renders through `orrery_tui::theme::Theme`, adds `AppAction::SetTheme`, a Settings theme picker (`s` → `t`), disk persistence with `disk_stamp` refresh, and hot-reload.
+
+#### 9.31.4 TUI interactive catalog editing & rendering polish (Phases AD, AG, AI–AI2, Steps 193–198, 210–211, 234–240)
+- TUI sanitizes ANSI/C0/C1 control sequences across rendered text, lists `step_defer` in `Settings`, wraps and cursor-tracks `Modal::Ingest`, fixes the idle redraw loop, clamps stage/slot indices on reload shrink, surfaces `recent_stream`, locks config/catalog edits during active runs, reconciles offline operator decisions, and rolls back failed saves.
+- `FEAT-0001` adds `Modal::CatalogList` and `Modal::CatalogForm` (opened from `Settings` via `r`/`a`/`m`/`i` or mouse clicks) with 8 catalog `AppAction` variants covered by `tui_action_parity`, quote-aware argument round-tripping, OS keychain `(service, account)` references only, sorted post-save selection reconciliation (`BUG-0092`), form reopening with preserved inputs on bridge failure or running-task lock (`BUG-0094`), and a pinned `form.error` alert banner above `[Save] [Next] [Cancel]` keeping top fields visible and clickable at `80×24` (`BUG-0093`).
+
+#### 9.31.5 Plan structural tests, plain-technical wording & phased-run amendments (Phases AG3, AJ, Steps 224, 241–242, `[USER] AJ-1`)
+- `plan::tests::acceptance_fixture_counts_plan_steps` validates structural invariants of `STEPPED_IMPLEMENTATION_PLAN.md` (`>= 223` baseline floor, contiguous `1..=plan.steps.len()`, matching IDs, non-empty bodies, `completed_ids` membership) alongside exact-count `static_fixture_counts_exact_plan_steps`.
+- `plan::tests::docs_use_plain_technical_wording` guards `README.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`, and `Orrery_Initial.md` against promotional phrasing and stylistic theme labels on identifier/word boundaries.
+- `scripts/phased-step.sh` adds `amend <ID>` for bounded L1–L3 phased-run amendments (`TASK-0084`) and fails loudly on malformed `.tracker/**/item.toml`; `scripts/validate-step.sh` accepts multi-letter step IDs (`^[0-9]+[A-Z]*$`).
