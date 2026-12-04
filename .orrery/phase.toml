@@ -1,11 +1,15 @@
 # Written by phased-step.sh new-phase from the plan's Up Next table.
 # Regenerated every phase; edits here are lost.
-phase = "AI2"
+phase = "AJ"
 
 [[queue]]
-step = "239"
-item = "TASK-0172"
+step = "241"
+item = "TASK-0174"
 
 [[queue]]
-step = "240"
-item = "TASK-0173"
+step = "242"
+item = "TASK-0175"
+
+[[queue]]
+user = "AJ-1"
+title = "Reconcile ORRERY_TECHNICAL_SPECIFICATION.md drift (§6.3, §7, §9.10, §9.18.5, §9.19.5, §9.24.3 orrery reset --step) and verify .tracker/project.toml metadata (TASK-0090)"

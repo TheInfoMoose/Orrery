@@ -27,7 +27,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose `PRE_GATE` then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase and review triage, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase AI2):** Resolve all three Phase AI TUI catalog review findings (`BUG-0092`, `BUG-0093`, `BUG-0094`): reconcile `CatalogList.selected` to the saved item's index after `restore_catalog_from_disk` sorted reload, reopen `Modal::CatalogForm` with `form.error` and preserved typed inputs when bridge `Save*` or `resolve_compose_file` fails (or is blocked while running), and pin the `CatalogForm` error banner above `[Save] [Next] [Cancel]` so focused top fields remain visible and mouse-clickable at `80×24`.
+**Phase goal (Phase AJ):** Implement the in-repo phased-run amendment path (`TASK-0084`) and TOML/regex hardening in `scripts/phased-step.sh` and `scripts/validate-step.sh` (`TASK-0090`), update `README.md` (RON themes, TUI catalog editing, `--version`, §9.20.5 User-step continuation, `limits.live_stream_max_files`, full CI gates, and phased amendments) and add an automated plain-technical-wording doc regression test in `crates/orrery-core/src/plan.rs`, and reconcile `ORRERY_TECHNICAL_SPECIFICATION.md` drift as an operator/planning-pass item (`[USER] AJ-1`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -37,8 +37,9 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 239** | `/goal` | Reconcile post-save `CatalogList.selected` after sorted disk reload (`BUG-0092`) and reopen `CatalogForm` with `form.error` on bridge save/compose failure (`BUG-0094`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` | — |
-| 2 | **STEP 240** | `/goal` | Pin `CatalogForm` error banner above `[Save] [Next] [Cancel]` so focused top fields stay visible and clickable at `80×24` (`BUG-0093`) | `crates/orrery-tui/src/widgets.rs` | — |
+| 1 | **STEP 241** | `/goal` | Add phased-run `amend` path (`TASK-0084`), fail loudly on malformed `.tracker/**/item.toml` TOML (`TASK-0090`), and align `validate-step.sh` `STEP_ID` regex (`TASK-0090`) | `scripts/phased-step.sh`, `scripts/validate-step.sh` | — |
+| 2 | **STEP 242** | `/goal` | Update `README.md` (RON themes, TUI catalog editing, `--version`, §9.20.5, `limits.live_stream_max_files`, CI gates, phased `amend`) and add `docs_use_plain_technical_wording` regression test (`TASK-0090`) | `README.md`, `crates/orrery-core/src/plan.rs` | STEP 241 |
+| 3 | **[USER] AJ-1** | `—` | Reconcile `ORRERY_TECHNICAL_SPECIFICATION.md` drift (§6.3, §7, §9.10, §9.18.5, §9.19.5, §9.24.3 `orrery reset --step`) and verify `.tracker/project.toml` metadata (`TASK-0090`) | `ORRERY_TECHNICAL_SPECIFICATION.md` | STEP 242 |
 
 ### Completed
 
@@ -286,6 +287,8 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 236** | **COMPLETED** (2026-12-03, phased via Orrery: host `check` PASS, commit `5007071`; phase review PASS, benign deviation `"__orrery_hooks"` ratified, follow-ups `BUG-0092`, `BUG-0093`, `BUG-0094`) | `/boost` | Add `Modal::CatalogList` and `Modal::CatalogForm` state, validation, keyboard flows, and rendering for roles and inference (`FEAT-0001`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` |
 | **STEP 237** | **COMPLETED** (2026-12-03, phased via Orrery: host `check` PASS, commit `0e71470`; phase review PASS with backlog `BUG-0095`) | `/boost` | Add `Modal::CatalogForm` flows, quote-aware arg round-tripping, keychain-reference validation, and rendering for agents and MCP servers (`FEAT-0001`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` |
 | **STEP 238** | **COMPLETED** (2026-12-03, phased via Orrery: host `check` PASS, commit `55abd3f`; phase review PASS with follow-up `BUG-0093`) | `/goal` | Add Settings/catalog modal mouse hit-testing, Help modal catalog entry, and `80×24` / long-text / ANSI-sanitization verification (`FEAT-0001`) | `crates/orrery-tui/src/layout.rs`, `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` |
+| **STEP 239** | **COMPLETED** (2026-12-03, phased via Orrery: host `check` PASS, commit `07aa2a9`; phase review AI2 PASS, closes `BUG-0092`, `BUG-0094`) | `/goal` | Reconcile post-save `CatalogList.selected` after sorted disk reload (`BUG-0092`) and reopen `CatalogForm` with `form.error` on bridge save/compose failure (`BUG-0094`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` |
+| **STEP 240** | **COMPLETED** (2026-12-03, phased via Orrery: host `check` PASS, commit `5d250be`; phase review AI2 PASS, closes `BUG-0093`) | `/goal` | Pin `CatalogForm` error banner above `[Save] [Next] [Cancel]` so focused top fields stay visible and clickable at `80×24` (`BUG-0093`) | `crates/orrery-tui/src/widgets.rs` |
 
 ### Future phases
 
@@ -14084,6 +14087,125 @@ Tests:
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'fn catalog_form_pinned_error_keeps_top_fields_visible_and_clickable_at_80x24' crates/orrery-tui/src/widgets.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+---
+
+### STEP 241: Add Phased-Run Amendment Path & Harden Script TOML/Regex Handling (`TASK-0084`, `TASK-0090`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 241: Add `phased-step.sh amend <ID>` for phased-run amendments (`TASK-0084`), fail loudly on malformed `.tracker/**/item.toml` TOML in `scripts/phased-step.sh`, and align `scripts/validate-step.sh` `STEP_ID` regex to `^[0-9]+[A-Z]*$` (`TASK-0090`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - scripts/phased-step.sh
+  - scripts/validate-step.sh
+READ_ONLY_REFS:
+  - scripts/phased-step.sh:1-199 (usage, MODE parsing, new-phase TOML loop)
+  - scripts/phased-step.sh:250-322 (find_task TOML loop, read_amendment)
+  - scripts/phased-step.sh:457-616 (check and commit paths)
+  - scripts/validate-step.sh:28-40 (usage, STEP_ID regex)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not modify `.tracker/`, `ORRERY_TECHNICAL_SPECIFICATION.md`, `Orrery_Initial.md`, or Rust sources.
+
+[PRE_GATE]
+test -f scripts/phased-step.sh && test -f scripts/validate-step.sh && grep -Fq '^[0-9]+[A-Z]?$' scripts/validate-step.sh
+
+[MUTATION_SPEC]
+Goal: Give operators a single `scripts/phased-step.sh amend <ID>` command to apply/validate an L1–L3 amendment and run `check` + `commit` during phased runs under Orrery, stop silently skipping malformed `.tracker/**/item.toml` files, and accept multi-letter step IDs in `scripts/validate-step.sh`.
+
+Contract & Behavior:
+  1. `scripts/phased-step.sh`:
+     - Add `amend <ID> [--lapse <L1|L2|L3> --reason "<r>" [--post-gate "<cmd>"]] [--no-gate]` to `usage` and `MODE` parsing (`STEP_ID` validated as `^[0-9]+[A-Z]*$`).
+     - In `amend` mode:
+       - Require an existing snapshot directory `${SNAP}` (exit 2 with diagnostic if missing).
+       - If `--lapse` or `--reason` is passed, require both non-empty (`L1`, `L2`, or `L3` for `--lapse`), refuse to overwrite an existing `.phased/amendments/${STEP_ID}.toml` (exit 2), and write `.phased/amendments/${STEP_ID}.toml` with `step`, `lapse`, `reason`, and optional `post_gate`.
+       - Otherwise require `.phased/amendments/${STEP_ID}.toml` to already exist (exit 2 with instructions if missing).
+       - Invoke `"${BASH_SOURCE[0]}" check "$STEP_ID"` (forwarding `--plan` and optional `--no-gate`). If `check` fails, exit with its non-zero status without committing.
+       - If `check` exits 0 and `--no-gate` was not passed, invoke `"${BASH_SOURCE[0]}" commit "$STEP_ID"` (forwarding `--plan`).
+     - In `new-phase` (around line 173) and `find_task` (around line 260): catch `tomllib.TOMLDecodeError` and `OSError` explicitly instead of `except Exception: continue`, print a descriptive error including the file path to `sys.stderr`, and exit 2.
+     - Keep `scripts/phased-step.sh` `# shellcheck disable=SC2053` on the intentional unquoted glob in `matches_any`.
+  2. `scripts/validate-step.sh`:
+     - Update the `STEP_ID` regex at line 39 from `^[0-9]+[A-Z]?$` to `^[0-9]+[A-Z]*$` and update the error message to `STEP_ID must look like 13A, 25 or 7AB`.
+
+Must still work:
+  - All existing `scripts/phased-step.sh` subcommands (`pregate`, `start`, `check`, `commit`, `defer`, `status`, `new-phase`) and `scripts/validate-step.sh` (`start`, `check`) behave identically on valid inputs.
+  - Existing L1–L3 amendment limits (`one amendment per step`, `extra_files` <= 2 and <= 3 changed lines each, `Base gate` verbatim, no weakened greps) remain enforced by `check`.
+
+Drops: none
+
+Tests:
+  - Run `bash -n scripts/phased-step.sh && bash -n scripts/validate-step.sh`.
+  - In a temporary git repo under `/tmp` (removed before completion so the workspace stays clean):
+    - Verify `scripts/phased-step.sh new-phase` and `find_task` exit 2 and name the malformed file on stderr when `.tracker/items/TASK-9999/item.toml` contains invalid TOML.
+    - Verify `scripts/validate-step.sh` accepts multi-letter step ID `7AB` past the regex check.
+    - Verify `scripts/phased-step.sh amend <ID> --lapse L1 --reason "..." --post-gate "..."` writes `.phased/amendments/<ID>.toml`, passes `check`, and commits, while a failing gate exits non-zero without committing.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && bash -n scripts/phased-step.sh && bash -n scripts/validate-step.sh && grep -qE 'amend' scripts/phased-step.sh && grep -Fq '^[0-9]+[A-Z]*$' scripts/validate-step.sh
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+---
+
+### STEP 242: Update `README.md` & Add Automated Plain-Technical-Wording Doc Test (`TASK-0090`)
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 242: Update `README.md` with RON themes, TUI catalog editing, `--version`, §9.20.5 User-step continuation, `limits.live_stream_max_files`, full CI gates, and phased `amend`, and add `docs_use_plain_technical_wording` in `crates/orrery-core/src/plan.rs` (`TASK-0090`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - README.md
+  - crates/orrery-core/src/plan.rs
+READ_ONLY_REFS:
+  - README.md:1-292 (existing sections, Quickstart, Project layout, Project settings, Phase queue, CI)
+  - crates/orrery-core/src/plan.rs:527-550 (acceptance_fixture_counts_plan_steps)
+  - .github/workflows/ci.yml:25-43 (exact CI gates)
+  - crates/orrery-core/src/config.rs (settable project config keys including theme and limits.live_stream_max_files)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not modify `ORRERY_TECHNICAL_SPECIFICATION.md`, `Orrery_Initial.md`, `.tracker/`, or `STEPPED_IMPLEMENTATION_PLAN.md`.
+
+[PRE_GATE]
+cargo test -p orrery-core --locked acceptance_fixture_counts_plan_steps
+
+[MUTATION_SPEC]
+Goal: Ensure `README.md` accurately documents all shipped features and CI gates in plain technical prose, and enforce plain technical prose across repository documentation in `cargo test`.
+
+Contract & Behavior:
+  1. `README.md`:
+     - Document `orrery --version`.
+     - Document RON theme customization (`~/.config/orrery/themes/<name>.ron` and `.orrery/themes/<name>.ron` layering, built-in default fallback, `orrery config set theme <name>`, `orrery theme list [--json]`, and the TUI Settings theme picker).
+     - Document TUI catalog editing (`Settings` catalog browser and editor modals for agents, roles, MCP servers, and inference servers, with OS keychain `(service, account)` secret references).
+     - Document §9.20.5 `StepKind::User` continuation in both `Run` and `Loop` modes after `orrery approve` / `orrery reject`.
+     - Document `limits.live_stream_max_files` in `Project settings` / `Project layout` and ensure the settable field count matches `orrery config set`.
+     - Update `## CI` to list all gates in `.github/workflows/ci.yml` (`cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, `cargo deny --locked check`, `cargo check -p orrery-core --all-targets --features live-backends --locked`, `cargo llvm-cov --workspace --locked --fail-under-lines 80`, `cargo build --release --workspace --locked`).
+     - Document the phased-run amendment command `scripts/phased-step.sh amend <ID>`.
+     - Use plain technical prose throughout (zero promotional phrasing or stylistic theme labels).
+  2. `crates/orrery-core/src/plan.rs` (`mod tests`):
+     - Add `#[test] fn docs_use_plain_technical_wording()` that reads `README.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`, and `Orrery_Initial.md` via `include_str!` and fails with the doc name and matched term if any contains banned promotional words (`world-class`, `blazing`, `revolutionary`, `seamless`, `effortless`, `game-changing`, `cutting-edge`, `next-gen`, `magical`, `supercharge`, `best-in-class`, `state-of-the-art`) or stylistic theme labels (`phosphor`, `amberglow`, `crt_amber`, `retro`) matched case-insensitively on identifier/word boundaries (so unrelated substrings like `unlocked_slots` or `secret` do not false-positive).
+
+Must still work:
+  - `acceptance_fixture_counts_plan_steps` and all `orrery-core` tests pass unchanged.
+  - `README.md` retains accurate CLI flags, TUI keybindings, security notes, and live-backend test instructions.
+
+Drops: none
+
+Tests:
+  - `docs_use_plain_technical_wording` (`crates/orrery-core/src/plan.rs`): verifies `README.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`, and `Orrery_Initial.md` contain zero banned promotional phrases or stylistic theme labels, and verifies the helper logic rejects a synthetic string containing `"phosphor"` or `"world-class"` while allowing `"unlocked_slots"`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'fn docs_use_plain_technical_wording' crates/orrery-core/src/plan.rs && grep -Fq 'live_stream_max_files' README.md && grep -Fq 'orrery theme list' README.md
 
 [HALT_INVARIANT]
 Halt immediately after POST_GATE exits 0 and report verification status.
