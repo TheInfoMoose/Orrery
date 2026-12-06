@@ -27,7 +27,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose `PRE_GATE` then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase and review triage, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase AJ):** Implement the in-repo phased-run amendment path (`TASK-0084`) and TOML/regex hardening in `scripts/phased-step.sh` and `scripts/validate-step.sh` (`TASK-0090`), update `README.md` (RON themes, TUI catalog editing, `--version`, §9.20.5 User-step continuation, `limits.live_stream_max_files`, full CI gates, and phased amendments) and add an automated plain-technical-wording doc regression test in `crates/orrery-core/src/plan.rs`, and reconcile `ORRERY_TECHNICAL_SPECIFICATION.md` drift as an operator/planning-pass item (`[USER] AJ-1`).
+**Phase goal (Phase AJ2):** Unblock the failing GitHub Actions CI `cargo deny --locked check` gate by updating yanked `pin-project-lite 0.2.17` to `>=0.2.19` in `Cargo.lock` (resolving CI failure on run `47346054389`) so Phase AK starts on a green CI baseline.
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -37,9 +37,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 241** | `/goal` | Add phased-run `amend` path (`TASK-0084`), fail loudly on malformed `.tracker/**/item.toml` TOML (`TASK-0090`), and align `validate-step.sh` `STEP_ID` regex (`TASK-0090`) | `scripts/phased-step.sh`, `scripts/validate-step.sh` | — |
-| 2 | **STEP 242** | `/goal` | Update `README.md` (RON themes, TUI catalog editing, `--version`, §9.20.5, `limits.live_stream_max_files`, CI gates, phased `amend`) and add `docs_use_plain_technical_wording` regression test (`TASK-0090`) | `README.md`, `crates/orrery-core/src/plan.rs` | STEP 241 |
-| 3 | **[USER] AJ-1** | `—` | Reconcile `ORRERY_TECHNICAL_SPECIFICATION.md` drift (§6.3, §7, §9.10, §9.18.5, §9.19.5, §9.24.3 `orrery reset --step`) and verify `.tracker/project.toml` metadata (`TASK-0090`) | `ORRERY_TECHNICAL_SPECIFICATION.md` | STEP 242 |
+| 1 | **STEP 243** | `/goal` | Update yanked `pin-project-lite` (`0.2.17` → `>=0.2.19`) in `Cargo.lock` to unblock CI `cargo deny --locked check` gate | `Cargo.lock` | — |
 
 ### Completed
 
@@ -289,6 +287,9 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 238** | **COMPLETED** (2026-12-03, phased via Orrery: host `check` PASS, commit `55abd3f`; phase review PASS with follow-up `BUG-0093`) | `/goal` | Add Settings/catalog modal mouse hit-testing, Help modal catalog entry, and `80×24` / long-text / ANSI-sanitization verification (`FEAT-0001`) | `crates/orrery-tui/src/layout.rs`, `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` |
 | **STEP 239** | **COMPLETED** (2026-12-03, phased via Orrery: host `check` PASS, commit `07aa2a9`; phase review AI2 PASS, closes `BUG-0092`, `BUG-0094`) | `/goal` | Reconcile post-save `CatalogList.selected` after sorted disk reload (`BUG-0092`) and reopen `CatalogForm` with `form.error` on bridge save/compose failure (`BUG-0094`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs` |
 | **STEP 240** | **COMPLETED** (2026-12-03, phased via Orrery: host `check` PASS, commit `5d250be`; phase review AI2 PASS, closes `BUG-0093`) | `/goal` | Pin `CatalogForm` error banner above `[Save] [Next] [Cancel]` so focused top fields stay visible and clickable at `80×24` (`BUG-0093`) | `crates/orrery-tui/src/widgets.rs` |
+| **STEP 241** | **COMPLETED** (2026-12-04, phased via Orrery: host `check` PASS, commit `4fc7727`; phase review AJ PASS, closes `TASK-0084`, backlog `BUG-0096`, `BUG-0097`, `TASK-0176`) | `/goal` | Add phased-run `amend` path (`TASK-0084`), fail loudly on malformed `.tracker/**/item.toml` TOML (`TASK-0090`), and align `validate-step.sh` `STEP_ID` regex (`TASK-0090`) | `scripts/phased-step.sh`, `scripts/validate-step.sh` |
+| **STEP 242** | **COMPLETED** (2026-12-04, phased via Orrery: host `check` PASS, commit `7b1fd3c`; phase review AJ PASS, backlog `TASK-0177`) | `/goal` | Update `README.md` (RON themes, TUI catalog editing, `--version`, §9.20.5, `limits.live_stream_max_files`, CI gates, phased `amend`) and add `docs_use_plain_technical_wording` regression test (`TASK-0090`) | `README.md`, `crates/orrery-core/src/plan.rs` |
+| **[USER] AJ-1** | **COMPLETED** (2026-12-04, operator/planning pass: commit `e5f035e`; phase review AJ PASS, closes `TASK-0090`) | — | Reconcile `ORRERY_TECHNICAL_SPECIFICATION.md` drift (§6.3, §7, §9.10, §9.18.5, §9.19.5, §9.24.3 `orrery reset --step`) and verify `.tracker/project.toml` metadata (`TASK-0090`) | `ORRERY_TECHNICAL_SPECIFICATION.md`, `.tracker/project.toml` |
 
 ### Future phases
 
@@ -14206,6 +14207,53 @@ Tests:
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'fn docs_use_plain_technical_wording' crates/orrery-core/src/plan.rs && grep -Fq 'live_stream_max_files' README.md && grep -Fq 'orrery theme list' README.md
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+
+---
+
+### STEP 243: Update Yanked `pin-project-lite` in `Cargo.lock` to Unblock CI `cargo-deny` Gate
+
+* **Recommended Command:** `/goal`
+
+```text
+[STEP_ID]
+STEP 243: Update yanked `pin-project-lite` from `0.2.17` to `>=0.2.19` in `Cargo.lock` so CI `cargo deny --locked check` exits 0.
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - Cargo.lock
+READ_ONLY_REFS:
+  - deny.toml:1-38 (advisory, yanked, ban, license, and source policy)
+  - Cargo.toml:1-55 (workspace dependencies)
+  - .github/workflows/ci.yml:25-43 (CI quality gates)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Never hand-edit `Cargo.lock`; update only `pin-project-lite` via Cargo. Do not modify `Cargo.toml`, `deny.toml`, crate manifests, or Rust sources.
+
+[PRE_GATE]
+grep -A2 'name = "pin-project-lite"' Cargo.lock | grep -q 'version = "0\.2\.17"'
+
+[MUTATION_SPEC]
+Goal: `Cargo.lock` resolves `pin-project-lite` to a non-yanked version (`>=0.2.19`) and `cargo deny --offline --locked check` (and online CI `cargo deny --locked check`) exits 0 with zero advisory or yanked-crate errors.
+
+Contract & Behavior:
+  1. `Cargo.lock`: update only `pin-project-lite` via `cargo update --offline -p pin-project-lite` (or `cargo update -p pin-project-lite` when online) so `Cargo.lock` resolves `pin-project-lite` from yanked `0.2.17` to `>=0.2.19` (currently `0.2.19`, already cached locally).
+  2. Leave all other locked crate versions, `Cargo.toml`, `deny.toml`, and crate manifests untouched.
+
+Must still work:
+  - All workspace crates format cleanly, pass Clippy (`-D warnings`), pass `cargo test --workspace --locked`, compile-check `orrery-core` with `--features live-backends --locked`, and pass `cargo deny --offline --locked check` (`advisories ok, bans ok, licenses ok, sources ok`).
+
+Drops: none
+
+Tests:
+  - `cargo deny --offline --locked check`: validates updated `Cargo.lock` against `deny.toml` -> exits 0 with `advisories ok` (no `error[yanked]` for `pin-project-lite`).
+  - `cargo check -p orrery-core --all-targets --features live-backends --locked` and `cargo test --workspace --locked`: verify all targets compile and pass against the updated `pin-project-lite` lockfile entry.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo check -p orrery-core --all-targets --features live-backends --locked && cargo deny --offline --locked check && grep -A2 'name = "pin-project-lite"' Cargo.lock | grep -Eq 'version = "0\.2\.(19|[2-9][0-9])"'
 
 [HALT_INVARIANT]
 Halt immediately after POST_GATE exits 0 and report verification status.
