@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0178"
 type = "task"
 title = "Update yanked pin-project-lite (0.2.17 → >=0.2.19) in Cargo.lock to unblock CI cargo deny --locked check gate"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "inbox"
 created_at = "2026-12-06T01:19:12Z"
-updated_at = "2026-12-06T01:19:12Z"
+updated_at = "2026-12-06T01:32:47Z"
 source_ref = "STEP 243"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 2
 iteration_count = 1
+last_timer_session = "TASK-0178@2026-12-06T01:30:06Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-06"
+commit = "86e0c6b"
+summary = "STEP 243: Update Yanked `pin-project-lite` in `Cargo.lock` to Unblock CI `cargo-deny` Gate (phased check PASS)"

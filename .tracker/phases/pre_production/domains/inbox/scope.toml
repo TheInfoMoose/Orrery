@@ -157,6 +157,6 @@ created_at = "2026-11-28T02:23:06Z"
 [[items.tasks]]
 id = "TASK-0178"
 title = "Update yanked pin-project-lite (0.2.17 → >=0.2.19) in Cargo.lock to unblock CI cargo deny --locked check gate"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-06T01:19:12Z"
