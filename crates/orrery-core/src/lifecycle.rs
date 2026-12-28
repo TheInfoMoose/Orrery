@@ -1,11 +1,15 @@
 use std::collections::{BTreeSet, HashMap};
+use std::fs;
+use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
-use crate::config::{AgentBackend, AgentConfig};
-use crate::plan::is_step_id;
+use crate::config::{AgentBackend, AgentConfig, atomic_write};
+use crate::engine::RunOutcome;
+use crate::plan::{is_step_id, sha256_hex};
 use crate::{Error, Result};
 
 pub const LIFECYCLE_STATE_FILE: &str = "lifecycle_state.toml";
@@ -139,6 +143,110 @@ pub struct RktbAuditReport {
     pub has_errors: bool,
     pub has_hierarchy_drift: bool,
     pub output: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LifecycleStage {
+    #[default]
+    Idle,
+    PlanDrafted,
+    Gate1AwaitingApproval,
+    Staged,
+    Running,
+    NeedsPhaseIssue,
+    ReviewBlindRunning,
+    ReviewBlindSealed,
+    ReviewContractRunning,
+    Gate2AwaitingTriage,
+    Complete,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlindSealRecord {
+    pub review_path: PathBuf,
+    pub seal_sha256: String,
+    pub tracker_sha256: String,
+    pub sealed_at: String,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FindingDisposition {
+    NextPhase,
+    Backlog,
+    Drop,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TriageFinding {
+    pub card_id: String,
+    pub title: String,
+    pub class: String,
+    pub location: String,
+    pub recommended: FindingDisposition,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<FindingDisposition>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FindingDecision {
+    pub card_id: String,
+    pub disposition: FindingDisposition,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LifecycleRoute {
+    ProceedToReview,
+    OperatorDecision {
+        step_number: usize,
+        reason: String,
+    },
+    PhaseIssue {
+        exit_code: u8,
+        recommended_model: String,
+        reason: String,
+    },
+    Interrupted,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LifecycleState {
+    #[serde(default)]
+    pub phase_id: String,
+    #[serde(default)]
+    pub stage: LifecycleStage,
+    #[serde(default)]
+    pub gate1_approved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate1_rejection: Option<String>,
+    #[serde(default)]
+    pub drops: Vec<StepDrops>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blind_seal: Option<BlindSealRecord>,
+    #[serde(default)]
+    pub triage_findings: Vec<TriageFinding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_issue_reason: Option<String>,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageReport {
+    pub phase_id: String,
+    pub commands_run: Vec<String>,
+    pub max_deferred_steps: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TriageApplyReport {
+    pub next_phase_count: usize,
+    pub backlog_count: usize,
+    pub dropped_count: usize,
+    pub commands_run: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1043,6 +1151,999 @@ pub fn run_rktb_audit(repo_root: &Path, runner: &dyn CommandRunner) -> Result<Rk
     })
 }
 
+fn now_rfc3339() -> String {
+    jiff::Timestamp::now().to_string()
+}
+
+fn format_command(program: &str, args: &[String]) -> String {
+    if args.is_empty() {
+        program.to_string()
+    } else {
+        format!("{program} {}", args.join(" "))
+    }
+}
+
+fn command_error_detail(out: &CommandOutput) -> String {
+    let stderr = out.stderr.trim();
+    let stdout = out.stdout.trim();
+    match (stderr.is_empty(), stdout.is_empty()) {
+        (false, _) => stderr.to_string(),
+        (true, false) => stdout.to_string(),
+        (true, true) => "no output".to_string(),
+    }
+}
+
+pub fn default_review_path(repo_root: &Path, phase_id: &str) -> PathBuf {
+    let trimmed = phase_id.trim();
+    let slug = if !trimmed.is_empty()
+        && !trimmed.contains('/')
+        && !trimmed.contains('\\')
+        && !trimmed.contains("..")
+        && trimmed != "."
+    {
+        trimmed
+    } else {
+        "current"
+    };
+    repo_root
+        .join(".phased/reviews")
+        .join(format!("phase-{slug}.md"))
+}
+
+fn resolve_lifecycle_state_path(orrery_dir: &Path, create_dir: bool) -> Result<Option<PathBuf>> {
+    match fs::symlink_metadata(orrery_dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() && fs::canonicalize(orrery_dir).is_err() {
+                return Err(Error::PathTraversal {
+                    path: orrery_dir.to_path_buf(),
+                });
+            }
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            if !create_dir {
+                return Ok(None);
+            }
+            fs::create_dir_all(orrery_dir).map_err(|source| Error::Io {
+                path: orrery_dir.to_path_buf(),
+                source,
+            })?;
+        }
+        Err(source) => {
+            return Err(Error::Io {
+                path: orrery_dir.to_path_buf(),
+                source,
+            });
+        }
+    }
+
+    let canonical_dir = fs::canonicalize(orrery_dir).map_err(|source| Error::Io {
+        path: orrery_dir.to_path_buf(),
+        source,
+    })?;
+    let target = canonical_dir.join(LIFECYCLE_STATE_FILE);
+
+    match fs::symlink_metadata(&target) {
+        Ok(meta) => {
+            let canonical_target = match fs::canonicalize(&target) {
+                Ok(c) => c,
+                Err(source) => {
+                    if meta.file_type().is_symlink() {
+                        return Err(Error::PathTraversal { path: target });
+                    }
+                    return Err(Error::Io {
+                        path: target,
+                        source,
+                    });
+                }
+            };
+            if !canonical_target.starts_with(&canonical_dir) {
+                return Err(Error::PathTraversal { path: target });
+            }
+            Ok(Some(canonical_target))
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            if create_dir {
+                Ok(Some(target))
+            } else {
+                Ok(None)
+            }
+        }
+        Err(source) => Err(Error::Io {
+            path: target,
+            source,
+        }),
+    }
+}
+
+pub fn load_lifecycle_state(orrery_dir: &Path) -> Result<LifecycleState> {
+    let Some(path) = resolve_lifecycle_state_path(orrery_dir, false)? else {
+        return Ok(LifecycleState::default());
+    };
+    let raw = match fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(LifecycleState::default()),
+        Err(source) => return Err(Error::Io { path, source }),
+    };
+    toml::from_str(&raw).map_err(|source| Error::TomlDe { path, source })
+}
+
+pub fn save_lifecycle_state(orrery_dir: &Path, state: &LifecycleState) -> Result<()> {
+    let path =
+        resolve_lifecycle_state_path(orrery_dir, true)?.ok_or_else(|| Error::Validation {
+            field: "lifecycle.state_path".into(),
+            message: "unable to resolve lifecycle state path".into(),
+        })?;
+    let serialized = toml::to_string_pretty(state)?;
+    atomic_write(&path, serialized.as_bytes())
+}
+
+pub fn exit_code_for_outcome(outcome: &RunOutcome) -> u8 {
+    match outcome {
+        RunOutcome::Completed { .. } | RunOutcome::NoPendingSteps => 0,
+        RunOutcome::AwaitingOperator { .. } => 3,
+        RunOutcome::Deferred { .. } => 4,
+        RunOutcome::DeferLimitReached { .. } => 5,
+        RunOutcome::Interrupted => 130,
+    }
+}
+
+pub fn route_run_outcome(outcome: &RunOutcome) -> LifecycleRoute {
+    match outcome {
+        RunOutcome::Completed { .. } | RunOutcome::NoPendingSteps => {
+            LifecycleRoute::ProceedToReview
+        }
+        RunOutcome::AwaitingOperator {
+            step_number,
+            reason,
+        } => LifecycleRoute::OperatorDecision {
+            step_number: *step_number,
+            reason: reason.clone(),
+        },
+        RunOutcome::Deferred {
+            step_number,
+            reason,
+        } => LifecycleRoute::PhaseIssue {
+            exit_code: 4,
+            recommended_model: DEFAULT_PLAN_REVIEW_MODEL.to_string(),
+            reason: format!("step {step_number} deferred: {reason}"),
+        },
+        RunOutcome::DeferLimitReached { deferred, limit } => LifecycleRoute::PhaseIssue {
+            exit_code: 5,
+            recommended_model: DEFAULT_PLAN_REVIEW_MODEL.to_string(),
+            reason: format!("{deferred} steps deferred (limit {limit})"),
+        },
+        RunOutcome::Interrupted => LifecycleRoute::Interrupted,
+    }
+}
+
+pub fn record_phase_issue_route(
+    orrery_dir: &Path,
+    outcome: &RunOutcome,
+) -> Result<(LifecycleRoute, LifecycleState)> {
+    let route = route_run_outcome(outcome);
+    let mut state = load_lifecycle_state(orrery_dir)?;
+    if let LifecycleRoute::PhaseIssue { ref reason, .. } = route {
+        state.stage = LifecycleStage::NeedsPhaseIssue;
+        state.last_issue_reason = Some(reason.clone());
+        state.updated_at = now_rfc3339();
+        save_lifecycle_state(orrery_dir, &state)?;
+    }
+    Ok((route, state))
+}
+
+pub fn resume_phase_issue(
+    orrery_dir: &Path,
+    model: &str,
+    policy: RoleTierPolicy,
+) -> Result<LifecycleState> {
+    let check = validate_role_tier(LifecycleRole::PhaseIssue, model, policy);
+    if !check.allowed {
+        return Err(Error::Validation {
+            field: "lifecycle.role_tier".into(),
+            message: check.reason,
+        });
+    }
+
+    let mut state = load_lifecycle_state(orrery_dir)?;
+    if state.stage != LifecycleStage::NeedsPhaseIssue {
+        return Err(Error::Validation {
+            field: "lifecycle.stage".into(),
+            message: format!(
+                "cannot resume phase-issue in stage {:?}; expected NeedsPhaseIssue",
+                state.stage
+            ),
+        });
+    }
+
+    state.stage = LifecycleStage::Staged;
+    state.last_issue_reason = None;
+    state.updated_at = now_rfc3339();
+    save_lifecycle_state(orrery_dir, &state)?;
+    Ok(state)
+}
+
+fn validate_lint_and_audit(lint: &LintReport, audit: &RktbAuditReport) -> Result<()> {
+    if !lint.is_ok() {
+        let summary = lint
+            .diagnostics
+            .iter()
+            .take(5)
+            .map(|d| format!("[{}] {}", d.code, d.message))
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(Error::Validation {
+            field: "lifecycle.lint".into(),
+            message: format!(
+                "plan contract lint failed with {} diagnostic(s): {summary}",
+                lint.diagnostics.len()
+            ),
+        });
+    }
+    if !audit.passed {
+        return Err(Error::Validation {
+            field: "lifecycle.rktb_audit".into(),
+            message: format!(
+                "rktb audit failed (exit {}, errors={}, hierarchy_drift={})",
+                audit.exit_code, audit.has_errors, audit.has_hierarchy_drift
+            ),
+        });
+    }
+    Ok(())
+}
+
+pub fn prepare_gate1(
+    repo_root: &Path,
+    orrery_dir: &Path,
+    plan_path: &Path,
+    runner: &dyn CommandRunner,
+) -> Result<(LintReport, RktbAuditReport, LifecycleState)> {
+    let lint = lint_plan_contract(repo_root, plan_path)?;
+    let audit = run_rktb_audit(repo_root, runner)?;
+    validate_lint_and_audit(&lint, &audit)?;
+
+    let mut state = load_lifecycle_state(orrery_dir)?;
+    state.phase_id = lint.phase_id.clone().unwrap_or_default();
+    state.drops = lint.drops.clone();
+    state.stage = LifecycleStage::Gate1AwaitingApproval;
+    state.gate1_approved = false;
+    state.gate1_rejection = None;
+    state.updated_at = now_rfc3339();
+    save_lifecycle_state(orrery_dir, &state)?;
+    Ok((lint, audit, state))
+}
+
+pub fn approve_gate1(orrery_dir: &Path) -> Result<LifecycleState> {
+    let mut state = load_lifecycle_state(orrery_dir)?;
+    if state.stage != LifecycleStage::Gate1AwaitingApproval {
+        return Err(Error::Validation {
+            field: "lifecycle.stage".into(),
+            message: format!(
+                "cannot approve Gate 1 in stage {:?}; expected Gate1AwaitingApproval",
+                state.stage
+            ),
+        });
+    }
+    state.gate1_approved = true;
+    state.gate1_rejection = None;
+    state.updated_at = now_rfc3339();
+    save_lifecycle_state(orrery_dir, &state)?;
+    Ok(state)
+}
+
+pub fn reject_gate1(orrery_dir: &Path, reason: &str) -> Result<LifecycleState> {
+    let trimmed = reason.trim();
+    if trimmed.is_empty() {
+        return Err(Error::Validation {
+            field: "lifecycle.gate1_rejection".into(),
+            message: "Gate 1 rejection reason must not be empty".into(),
+        });
+    }
+    let mut state = load_lifecycle_state(orrery_dir)?;
+    state.gate1_approved = false;
+    state.gate1_rejection = Some(trimmed.to_string());
+    state.stage = LifecycleStage::PlanDrafted;
+    state.updated_at = now_rfc3339();
+    save_lifecycle_state(orrery_dir, &state)?;
+    Ok(state)
+}
+
+pub fn stage_phase(
+    repo_root: &Path,
+    orrery_dir: &Path,
+    plan_path: &Path,
+    step_marker: &str,
+    runner: &dyn CommandRunner,
+) -> Result<StageReport> {
+    let mut state = load_lifecycle_state(orrery_dir)?;
+    if !state.gate1_approved {
+        return Err(Error::Validation {
+            field: "lifecycle.gate1_approved".into(),
+            message: "Gate 1 approval is required before staging a phase".into(),
+        });
+    }
+
+    let lint = lint_plan_contract(repo_root, plan_path)?;
+    let audit = run_rktb_audit(repo_root, runner)?;
+    validate_lint_and_audit(&lint, &audit)?;
+
+    let max_deferred_steps = lint.max_deferred_limit();
+    let repo_root_str = repo_root.to_string_lossy().into_owned();
+    let plan_path_str = plan_path.to_string_lossy().into_owned();
+
+    let staging_commands: [(&str, Vec<String>); 4] = [
+        (
+            "neb",
+            vec![
+                "--root".to_string(),
+                repo_root_str,
+                "plan".to_string(),
+                "import".to_string(),
+                plan_path_str.clone(),
+                "--write".to_string(),
+            ],
+        ),
+        ("scripts/phased-step.sh", vec!["new-phase".to_string()]),
+        (
+            "orrery",
+            vec![
+                "ingest".to_string(),
+                plan_path_str,
+                "--marker".to_string(),
+                step_marker.to_string(),
+            ],
+        ),
+        (
+            "orrery",
+            vec![
+                "config".to_string(),
+                "set".to_string(),
+                "limits.max_deferred_steps".to_string(),
+                max_deferred_steps.to_string(),
+            ],
+        ),
+    ];
+
+    let mut commands_run = Vec::with_capacity(staging_commands.len());
+    for (program, args) in &staging_commands {
+        let cmd_str = format_command(program, args);
+        let out = runner.run(program, args, repo_root)?;
+        if out.status_code != 0 {
+            return Err(Error::Engine {
+                step_number: 0,
+                message: format!(
+                    "staging command `{cmd_str}` failed with exit code {}: {}",
+                    out.status_code,
+                    command_error_detail(&out)
+                ),
+            });
+        }
+        commands_run.push(cmd_str);
+    }
+
+    let phase_id = lint.phase_id.unwrap_or_else(|| state.phase_id.clone());
+    state.phase_id = phase_id.clone();
+    state.stage = LifecycleStage::Staged;
+    state.updated_at = now_rfc3339();
+    save_lifecycle_state(orrery_dir, &state)?;
+
+    Ok(StageReport {
+        phase_id,
+        commands_run,
+        max_deferred_steps,
+    })
+}
+
+pub fn compute_blind_seal(review_markdown: &str) -> Result<String> {
+    let bytes = review_markdown.as_bytes();
+    let mut offset = 0usize;
+    let mut marker_offsets = Vec::new();
+
+    while offset <= bytes.len() {
+        let line_end = bytes[offset..]
+            .iter()
+            .position(|&b| b == b'\n')
+            .map(|rel| offset + rel)
+            .unwrap_or(bytes.len());
+        let line = &review_markdown[offset..line_end];
+        if line.trim() == BLIND_SEAL_MARKER {
+            marker_offsets.push(offset);
+        }
+        if line_end == bytes.len() {
+            break;
+        }
+        offset = line_end + 1;
+    }
+
+    match marker_offsets.as_slice() {
+        [] => Err(Error::Validation {
+            field: "lifecycle.blind_seal".into(),
+            message: format!("review markdown is missing required marker '{BLIND_SEAL_MARKER}'"),
+        }),
+        [pos] => Ok(sha256_hex(&bytes[..*pos])),
+        many => Err(Error::Validation {
+            field: "lifecycle.blind_seal".into(),
+            message: format!(
+                "review markdown contains {} occurrences of '{BLIND_SEAL_MARKER}'; expected exactly 1",
+                many.len()
+            ),
+        }),
+    }
+}
+
+fn collect_tracker_files(
+    dir: &Path,
+    rel_prefix: &str,
+    canonical_tracker: &Path,
+    visited_dirs: &mut BTreeSet<PathBuf>,
+    out_files: &mut Vec<(String, PathBuf)>,
+) -> Result<()> {
+    let entries = fs::read_dir(dir).map_err(|source| Error::Io {
+        path: dir.to_path_buf(),
+        source,
+    })?;
+
+    for entry_res in entries {
+        let entry = entry_res.map_err(|source| Error::Io {
+            path: dir.to_path_buf(),
+            source,
+        })?;
+        let file_name = entry.file_name();
+        let name_str = file_name.to_string_lossy();
+        let rel_path = if rel_prefix.is_empty() {
+            name_str.into_owned()
+        } else {
+            format!("{rel_prefix}/{name_str}")
+        };
+
+        if rel_path == ".lock" {
+            continue;
+        }
+
+        let entry_path = entry.path();
+        let meta = fs::symlink_metadata(&entry_path).map_err(|source| Error::Io {
+            path: entry_path.clone(),
+            source,
+        })?;
+
+        let resolved_path = if meta.file_type().is_symlink() {
+            let canonical = fs::canonicalize(&entry_path).map_err(|_| Error::PathTraversal {
+                path: entry_path.clone(),
+            })?;
+            if !canonical.starts_with(canonical_tracker) {
+                return Err(Error::PathTraversal { path: entry_path });
+            }
+            canonical
+        } else {
+            entry_path.clone()
+        };
+
+        let target_meta = fs::metadata(&resolved_path).map_err(|source| Error::Io {
+            path: resolved_path.clone(),
+            source,
+        })?;
+
+        if target_meta.is_dir() {
+            let canonical_dir = fs::canonicalize(&resolved_path).map_err(|source| Error::Io {
+                path: resolved_path.clone(),
+                source,
+            })?;
+            if !canonical_dir.starts_with(canonical_tracker) {
+                return Err(Error::PathTraversal { path: entry_path });
+            }
+            if visited_dirs.insert(canonical_dir) {
+                collect_tracker_files(
+                    &resolved_path,
+                    &rel_path,
+                    canonical_tracker,
+                    visited_dirs,
+                    out_files,
+                )?;
+            }
+        } else if target_meta.is_file() {
+            out_files.push((rel_path, resolved_path));
+        }
+    }
+
+    Ok(())
+}
+
+pub fn snapshot_tracker_tree(repo_root: &Path) -> Result<String> {
+    let tracker_dir = repo_root.join(".tracker");
+    match fs::symlink_metadata(&tracker_dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() {
+                let canonical_tracker =
+                    fs::canonicalize(&tracker_dir).map_err(|_| Error::PathTraversal {
+                        path: tracker_dir.clone(),
+                    })?;
+                if let Ok(canonical_root) = fs::canonicalize(repo_root)
+                    && !canonical_tracker.starts_with(&canonical_root)
+                {
+                    return Err(Error::PathTraversal { path: tracker_dir });
+                }
+            }
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            return Ok(sha256_hex(b""));
+        }
+        Err(source) => {
+            return Err(Error::Io {
+                path: tracker_dir,
+                source,
+            });
+        }
+    }
+
+    if !tracker_dir.is_dir() {
+        return Ok(sha256_hex(b""));
+    }
+
+    let canonical_tracker = fs::canonicalize(&tracker_dir).map_err(|source| Error::Io {
+        path: tracker_dir.clone(),
+        source,
+    })?;
+
+    let mut visited_dirs = BTreeSet::new();
+    visited_dirs.insert(canonical_tracker.clone());
+    let mut files = Vec::new();
+    collect_tracker_files(
+        &canonical_tracker,
+        "",
+        &canonical_tracker,
+        &mut visited_dirs,
+        &mut files,
+    )?;
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut hasher = Sha256::new();
+    for (rel_path, full_path) in files {
+        let bytes = fs::read(&full_path).map_err(|source| Error::Io {
+            path: full_path,
+            source,
+        })?;
+        hasher.update(rel_path.as_bytes());
+        hasher.update(b"\0");
+        hasher.update(bytes.len().to_string().as_bytes());
+        hasher.update(b"\0");
+        hasher.update(&bytes);
+        hasher.update(b"\n");
+    }
+
+    let digest = hasher.finalize();
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn parse_disposition_token(raw: &str) -> Option<FindingDisposition> {
+    let lower = raw.trim().to_ascii_lowercase();
+    if lower.contains("[next-phase]")
+        || lower.contains("next-phase")
+        || lower.contains("next_phase")
+    {
+        Some(FindingDisposition::NextPhase)
+    } else if lower.contains("[backlog]") || lower.contains("backlog") {
+        Some(FindingDisposition::Backlog)
+    } else if lower.contains("[drop]") || lower.contains("drop") {
+        Some(FindingDisposition::Drop)
+    } else {
+        None
+    }
+}
+
+fn parse_card_heading(line: &str) -> Option<(String, String)> {
+    let rest = line.trim().strip_prefix("### Card ")?;
+    let (num_part, title_part) = rest
+        .split_once(" — ")
+        .or_else(|| rest.split_once(" - "))
+        .or_else(|| rest.split_once('—'))?;
+    let digits = num_part.trim();
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let title = title_part.trim();
+    if title.is_empty() {
+        return None;
+    }
+    Some((format!("card-{digits}"), title.to_string()))
+}
+
+pub fn parse_finding_triage_cards(review_markdown: &str) -> Vec<TriageFinding> {
+    let normalized = review_markdown.replace("\r\n", "\n");
+    let mut in_triage_section = false;
+    let mut findings: Vec<TriageFinding> = Vec::new();
+    let mut current: Option<TriageFinding> = None;
+
+    for line in normalized.split('\n') {
+        let trimmed = line.trim();
+        if trimmed.starts_with("## ") && !trimmed.starts_with("### ") {
+            if let Some(card) = current.take() {
+                findings.push(card);
+            }
+            let heading = trimmed.trim_start_matches('#').trim();
+            in_triage_section = heading.eq_ignore_ascii_case("Finding Triage Cards");
+            continue;
+        }
+
+        if !in_triage_section {
+            continue;
+        }
+
+        if let Some((card_id, title)) = parse_card_heading(trimmed) {
+            if let Some(card) = current.take() {
+                findings.push(card);
+            }
+            current = Some(TriageFinding {
+                card_id,
+                title,
+                class: String::new(),
+                location: String::new(),
+                recommended: FindingDisposition::Backlog,
+                decision: None,
+            });
+            continue;
+        }
+
+        if let Some(ref mut card) = current {
+            let bullet = trimmed
+                .strip_prefix("- ")
+                .or_else(|| trimmed.strip_prefix("* "))
+                .unwrap_or(trimmed)
+                .trim();
+            if let Some(rest) = bullet.strip_prefix("**Class:**") {
+                card.class = strip_wrapping_backticks(rest).to_string();
+            } else if let Some(rest) = bullet.strip_prefix("**Location:**") {
+                card.location = strip_wrapping_backticks(rest).to_string();
+            } else if let Some(rest) = bullet
+                .strip_prefix("**Recommended disposition:**")
+                .or_else(|| bullet.strip_prefix("**Recommended Disposition:**"))
+                && let Some(disp) = parse_disposition_token(rest)
+            {
+                card.recommended = disp;
+            }
+        }
+    }
+
+    if let Some(card) = current.take() {
+        findings.push(card);
+    }
+
+    findings
+}
+
+pub fn execute_review_blind(
+    repo_root: &Path,
+    orrery_dir: &Path,
+    review_path: &Path,
+    reviewer_model: &str,
+    policy: RoleTierPolicy,
+    review_cmd: (&str, &[String]),
+    runner: &dyn CommandRunner,
+) -> Result<BlindSealRecord> {
+    let check = validate_role_tier(LifecycleRole::PhaseReview, reviewer_model, policy);
+    if !check.allowed {
+        return Err(Error::Validation {
+            field: "lifecycle.role_tier".into(),
+            message: check.reason,
+        });
+    }
+
+    let tracker_before = snapshot_tracker_tree(repo_root)?;
+    let mut state = load_lifecycle_state(orrery_dir)?;
+    state.stage = LifecycleStage::ReviewBlindRunning;
+    state.updated_at = now_rfc3339();
+    save_lifecycle_state(orrery_dir, &state)?;
+
+    let out = runner.run(review_cmd.0, review_cmd.1, repo_root)?;
+    if out.status_code != 0 {
+        return Err(Error::Engine {
+            step_number: 0,
+            message: format!(
+                "blind review command `{}` failed with exit code {}: {}",
+                format_command(review_cmd.0, review_cmd.1),
+                out.status_code,
+                command_error_detail(&out)
+            ),
+        });
+    }
+
+    let tracker_after = snapshot_tracker_tree(repo_root)?;
+    if tracker_after != tracker_before {
+        return Err(Error::Security {
+            message: "pre-Gate-2 .tracker/ mutation detected during ReviewBlind".into(),
+        });
+    }
+
+    let raw = fs::read_to_string(review_path).map_err(|source| Error::Io {
+        path: review_path.to_path_buf(),
+        source,
+    })?;
+    let seal_sha256 = compute_blind_seal(&raw)?;
+
+    let record = BlindSealRecord {
+        review_path: review_path.to_path_buf(),
+        seal_sha256,
+        tracker_sha256: tracker_before,
+        sealed_at: now_rfc3339(),
+        verified: true,
+    };
+
+    state.blind_seal = Some(record.clone());
+    state.stage = LifecycleStage::ReviewBlindSealed;
+    state.updated_at = now_rfc3339();
+    save_lifecycle_state(orrery_dir, &state)?;
+
+    Ok(record)
+}
+
+pub fn execute_review_contract(
+    repo_root: &Path,
+    orrery_dir: &Path,
+    reviewer_model: &str,
+    policy: RoleTierPolicy,
+    contract_cmd: (&str, &[String]),
+    runner: &dyn CommandRunner,
+) -> Result<LifecycleState> {
+    let mut state = load_lifecycle_state(orrery_dir)?;
+    let Some(seal) = state.blind_seal.clone() else {
+        return Err(Error::Validation {
+            field: "lifecycle.blind_seal".into(),
+            message: "ReviewContract requires an existing blind seal from ReviewBlind".into(),
+        });
+    };
+    if state.stage != LifecycleStage::ReviewBlindSealed {
+        return Err(Error::Validation {
+            field: "lifecycle.stage".into(),
+            message: format!(
+                "ReviewContract requires ReviewBlindSealed stage, found {:?}",
+                state.stage
+            ),
+        });
+    }
+
+    let check = validate_role_tier(LifecycleRole::PhaseReview, reviewer_model, policy);
+    if !check.allowed {
+        return Err(Error::Validation {
+            field: "lifecycle.role_tier".into(),
+            message: check.reason,
+        });
+    }
+
+    let before_md = fs::read_to_string(&seal.review_path).map_err(|source| Error::Io {
+        path: seal.review_path.clone(),
+        source,
+    })?;
+    let before_seal = compute_blind_seal(&before_md)?;
+    if before_seal != seal.seal_sha256 {
+        if let Some(ref mut s) = state.blind_seal {
+            s.verified = false;
+        }
+        state.updated_at = now_rfc3339();
+        save_lifecycle_state(orrery_dir, &state)?;
+        return Err(Error::Security {
+            message: "blind seal SHA-256 mismatch before ReviewContract".into(),
+        });
+    }
+
+    let tracker_before = snapshot_tracker_tree(repo_root)?;
+    if tracker_before != seal.tracker_sha256 {
+        if let Some(ref mut s) = state.blind_seal {
+            s.verified = false;
+        }
+        state.updated_at = now_rfc3339();
+        save_lifecycle_state(orrery_dir, &state)?;
+        return Err(Error::Security {
+            message: "pre-Gate-2 .tracker/ mutation detected before ReviewContract".into(),
+        });
+    }
+
+    state.stage = LifecycleStage::ReviewContractRunning;
+    state.updated_at = now_rfc3339();
+    save_lifecycle_state(orrery_dir, &state)?;
+
+    let out = runner.run(contract_cmd.0, contract_cmd.1, repo_root)?;
+    if out.status_code != 0 {
+        return Err(Error::Engine {
+            step_number: 0,
+            message: format!(
+                "contract review command `{}` failed with exit code {}: {}",
+                format_command(contract_cmd.0, contract_cmd.1),
+                out.status_code,
+                command_error_detail(&out)
+            ),
+        });
+    }
+
+    let after_md = fs::read_to_string(&seal.review_path).map_err(|source| Error::Io {
+        path: seal.review_path.clone(),
+        source,
+    })?;
+    let after_seal = compute_blind_seal(&after_md)?;
+    if after_seal != seal.seal_sha256 {
+        if let Some(ref mut s) = state.blind_seal {
+            s.verified = false;
+        }
+        state.updated_at = now_rfc3339();
+        save_lifecycle_state(orrery_dir, &state)?;
+        return Err(Error::Security {
+            message: "blind seal SHA-256 mismatch after ReviewContract".into(),
+        });
+    }
+
+    let tracker_after = snapshot_tracker_tree(repo_root)?;
+    if tracker_after != seal.tracker_sha256 {
+        if let Some(ref mut s) = state.blind_seal {
+            s.verified = false;
+        }
+        state.updated_at = now_rfc3339();
+        save_lifecycle_state(orrery_dir, &state)?;
+        return Err(Error::Security {
+            message: "pre-Gate-2 .tracker/ mutation detected during ReviewContract".into(),
+        });
+    }
+
+    state.triage_findings = parse_finding_triage_cards(&after_md);
+    if let Some(ref mut s) = state.blind_seal {
+        s.verified = true;
+    }
+    state.stage = LifecycleStage::Gate2AwaitingTriage;
+    state.updated_at = now_rfc3339();
+    save_lifecycle_state(orrery_dir, &state)?;
+
+    Ok(state)
+}
+
+pub fn apply_gate2_triage(
+    repo_root: &Path,
+    orrery_dir: &Path,
+    decisions: &[FindingDecision],
+    runner: &dyn CommandRunner,
+) -> Result<TriageApplyReport> {
+    let mut state = load_lifecycle_state(orrery_dir)?;
+    if state.stage != LifecycleStage::Gate2AwaitingTriage {
+        return Err(Error::Validation {
+            field: "lifecycle.stage".into(),
+            message: format!(
+                "apply_gate2_triage requires Gate2AwaitingTriage stage, found {:?}",
+                state.stage
+            ),
+        });
+    }
+
+    let known_ids: BTreeSet<&str> = state
+        .triage_findings
+        .iter()
+        .map(|f| f.card_id.as_str())
+        .collect();
+
+    let mut decision_map: HashMap<&str, FindingDisposition> = HashMap::new();
+    for decision in decisions {
+        if !known_ids.contains(decision.card_id.as_str()) {
+            return Err(Error::Validation {
+                field: "lifecycle.triage_decisions".into(),
+                message: format!("unknown triage card_id '{}'", decision.card_id),
+            });
+        }
+        if decision_map
+            .insert(decision.card_id.as_str(), decision.disposition)
+            .is_some()
+        {
+            return Err(Error::Validation {
+                field: "lifecycle.triage_decisions".into(),
+                message: format!("duplicate triage decision for '{}'", decision.card_id),
+            });
+        }
+    }
+
+    for finding in &state.triage_findings {
+        if !decision_map.contains_key(finding.card_id.as_str()) {
+            return Err(Error::Validation {
+                field: "lifecycle.triage_decisions".into(),
+                message: format!("missing triage decision for '{}'", finding.card_id),
+            });
+        }
+    }
+
+    let repo_root_str = repo_root.to_string_lossy().into_owned();
+    let mut next_phase_count = 0usize;
+    let mut backlog_count = 0usize;
+    let mut dropped_count = 0usize;
+    let mut commands_run = Vec::new();
+
+    for finding in &mut state.triage_findings {
+        let Some(&disposition) = decision_map.get(finding.card_id.as_str()) else {
+            return Err(Error::Validation {
+                field: "lifecycle.triage_decisions".into(),
+                message: format!("missing triage decision for '{}'", finding.card_id),
+            });
+        };
+
+        match disposition {
+            FindingDisposition::NextPhase => {
+                let args = vec![
+                    "--root".to_string(),
+                    repo_root_str.clone(),
+                    "bug".to_string(),
+                    finding.title.clone(),
+                    "--status".to_string(),
+                    "pending".to_string(),
+                ];
+                let cmd_str = format_command("neb", &args);
+                let out = runner.run("neb", &args, repo_root)?;
+                if out.status_code != 0 {
+                    return Err(Error::Engine {
+                        step_number: 0,
+                        message: format!(
+                            "triage command `{cmd_str}` failed with exit code {}: {}",
+                            out.status_code,
+                            command_error_detail(&out)
+                        ),
+                    });
+                }
+                commands_run.push(cmd_str);
+                next_phase_count += 1;
+            }
+            FindingDisposition::Backlog => {
+                let args = vec![
+                    "--root".to_string(),
+                    repo_root_str.clone(),
+                    "bug".to_string(),
+                    finding.title.clone(),
+                    "--phase".to_string(),
+                    "backlog".to_string(),
+                    "--status".to_string(),
+                    "pending".to_string(),
+                ];
+                let cmd_str = format_command("neb", &args);
+                let out = runner.run("neb", &args, repo_root)?;
+                if out.status_code != 0 {
+                    return Err(Error::Engine {
+                        step_number: 0,
+                        message: format!(
+                            "triage command `{cmd_str}` failed with exit code {}: {}",
+                            out.status_code,
+                            command_error_detail(&out)
+                        ),
+                    });
+                }
+                commands_run.push(cmd_str);
+                backlog_count += 1;
+            }
+            FindingDisposition::Drop => {
+                dropped_count += 1;
+            }
+        }
+
+        finding.decision = Some(disposition);
+    }
+
+    if repo_root.join(".rocket").is_dir() {
+        let args = vec!["--path".to_string(), repo_root_str, "pull".to_string()];
+        let cmd_str = format_command("rktb", &args);
+        let out = runner.run("rktb", &args, repo_root)?;
+        if out.status_code != 0 {
+            return Err(Error::Engine {
+                step_number: 0,
+                message: format!(
+                    "triage command `{cmd_str}` failed with exit code {}: {}",
+                    out.status_code,
+                    command_error_detail(&out)
+                ),
+            });
+        }
+        commands_run.push(cmd_str);
+    }
+
+    state.stage = LifecycleStage::Complete;
+    state.updated_at = now_rfc3339();
+    save_lifecycle_state(orrery_dir, &state)?;
+
+    Ok(TriageApplyReport {
+        next_phase_count,
+        backlog_count,
+        dropped_count,
+        commands_run,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1506,5 +2607,602 @@ Halt immediately after POST_GATE exits 0.
         assert!(!drift_report.has_errors);
         assert!(drift_report.has_hierarchy_drift);
         assert_eq!(drift_report.exit_code, 0);
+    }
+
+    type RunnerCallback =
+        Box<dyn Fn(&str, &[String], &Path) -> Result<CommandOutput> + Send + Sync>;
+
+    struct FnRunner {
+        calls: Mutex<Vec<(String, Vec<String>)>>,
+        handler: RunnerCallback,
+    }
+
+    impl FnRunner {
+        fn new(
+            handler: impl Fn(&str, &[String], &Path) -> Result<CommandOutput> + Send + Sync + 'static,
+        ) -> Self {
+            Self {
+                calls: Mutex::new(Vec::new()),
+                handler: Box::new(handler),
+            }
+        }
+
+        fn recorded_calls(&self) -> Vec<(String, Vec<String>)> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+
+    impl CommandRunner for FnRunner {
+        fn run(&self, program: &str, args: &[String], cwd: &Path) -> Result<CommandOutput> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push((program.to_string(), args.to_vec()));
+            (self.handler)(program, args, cwd)
+        }
+    }
+
+    #[test]
+    fn gate1_and_stage_phase_enforce_order_and_approval() {
+        let dir = TempDir::new().unwrap();
+        let repo_root = dir.path();
+        let orrery_dir = repo_root.join(".orrery");
+        write_file(repo_root, "src/lib.rs", "// existing\n");
+        let plan_path = repo_root.join("STEPPED_IMPLEMENTATION_PLAN.md");
+        std::fs::write(&plan_path, valid_plan_markdown()).unwrap();
+
+        let runner = MockRunner::new(0, "ok", "");
+
+        // 1. stage_phase rejects unapproved Gate 1 with zero commands run.
+        let err =
+            stage_phase(repo_root, &orrery_dir, &plan_path, "### STEP ", &runner).unwrap_err();
+        assert!(matches!(
+            err,
+            Error::Validation { ref field, .. } if field == "lifecycle.gate1_approved"
+        ));
+        assert!(runner.recorded_calls().is_empty());
+
+        // 2. prepare_gate1 transitions to Gate1AwaitingApproval and records drops.
+        let (lint, audit, state) =
+            prepare_gate1(repo_root, &orrery_dir, &plan_path, &runner).unwrap();
+        assert!(lint.is_ok());
+        assert!(audit.skipped && audit.passed);
+        assert_eq!(state.stage, LifecycleStage::Gate1AwaitingApproval);
+        assert!(!state.gate1_approved);
+        assert_eq!(state.phase_id, "AK");
+        assert_eq!(state.drops.len(), 2);
+
+        // 3. reject_gate1 requires non-empty reason and returns to PlanDrafted.
+        assert!(matches!(
+            reject_gate1(&orrery_dir, "   ").unwrap_err(),
+            Error::Validation { ref field, .. } if field == "lifecycle.gate1_rejection"
+        ));
+        let rejected = reject_gate1(&orrery_dir, "fix drops list").unwrap();
+        assert_eq!(rejected.stage, LifecycleStage::PlanDrafted);
+        assert!(!rejected.gate1_approved);
+        assert_eq!(rejected.gate1_rejection.as_deref(), Some("fix drops list"));
+
+        // 4. Re-prepare -> approve_gate1 -> stage_phase runs exact 4-command sequence.
+        prepare_gate1(repo_root, &orrery_dir, &plan_path, &runner).unwrap();
+        let approved = approve_gate1(&orrery_dir).unwrap();
+        assert!(approved.gate1_approved);
+        assert_eq!(approved.stage, LifecycleStage::Gate1AwaitingApproval);
+
+        let stage_runner = MockRunner::new(0, "ok", "");
+        let report = stage_phase(
+            repo_root,
+            &orrery_dir,
+            &plan_path,
+            "### STEP ",
+            &stage_runner,
+        )
+        .unwrap();
+        assert_eq!(report.phase_id, "AK");
+        assert_eq!(report.max_deferred_steps, 2);
+        assert_eq!(report.commands_run.len(), 4);
+
+        let calls = stage_runner.recorded_calls();
+        assert_eq!(calls.len(), 4);
+        assert_eq!(calls[0].0, "neb");
+        assert_eq!(
+            calls[0].1,
+            vec![
+                "--root".to_string(),
+                repo_root.to_string_lossy().into_owned(),
+                "plan".to_string(),
+                "import".to_string(),
+                plan_path.to_string_lossy().into_owned(),
+                "--write".to_string(),
+            ]
+        );
+        assert_eq!(calls[1].0, "scripts/phased-step.sh");
+        assert_eq!(calls[1].1, vec!["new-phase".to_string()]);
+        assert_eq!(calls[2].0, "orrery");
+        assert_eq!(
+            calls[2].1,
+            vec![
+                "ingest".to_string(),
+                plan_path.to_string_lossy().into_owned(),
+                "--marker".to_string(),
+                "### STEP ".to_string(),
+            ]
+        );
+        assert_eq!(calls[3].0, "orrery");
+        assert_eq!(
+            calls[3].1,
+            vec![
+                "config".to_string(),
+                "set".to_string(),
+                "limits.max_deferred_steps".to_string(),
+                "2".to_string(),
+            ]
+        );
+
+        let persisted = load_lifecycle_state(&orrery_dir).unwrap();
+        assert_eq!(persisted.stage, LifecycleStage::Staged);
+        assert_eq!(persisted.phase_id, "AK");
+    }
+
+    #[test]
+    fn exit_code_and_phase_issue_routing_disambiguates_outcomes() {
+        let dir = TempDir::new().unwrap();
+        let orrery_dir = dir.path().join(".orrery");
+
+        // Completed & NoPendingSteps -> 0 / ProceedToReview
+        let completed = RunOutcome::Completed { steps_passed: 3 };
+        assert_eq!(exit_code_for_outcome(&completed), 0);
+        assert_eq!(
+            route_run_outcome(&completed),
+            LifecycleRoute::ProceedToReview
+        );
+
+        let no_pending = RunOutcome::NoPendingSteps;
+        assert_eq!(exit_code_for_outcome(&no_pending), 0);
+        assert_eq!(
+            route_run_outcome(&no_pending),
+            LifecycleRoute::ProceedToReview
+        );
+
+        // AwaitingOperator -> 3 / OperatorDecision
+        let awaiting = RunOutcome::AwaitingOperator {
+            step_number: 2,
+            reason: "needs sign-off".into(),
+        };
+        assert_eq!(exit_code_for_outcome(&awaiting), 3);
+        assert_eq!(
+            route_run_outcome(&awaiting),
+            LifecycleRoute::OperatorDecision {
+                step_number: 2,
+                reason: "needs sign-off".into(),
+            }
+        );
+
+        // Deferred -> 4 / PhaseIssue(gemini-4-neon-high)
+        let deferred = RunOutcome::Deferred {
+            step_number: 4,
+            reason: "post_gate failed twice".into(),
+        };
+        assert_eq!(exit_code_for_outcome(&deferred), 4);
+        assert_eq!(
+            route_run_outcome(&deferred),
+            LifecycleRoute::PhaseIssue {
+                exit_code: 4,
+                recommended_model: DEFAULT_PLAN_REVIEW_MODEL.to_string(),
+                reason: "step 4 deferred: post_gate failed twice".into(),
+            }
+        );
+
+        // DeferLimitReached -> 5 / PhaseIssue(gemini-4-neon-high)
+        let defer_limit = RunOutcome::DeferLimitReached {
+            deferred: 2,
+            limit: 2,
+        };
+        assert_eq!(exit_code_for_outcome(&defer_limit), 5);
+        assert_eq!(
+            route_run_outcome(&defer_limit),
+            LifecycleRoute::PhaseIssue {
+                exit_code: 5,
+                recommended_model: DEFAULT_PLAN_REVIEW_MODEL.to_string(),
+                reason: "2 steps deferred (limit 2)".into(),
+            }
+        );
+
+        // Interrupted -> 130 / Interrupted
+        let interrupted = RunOutcome::Interrupted;
+        assert_eq!(exit_code_for_outcome(&interrupted), 130);
+        assert_eq!(route_run_outcome(&interrupted), LifecycleRoute::Interrupted);
+
+        // record_phase_issue_route persists NeedsPhaseIssue and last_issue_reason.
+        let (route, state) = record_phase_issue_route(&orrery_dir, &deferred).unwrap();
+        assert!(matches!(
+            route,
+            LifecycleRoute::PhaseIssue { exit_code: 4, .. }
+        ));
+        assert_eq!(state.stage, LifecycleStage::NeedsPhaseIssue);
+        assert_eq!(
+            state.last_issue_reason.as_deref(),
+            Some("step 4 deferred: post_gate failed twice")
+        );
+
+        let reloaded = load_lifecycle_state(&orrery_dir).unwrap();
+        assert_eq!(reloaded.stage, LifecycleStage::NeedsPhaseIssue);
+        assert_eq!(reloaded.last_issue_reason, state.last_issue_reason);
+
+        // resume_phase_issue rejects weak model, succeeds on NeonHigh and clears last_issue_reason.
+        assert!(matches!(
+            resume_phase_issue(&orrery_dir, "gemini-flash", RoleTierPolicy::default()).unwrap_err(),
+            Error::Validation { ref field, .. } if field == "lifecycle.role_tier"
+        ));
+        let resumed = resume_phase_issue(
+            &orrery_dir,
+            DEFAULT_PLAN_REVIEW_MODEL,
+            RoleTierPolicy::default(),
+        )
+        .unwrap();
+        assert_eq!(resumed.stage, LifecycleStage::Staged);
+        assert_eq!(resumed.last_issue_reason, None);
+    }
+
+    #[test]
+    fn blind_seal_detects_tampering_and_pre_gate2_tracker_mutation() {
+        let dir = TempDir::new().unwrap();
+        let repo_root = dir.path();
+        let orrery_dir = repo_root.join(".orrery");
+        let review_path = default_review_path(repo_root, "AK");
+
+        // Seed .tracker/ with a tracked file and a .lock file (ignored by snapshot).
+        write_file(repo_root, ".tracker/item.toml", "id = \"TASK-1\"\n");
+        write_file(repo_root, ".tracker/.lock", "pid=1\n");
+
+        let blind_markdown = format!(
+            "# Phase AK Review\n\n## Independent Findings\n- Finding 1: missing check\n\n{BLIND_SEAL_MARKER}\n"
+        );
+        let contract_appendix = "\n## Contract Pass\n- Verified STEP 251\n\n## Finding Triage Cards\n\n### Card 1 — Missing timeout check\n- **Class:** bug\n- **Location:** `crates/orrery-core/src/lifecycle.rs:42`\n- **Recommended disposition:** [next-phase]\n\n### Card 2 — Cleanup naming\n- **Class:** style\n- **Location:** `crates/orrery-core/src/lifecycle.rs:90`\n- **Recommended disposition:** [backlog]\n";
+
+        // (a) Clean two-process ReviewBlind -> ReviewContract reaches Gate2AwaitingTriage with verified == true.
+        let review_path_for_blind = review_path.clone();
+        let blind_md_for_runner = blind_markdown.clone();
+        let blind_runner = FnRunner::new(move |_prog, _args, _cwd| {
+            if let Some(parent) = review_path_for_blind.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(&review_path_for_blind, &blind_md_for_runner).unwrap();
+            Ok(CommandOutput {
+                status_code: 0,
+                stdout: "blind ok".into(),
+                stderr: String::new(),
+            })
+        });
+
+        let seal = execute_review_blind(
+            repo_root,
+            &orrery_dir,
+            &review_path,
+            DEFAULT_PLAN_REVIEW_MODEL,
+            RoleTierPolicy::default(),
+            ("agy-blind", &[]),
+            &blind_runner,
+        )
+        .unwrap();
+        assert_eq!(blind_runner.recorded_calls().len(), 1);
+        assert!(seal.verified);
+        assert_eq!(seal.review_path, review_path);
+        assert_eq!(
+            seal.seal_sha256,
+            compute_blind_seal(&blind_markdown).unwrap()
+        );
+
+        // Touching .tracker/.lock must not break snapshot integrity.
+        write_file(repo_root, ".tracker/.lock", "pid=999\n");
+
+        let review_path_for_contract = review_path.clone();
+        let appendix_for_runner = contract_appendix.to_string();
+        let contract_runner = FnRunner::new(move |_prog, _args, _cwd| {
+            let mut content = std::fs::read_to_string(&review_path_for_contract).unwrap();
+            content.push_str(&appendix_for_runner);
+            std::fs::write(&review_path_for_contract, content).unwrap();
+            Ok(CommandOutput {
+                status_code: 0,
+                stdout: "contract ok".into(),
+                stderr: String::new(),
+            })
+        });
+
+        let state = execute_review_contract(
+            repo_root,
+            &orrery_dir,
+            DEFAULT_PLAN_REVIEW_MODEL,
+            RoleTierPolicy::default(),
+            ("agy-contract", &[]),
+            &contract_runner,
+        )
+        .unwrap();
+        assert_eq!(contract_runner.recorded_calls().len(), 1);
+        assert_eq!(state.stage, LifecycleStage::Gate2AwaitingTriage);
+        assert!(state.blind_seal.as_ref().unwrap().verified);
+        assert_eq!(state.triage_findings.len(), 2);
+        assert_eq!(state.triage_findings[0].card_id, "card-1");
+        assert_eq!(
+            state.triage_findings[0].recommended,
+            FindingDisposition::NextPhase
+        );
+        assert_eq!(state.triage_findings[1].card_id, "card-2");
+        assert_eq!(
+            state.triage_findings[1].recommended,
+            FindingDisposition::Backlog
+        );
+
+        // (b) Modifying a byte above BLIND_SEAL_MARKER during ReviewContract aborts with Error::Security and marks verified == false.
+        let dir_tamper = TempDir::new().unwrap();
+        let root_t = dir_tamper.path();
+        let orrery_t = root_t.join(".orrery");
+        let review_t = default_review_path(root_t, "AK");
+        write_file(root_t, ".tracker/item.toml", "id = \"TASK-1\"\n");
+        std::fs::create_dir_all(review_t.parent().unwrap()).unwrap();
+        std::fs::write(&review_t, &blind_markdown).unwrap();
+
+        let noop_runner = MockRunner::new(0, "ok", "");
+        execute_review_blind(
+            root_t,
+            &orrery_t,
+            &review_t,
+            DEFAULT_PLAN_REVIEW_MODEL,
+            RoleTierPolicy::default(),
+            ("agy-blind", &[]),
+            &noop_runner,
+        )
+        .unwrap();
+
+        let review_t_clone = review_t.clone();
+        let tamper_runner = FnRunner::new(move |_prog, _args, _cwd| {
+            let content = std::fs::read_to_string(&review_t_clone).unwrap();
+            let tampered = content.replacen("Finding 1", "Finding X", 1);
+            std::fs::write(&review_t_clone, tampered).unwrap();
+            Ok(CommandOutput {
+                status_code: 0,
+                stdout: "tampered".into(),
+                stderr: String::new(),
+            })
+        });
+
+        let tamper_err = execute_review_contract(
+            root_t,
+            &orrery_t,
+            DEFAULT_PLAN_REVIEW_MODEL,
+            RoleTierPolicy::default(),
+            ("agy-contract", &[]),
+            &tamper_runner,
+        )
+        .unwrap_err();
+        assert!(matches!(tamper_err, Error::Security { .. }));
+        let tampered_state = load_lifecycle_state(&orrery_t).unwrap();
+        assert!(!tampered_state.blind_seal.as_ref().unwrap().verified);
+
+        // (c1) Mutating .tracker/ during ReviewBlind aborts with Error::Security.
+        let dir_mut_blind = TempDir::new().unwrap();
+        let root_mb = dir_mut_blind.path();
+        let orrery_mb = root_mb.join(".orrery");
+        let review_mb = default_review_path(root_mb, "AK");
+        write_file(root_mb, ".tracker/item.toml", "status = \"pending\"\n");
+        std::fs::create_dir_all(review_mb.parent().unwrap()).unwrap();
+        std::fs::write(&review_mb, &blind_markdown).unwrap();
+
+        let tracker_file_mb = root_mb.join(".tracker/item.toml");
+        let mutating_blind_runner = FnRunner::new(move |_prog, _args, _cwd| {
+            std::fs::write(&tracker_file_mb, "status = \"closed\"\n").unwrap();
+            Ok(CommandOutput {
+                status_code: 0,
+                stdout: "ok".into(),
+                stderr: String::new(),
+            })
+        });
+        let mb_err = execute_review_blind(
+            root_mb,
+            &orrery_mb,
+            &review_mb,
+            DEFAULT_PLAN_REVIEW_MODEL,
+            RoleTierPolicy::default(),
+            ("agy-blind", &[]),
+            &mutating_blind_runner,
+        )
+        .unwrap_err();
+        assert!(matches!(mb_err, Error::Security { .. }));
+
+        // (c2) Mutating .tracker/ during ReviewContract aborts with Error::Security.
+        let dir_mut_contract = TempDir::new().unwrap();
+        let root_mc = dir_mut_contract.path();
+        let orrery_mc = root_mc.join(".orrery");
+        let review_mc = default_review_path(root_mc, "AK");
+        write_file(root_mc, ".tracker/item.toml", "status = \"pending\"\n");
+        std::fs::create_dir_all(review_mc.parent().unwrap()).unwrap();
+        std::fs::write(&review_mc, &blind_markdown).unwrap();
+
+        execute_review_blind(
+            root_mc,
+            &orrery_mc,
+            &review_mc,
+            DEFAULT_PLAN_REVIEW_MODEL,
+            RoleTierPolicy::default(),
+            ("agy-blind", &[]),
+            &noop_runner,
+        )
+        .unwrap();
+
+        let tracker_file_mc = root_mc.join(".tracker/item.toml");
+        let mutating_contract_runner = FnRunner::new(move |_prog, _args, _cwd| {
+            std::fs::write(&tracker_file_mc, "status = \"mutated\"\n").unwrap();
+            Ok(CommandOutput {
+                status_code: 0,
+                stdout: "ok".into(),
+                stderr: String::new(),
+            })
+        });
+        let mc_err = execute_review_contract(
+            root_mc,
+            &orrery_mc,
+            DEFAULT_PLAN_REVIEW_MODEL,
+            RoleTierPolicy::default(),
+            ("agy-contract", &[]),
+            &mutating_contract_runner,
+        )
+        .unwrap_err();
+        assert!(matches!(mc_err, Error::Security { .. }));
+        let mc_state = load_lifecycle_state(&orrery_mc).unwrap();
+        assert!(!mc_state.blind_seal.as_ref().unwrap().verified);
+    }
+
+    #[test]
+    fn gate2_triage_applies_approved_dispositions_and_rejects_incomplete() {
+        let dir = TempDir::new().unwrap();
+        let repo_root = dir.path();
+        let orrery_dir = repo_root.join(".orrery");
+        std::fs::create_dir_all(repo_root.join(".rocket")).unwrap();
+
+        let state = LifecycleState {
+            phase_id: "AK".into(),
+            stage: LifecycleStage::Gate2AwaitingTriage,
+            triage_findings: vec![
+                TriageFinding {
+                    card_id: "card-1".into(),
+                    title: "Fix critical leak".into(),
+                    class: "bug".into(),
+                    location: "src/a.rs:10".into(),
+                    recommended: FindingDisposition::NextPhase,
+                    decision: None,
+                },
+                TriageFinding {
+                    card_id: "card-2".into(),
+                    title: "Tidy helper".into(),
+                    class: "refactor".into(),
+                    location: "src/b.rs:20".into(),
+                    recommended: FindingDisposition::Backlog,
+                    decision: None,
+                },
+                TriageFinding {
+                    card_id: "card-3".into(),
+                    title: "False positive".into(),
+                    class: "nit".into(),
+                    location: "src/c.rs:30".into(),
+                    recommended: FindingDisposition::Drop,
+                    decision: None,
+                },
+            ],
+            ..LifecycleState::default()
+        };
+        save_lifecycle_state(&orrery_dir, &state).unwrap();
+
+        // 1. Missing card decision -> Error::Validation with zero commands run.
+        let runner = MockRunner::new(0, "ok", "");
+        let incomplete = vec![
+            FindingDecision {
+                card_id: "card-1".into(),
+                disposition: FindingDisposition::NextPhase,
+            },
+            FindingDecision {
+                card_id: "card-2".into(),
+                disposition: FindingDisposition::Backlog,
+            },
+        ];
+        let err_missing =
+            apply_gate2_triage(repo_root, &orrery_dir, &incomplete, &runner).unwrap_err();
+        assert!(matches!(
+            err_missing,
+            Error::Validation { ref field, .. } if field == "lifecycle.triage_decisions"
+        ));
+        assert!(runner.recorded_calls().is_empty());
+
+        // 2. Unknown card_id -> Error::Validation with zero commands run.
+        let unknown = vec![
+            FindingDecision {
+                card_id: "card-1".into(),
+                disposition: FindingDisposition::NextPhase,
+            },
+            FindingDecision {
+                card_id: "card-2".into(),
+                disposition: FindingDisposition::Backlog,
+            },
+            FindingDecision {
+                card_id: "card-99".into(),
+                disposition: FindingDisposition::Drop,
+            },
+        ];
+        let err_unknown =
+            apply_gate2_triage(repo_root, &orrery_dir, &unknown, &runner).unwrap_err();
+        assert!(matches!(
+            err_unknown,
+            Error::Validation { ref field, .. } if field == "lifecycle.triage_decisions"
+        ));
+        assert!(runner.recorded_calls().is_empty());
+
+        // 3. Complete decisions execute neb for NextPhase & Backlog (--phase backlog), omit Drop, run rktb pull, and reach Complete.
+        let complete = vec![
+            FindingDecision {
+                card_id: "card-1".into(),
+                disposition: FindingDisposition::NextPhase,
+            },
+            FindingDecision {
+                card_id: "card-2".into(),
+                disposition: FindingDisposition::Backlog,
+            },
+            FindingDecision {
+                card_id: "card-3".into(),
+                disposition: FindingDisposition::Drop,
+            },
+        ];
+        let report = apply_gate2_triage(repo_root, &orrery_dir, &complete, &runner).unwrap();
+        assert_eq!(report.next_phase_count, 1);
+        assert_eq!(report.backlog_count, 1);
+        assert_eq!(report.dropped_count, 1);
+        assert_eq!(report.commands_run.len(), 3);
+
+        let calls = runner.recorded_calls();
+        assert_eq!(calls.len(), 3);
+        let root_str = repo_root.to_string_lossy().into_owned();
+        assert_eq!(calls[0].0, "neb");
+        assert_eq!(
+            calls[0].1,
+            vec![
+                "--root".to_string(),
+                root_str.clone(),
+                "bug".to_string(),
+                "Fix critical leak".to_string(),
+                "--status".to_string(),
+                "pending".to_string(),
+            ]
+        );
+        assert_eq!(calls[1].0, "neb");
+        assert_eq!(
+            calls[1].1,
+            vec![
+                "--root".to_string(),
+                root_str.clone(),
+                "bug".to_string(),
+                "Tidy helper".to_string(),
+                "--phase".to_string(),
+                "backlog".to_string(),
+                "--status".to_string(),
+                "pending".to_string(),
+            ]
+        );
+        assert_eq!(calls[2].0, "rktb");
+        assert_eq!(
+            calls[2].1,
+            vec!["--path".to_string(), root_str, "pull".to_string()]
+        );
+
+        let final_state = load_lifecycle_state(&orrery_dir).unwrap();
+        assert_eq!(final_state.stage, LifecycleStage::Complete);
+        assert_eq!(
+            final_state.triage_findings[0].decision,
+            Some(FindingDisposition::NextPhase)
+        );
+        assert_eq!(
+            final_state.triage_findings[1].decision,
+            Some(FindingDisposition::Backlog)
+        );
+        assert_eq!(
+            final_state.triage_findings[2].decision,
+            Some(FindingDisposition::Drop)
+        );
     }
 }
