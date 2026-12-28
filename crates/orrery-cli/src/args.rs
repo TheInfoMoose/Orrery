@@ -4,6 +4,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use orrery_core::config::{
     ExecutionMode, HookEvent, HookFailure, InferenceMode, RoleKind, WorkspaceMount,
 };
+use orrery_core::lifecycle::DEFAULT_PLAN_REVIEW_MODEL;
 
 #[derive(Debug, Clone, PartialEq, Parser)]
 #[command(name = "orrery", version, about)]
@@ -173,6 +174,8 @@ pub enum Command {
         #[arg(long)]
         follow: bool,
     },
+    #[command(subcommand)]
+    Lifecycle(LifecycleCmd),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -554,6 +557,63 @@ pub enum ThemeCmd {
     List {
         #[arg(long)]
         json: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum LifecycleCmd {
+    Lint {
+        #[arg(long)]
+        plan: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    Gate1Prepare {
+        #[arg(long)]
+        plan: Option<PathBuf>,
+    },
+    Gate1Approve,
+    Gate1Reject {
+        #[arg(long)]
+        reason: String,
+    },
+    Stage {
+        #[arg(long)]
+        plan: Option<PathBuf>,
+        #[arg(long)]
+        marker: Option<String>,
+    },
+    Status {
+        #[arg(long)]
+        json: bool,
+    },
+    ReviewBlind {
+        #[arg(long)]
+        review_file: PathBuf,
+        #[arg(long, default_value = DEFAULT_PLAN_REVIEW_MODEL)]
+        model: String,
+        #[arg(long)]
+        allow_weak_override: bool,
+        #[arg(long, num_args = 1.., allow_hyphen_values = true)]
+        cmd: Vec<String>,
+    },
+    ReviewContract {
+        #[arg(long, default_value = DEFAULT_PLAN_REVIEW_MODEL)]
+        model: String,
+        #[arg(long)]
+        allow_weak_override: bool,
+        #[arg(long, num_args = 1.., allow_hyphen_values = true)]
+        cmd: Vec<String>,
+    },
+    Triage {
+        #[arg(long = "decision")]
+        decision: Vec<String>,
+    },
+    PhaseIssue {
+        #[arg(long, default_value = DEFAULT_PLAN_REVIEW_MODEL)]
+        model: String,
+        #[arg(long)]
+        allow_weak_override: bool,
     },
 }
 
@@ -1133,6 +1193,151 @@ mod tests {
             Command::Theme {
                 command: ThemeCmd::List { json: true }
             }
+        );
+    }
+
+    #[test]
+    fn lifecycle_subcommands_parse_with_defaults_and_overrides() {
+        let lint = Cli::try_parse_from(["orrery", "lifecycle", "lint", "--json"])
+            .expect("parse lifecycle lint");
+        assert_eq!(
+            lint.into_command(),
+            Command::Lifecycle(LifecycleCmd::Lint {
+                plan: None,
+                json: true,
+            })
+        );
+
+        let g1_prepare = Cli::try_parse_from([
+            "orrery",
+            "lifecycle",
+            "gate1-prepare",
+            "--plan",
+            "STEPPED_IMPLEMENTATION_PLAN.md",
+        ])
+        .expect("parse gate1-prepare");
+        assert_eq!(
+            g1_prepare.into_command(),
+            Command::Lifecycle(LifecycleCmd::Gate1Prepare {
+                plan: Some(PathBuf::from("STEPPED_IMPLEMENTATION_PLAN.md")),
+            })
+        );
+
+        let g1_approve = Cli::try_parse_from(["orrery", "lifecycle", "gate1-approve"])
+            .expect("parse gate1-approve");
+        assert_eq!(
+            g1_approve.into_command(),
+            Command::Lifecycle(LifecycleCmd::Gate1Approve)
+        );
+
+        let g1_reject = Cli::try_parse_from([
+            "orrery",
+            "lifecycle",
+            "gate1-reject",
+            "--reason",
+            "missing drop rationale",
+        ])
+        .expect("parse gate1-reject");
+        assert_eq!(
+            g1_reject.into_command(),
+            Command::Lifecycle(LifecycleCmd::Gate1Reject {
+                reason: "missing drop rationale".to_string(),
+            })
+        );
+
+        let stage = Cli::try_parse_from([
+            "orrery",
+            "lifecycle",
+            "stage",
+            "--plan",
+            "plan.md",
+            "--marker",
+            "### STEP ",
+        ])
+        .expect("parse stage");
+        assert_eq!(
+            stage.into_command(),
+            Command::Lifecycle(LifecycleCmd::Stage {
+                plan: Some(PathBuf::from("plan.md")),
+                marker: Some("### STEP ".to_string()),
+            })
+        );
+
+        let status =
+            Cli::try_parse_from(["orrery", "lifecycle", "status", "--json"]).expect("parse status");
+        assert_eq!(
+            status.into_command(),
+            Command::Lifecycle(LifecycleCmd::Status { json: true })
+        );
+
+        let review_blind = Cli::try_parse_from([
+            "orrery",
+            "lifecycle",
+            "review-blind",
+            "--review-file",
+            ".phased/reviews/phase-AK.md",
+            "--cmd",
+            "sh",
+            "-c",
+            "true",
+        ])
+        .expect("parse review-blind");
+        assert_eq!(
+            review_blind.into_command(),
+            Command::Lifecycle(LifecycleCmd::ReviewBlind {
+                review_file: PathBuf::from(".phased/reviews/phase-AK.md"),
+                model: DEFAULT_PLAN_REVIEW_MODEL.to_string(),
+                allow_weak_override: false,
+                cmd: vec!["sh".to_string(), "-c".to_string(), "true".to_string()],
+            })
+        );
+
+        let review_contract = Cli::try_parse_from([
+            "orrery",
+            "lifecycle",
+            "review-contract",
+            "--model",
+            "gemini-4-carbon-medium",
+            "--allow-weak-override",
+        ])
+        .expect("parse review-contract");
+        assert_eq!(
+            review_contract.into_command(),
+            Command::Lifecycle(LifecycleCmd::ReviewContract {
+                model: "gemini-4-carbon-medium".to_string(),
+                allow_weak_override: true,
+                cmd: Vec::new(),
+            })
+        );
+
+        let triage = Cli::try_parse_from([
+            "orrery",
+            "lifecycle",
+            "triage",
+            "--decision",
+            "card-1=next-phase",
+            "--decision",
+            "card-2=backlog",
+        ])
+        .expect("parse triage");
+        assert_eq!(
+            triage.into_command(),
+            Command::Lifecycle(LifecycleCmd::Triage {
+                decision: vec![
+                    "card-1=next-phase".to_string(),
+                    "card-2=backlog".to_string()
+                ],
+            })
+        );
+
+        let phase_issue =
+            Cli::try_parse_from(["orrery", "lifecycle", "phase-issue"]).expect("parse phase-issue");
+        assert_eq!(
+            phase_issue.into_command(),
+            Command::Lifecycle(LifecycleCmd::PhaseIssue {
+                model: DEFAULT_PLAN_REVIEW_MODEL.to_string(),
+                allow_weak_override: false,
+            })
         );
     }
 }

@@ -13,6 +13,13 @@ use orrery_core::config::{
     ValidationMode, WorkspaceMount, WriteToolSpec, resolve_compose_file,
 };
 use orrery_core::engine::{Backends, RunOptions, RunOutcome, build_engine};
+use orrery_core::lifecycle::{
+    CommandRunner, FindingDecision, FindingDisposition, LifecycleRoute, RoleTierPolicy,
+    StdCommandRunner, apply_gate2_triage, approve_gate1, execute_review_blind,
+    execute_review_contract, exit_code_for_outcome, lint_plan_contract, load_lifecycle_state,
+    prepare_gate1, record_phase_issue_route, reject_gate1, resume_phase_issue, run_rktb_audit,
+    stage_phase,
+};
 use orrery_core::mcp::McpConnector;
 use orrery_core::phase::load_run_plan;
 use orrery_core::plan::{ImplementationPlan, StepKind};
@@ -23,8 +30,8 @@ use orrery_core::{Error, Result};
 use tokio_util::sync::CancellationToken;
 
 use crate::args::{
-    AgentCmd, Command, ConfigCmd, GateCmd, HookCmd, InferenceCmd, McpCmd, ProfileCmd, RoleCmd,
-    SecretCmd, ThemeCmd, WorkflowCmd,
+    AgentCmd, Command, ConfigCmd, GateCmd, HookCmd, InferenceCmd, LifecycleCmd, McpCmd, ProfileCmd,
+    RoleCmd, SecretCmd, ThemeCmd, WorkflowCmd,
 };
 
 pub type ReadSecretFn = Box<dyn FnMut() -> Result<String>>;
@@ -321,6 +328,9 @@ pub async fn dispatch(command: Command, project: &Path, ctx: &mut CliContext) ->
         Command::Mark { step, note } => dispatch_mark(step, note, project, ctx),
         Command::Status { json } => dispatch_status(json, project, ctx),
         Command::Logs { tail, follow } => dispatch_logs(tail, follow, project, ctx).await,
+        Command::Lifecycle(cmd) => {
+            dispatch_lifecycle_with_runner(cmd, project, ctx, &StdCommandRunner)
+        }
     }
 }
 
@@ -1306,8 +1316,9 @@ async fn dispatch_run_with_cancel(
         }
     };
 
-    match outcome {
-        RunOutcome::Completed { .. } | RunOutcome::NoPendingSteps => Ok(0),
+    let code = exit_code_for_outcome(&outcome);
+    match &outcome {
+        RunOutcome::Completed { .. } | RunOutcome::NoPendingSteps | RunOutcome::Interrupted => {}
         RunOutcome::AwaitingOperator {
             step_number,
             reason,
@@ -1316,34 +1327,55 @@ async fn dispatch_run_with_cancel(
                 ctx,
                 &format!(
                     "Awaiting operator for step {step_number}: {}",
-                    engine.redact(&reason)
+                    engine.redact(reason)
                 ),
             )?;
             write_stdout_line(
                 ctx,
                 "Run 'orrery approve', 'orrery reject --feedback <TEXT>' or 'orrery defer --reason <TEXT>', then 'orrery resume'.",
             )?;
-            Ok(3)
         }
-        RunOutcome::Interrupted => Ok(130),
         RunOutcome::Deferred {
             step_number,
             reason,
         } => {
+            let (route, _) = record_phase_issue_route(&store.orrery_dir(), &outcome)?;
             write_stdout_line(
                 ctx,
-                &format!("Step {step_number} deferred: {}", engine.redact(&reason)),
+                &format!("Step {step_number} deferred: {}", engine.redact(reason)),
             )?;
-            Ok(4)
+            if let LifecycleRoute::PhaseIssue {
+                recommended_model, ..
+            } = route
+            {
+                write_stdout_line(
+                    ctx,
+                    &format!(
+                        "Run 'orrery lifecycle phase-issue --model {recommended_model}' to diagnose and restage."
+                    ),
+                )?;
+            }
         }
         RunOutcome::DeferLimitReached { deferred, limit } => {
+            let (route, _) = record_phase_issue_route(&store.orrery_dir(), &outcome)?;
             write_stdout_line(
                 ctx,
                 &format!("Stopped: {deferred} steps deferred (limit {limit})."),
             )?;
-            Ok(3)
+            if let LifecycleRoute::PhaseIssue {
+                recommended_model, ..
+            } = route
+            {
+                write_stdout_line(
+                    ctx,
+                    &format!(
+                        "Run 'orrery lifecycle phase-issue --model {recommended_model}' to diagnose and restage."
+                    ),
+                )?;
+            }
         }
     }
+    Ok(code)
 }
 
 fn dispatch_operator_decision(
@@ -1617,6 +1649,454 @@ async fn dispatch_logs(
         .await;
     }
     Ok(0)
+}
+
+fn resolve_lifecycle_file(store: &ConfigStore, path: &Path) -> Result<PathBuf> {
+    if path.is_absolute() {
+        let canonical_root =
+            std::fs::canonicalize(store.project_root()).map_err(|source| Error::Io {
+                path: store.project_root().to_path_buf(),
+                source,
+            })?;
+        let rel = if let Ok(r) = path.strip_prefix(&canonical_root) {
+            r.to_path_buf()
+        } else if let Ok(r) = path.strip_prefix(store.project_root()) {
+            r.to_path_buf()
+        } else {
+            let canonical_path = std::fs::canonicalize(path).map_err(|_| Error::PathTraversal {
+                path: path.to_path_buf(),
+            })?;
+            canonical_path
+                .strip_prefix(&canonical_root)
+                .map_err(|_| Error::PathTraversal {
+                    path: path.to_path_buf(),
+                })?
+                .to_path_buf()
+        };
+        store.resolve_safe_path(&rel)
+    } else {
+        store.resolve_safe_path(path)
+    }
+}
+
+fn resolve_lifecycle_plan_path(store: &ConfigStore, plan: Option<PathBuf>) -> Result<PathBuf> {
+    let raw = match plan {
+        Some(p) => p,
+        None => store
+            .load_project()
+            .ok()
+            .map(|cfg| cfg.plan_path)
+            .unwrap_or_else(|| PathBuf::from("STEPPED_IMPLEMENTATION_PLAN.md")),
+    };
+    resolve_lifecycle_file(store, &raw)
+}
+
+fn resolve_lifecycle_marker(store: &ConfigStore, marker: Option<String>) -> String {
+    match marker {
+        Some(m) => m,
+        None => store
+            .load_project()
+            .ok()
+            .map(|cfg| cfg.step_marker)
+            .unwrap_or_else(|| "### STEP ".to_string()),
+    }
+}
+
+fn format_finding_disposition(disposition: FindingDisposition) -> &'static str {
+    match disposition {
+        FindingDisposition::NextPhase => "next-phase",
+        FindingDisposition::Backlog => "backlog",
+        FindingDisposition::Drop => "drop",
+    }
+}
+
+fn parse_triage_decision(raw: &str) -> Result<FindingDecision> {
+    let (card_id, disp_raw) = raw.split_once('=').ok_or_else(|| Error::Validation {
+        field: "decision".into(),
+        message: format!(
+            "invalid triage decision '{raw}'; expected '<card_id>=<next-phase|backlog|drop>'"
+        ),
+    })?;
+    let card_id = card_id.trim();
+    if card_id.is_empty() || card_id.chars().any(char::is_whitespace) {
+        return Err(Error::Validation {
+            field: "decision".into(),
+            message: format!("invalid card_id '{card_id}' in triage decision '{raw}'"),
+        });
+    }
+    let disposition = match disp_raw.trim() {
+        "next-phase" => FindingDisposition::NextPhase,
+        "backlog" => FindingDisposition::Backlog,
+        "drop" => FindingDisposition::Drop,
+        other => {
+            return Err(Error::Validation {
+                field: "decision".into(),
+                message: format!(
+                    "invalid disposition '{other}' for '{card_id}'; expected 'next-phase', 'backlog', or 'drop'"
+                ),
+            });
+        }
+    };
+    Ok(FindingDecision {
+        card_id: card_id.to_string(),
+        disposition,
+    })
+}
+
+fn split_cmd_args(cmd: &[String]) -> (&str, &[String]) {
+    if let Some((first, rest)) = cmd.split_first() {
+        (first.as_str(), rest)
+    } else {
+        ("true", &[])
+    }
+}
+
+fn dispatch_lifecycle_with_runner(
+    cmd: LifecycleCmd,
+    project: &Path,
+    ctx: &mut CliContext,
+    runner: &dyn CommandRunner,
+) -> Result<u8> {
+    let store = ConfigStore::new(project, ctx.config_home.clone())?;
+    match cmd {
+        LifecycleCmd::Lint { plan, json } => {
+            let plan_path = resolve_lifecycle_plan_path(&store, plan)?;
+            let lint = lint_plan_contract(store.project_root(), &plan_path)?;
+            let audit = run_rktb_audit(store.project_root(), runner)?;
+            let ok = lint.is_ok() && audit.passed;
+            if json {
+                let payload = serde_json::json!({
+                    "ok": ok,
+                    "lint": lint,
+                    "rktb_audit": audit,
+                });
+                let rendered = serde_json::to_string_pretty(&payload)?;
+                write_stdout_line(ctx, &rendered)?;
+            } else {
+                let phase_label = lint.phase_id.as_deref().unwrap_or("(unknown)");
+                write_stdout_line(
+                    ctx,
+                    &format!(
+                        "Phase: {phase_label} (agent_steps={}, user_steps={}, max_deferred_steps={})",
+                        lint.agent_steps,
+                        lint.user_steps,
+                        lint.max_deferred_limit()
+                    ),
+                )?;
+                if lint.is_ok() {
+                    write_stdout_line(ctx, "Plan contract lint: OK")?;
+                } else {
+                    write_stdout_line(
+                        ctx,
+                        &format!(
+                            "Plan contract lint: FAILED ({} diagnostic(s))",
+                            lint.diagnostics.len()
+                        ),
+                    )?;
+                    for diag in &lint.diagnostics {
+                        match &diag.step_id {
+                            Some(step_id) => write_stdout_line(
+                                ctx,
+                                &format!("  [{}] STEP {}: {}", diag.code, step_id, diag.message),
+                            )?,
+                            None => write_stdout_line(
+                                ctx,
+                                &format!("  [{}] {}", diag.code, diag.message),
+                            )?,
+                        }
+                    }
+                }
+                if audit.skipped {
+                    write_stdout_line(ctx, "rktb audit: skipped (no .rocket/)")?;
+                } else if audit.passed {
+                    write_stdout_line(ctx, "rktb audit: OK")?;
+                } else {
+                    write_stdout_line(
+                        ctx,
+                        &format!(
+                            "rktb audit: FAILED (exit {}, errors={}, hierarchy_drift={})",
+                            audit.exit_code, audit.has_errors, audit.has_hierarchy_drift
+                        ),
+                    )?;
+                    if !audit.output.trim().is_empty() {
+                        write_stdout_line(ctx, audit.output.trim())?;
+                    }
+                }
+            }
+            Ok(if ok { 0 } else { 1 })
+        }
+        LifecycleCmd::Gate1Prepare { plan } => {
+            let plan_path = resolve_lifecycle_plan_path(&store, plan)?;
+            let (lint, _audit, state) = prepare_gate1(
+                store.project_root(),
+                &store.orrery_dir(),
+                &plan_path,
+                runner,
+            )?;
+            write_stdout_line(ctx, &format!("Phase: {}", state.phase_id))?;
+            write_stdout_line(ctx, &format!("Stage: {:?}", state.stage))?;
+            write_stdout_line(
+                ctx,
+                &format!(
+                    "Steps: {} agent, {} user (max_deferred_steps={})",
+                    lint.agent_steps,
+                    lint.user_steps,
+                    lint.max_deferred_limit()
+                ),
+            )?;
+            for step_drops in &state.drops {
+                if step_drops.drops.is_empty() {
+                    write_stdout_line(ctx, &format!("STEP {} Drops: none", step_drops.step_id))?;
+                } else {
+                    write_stdout_line(
+                        ctx,
+                        &format!(
+                            "STEP {} Drops: {}",
+                            step_drops.step_id,
+                            step_drops.drops.join("; ")
+                        ),
+                    )?;
+                }
+            }
+            Ok(0)
+        }
+        LifecycleCmd::Gate1Approve => {
+            let state = approve_gate1(&store.orrery_dir())?;
+            write_stdout_line(
+                ctx,
+                &format!(
+                    "Gate 1 approved for phase '{}' (stage: {:?}).",
+                    state.phase_id, state.stage
+                ),
+            )?;
+            Ok(0)
+        }
+        LifecycleCmd::Gate1Reject { reason } => {
+            let state = reject_gate1(&store.orrery_dir(), &reason)?;
+            write_stdout_line(
+                ctx,
+                &format!(
+                    "Gate 1 rejected (stage: {:?}): {}",
+                    state.stage,
+                    state.gate1_rejection.as_deref().unwrap_or("")
+                ),
+            )?;
+            Ok(0)
+        }
+        LifecycleCmd::Stage { plan, marker } => {
+            let plan_path = resolve_lifecycle_plan_path(&store, plan)?;
+            let step_marker = resolve_lifecycle_marker(&store, marker);
+            let report = stage_phase(
+                store.project_root(),
+                &store.orrery_dir(),
+                &plan_path,
+                &step_marker,
+                runner,
+            )?;
+            write_stdout_line(
+                ctx,
+                &format!(
+                    "Staged phase '{}' (max_deferred_steps={}).",
+                    report.phase_id, report.max_deferred_steps
+                ),
+            )?;
+            for cmd_str in &report.commands_run {
+                write_stdout_line(ctx, &format!("  ran: {cmd_str}"))?;
+            }
+            Ok(0)
+        }
+        LifecycleCmd::Status { json } => {
+            let state = load_lifecycle_state(&store.orrery_dir())?;
+            if json {
+                let rendered = serde_json::to_string_pretty(&state)?;
+                write_stdout_line(ctx, &rendered)?;
+            } else {
+                write_stdout_line(
+                    ctx,
+                    &format!(
+                        "Phase: {}",
+                        if state.phase_id.is_empty() {
+                            "(none)"
+                        } else {
+                            &state.phase_id
+                        }
+                    ),
+                )?;
+                write_stdout_line(ctx, &format!("Stage: {:?}", state.stage))?;
+                write_stdout_line(ctx, &format!("Gate 1 approved: {}", state.gate1_approved))?;
+                if let Some(reason) = &state.gate1_rejection {
+                    write_stdout_line(ctx, &format!("Gate 1 rejection: {reason}"))?;
+                }
+                match &state.blind_seal {
+                    Some(seal) => {
+                        write_stdout_line(
+                            ctx,
+                            &format!(
+                                "Blind seal: {} (verified={}, path={})",
+                                seal.seal_sha256,
+                                seal.verified,
+                                seal.review_path.display()
+                            ),
+                        )?;
+                    }
+                    None => write_stdout_line(ctx, "Blind seal: (none)")?,
+                }
+                let decided = state
+                    .triage_findings
+                    .iter()
+                    .filter(|f| f.decision.is_some())
+                    .count();
+                write_stdout_line(
+                    ctx,
+                    &format!(
+                        "Triage cards: {} total ({} decided, {} pending)",
+                        state.triage_findings.len(),
+                        decided,
+                        state.triage_findings.len().saturating_sub(decided)
+                    ),
+                )?;
+                if let Some(reason) = &state.last_issue_reason {
+                    write_stdout_line(ctx, &format!("Last issue reason: {reason}"))?;
+                }
+            }
+            Ok(0)
+        }
+        LifecycleCmd::ReviewBlind {
+            review_file,
+            model,
+            allow_weak_override,
+            cmd,
+        } => {
+            let review_path = resolve_lifecycle_file(&store, &review_file)?;
+            let policy = RoleTierPolicy {
+                allow_weak_override,
+            };
+            let review_cmd = split_cmd_args(&cmd);
+            let seal = execute_review_blind(
+                store.project_root(),
+                &store.orrery_dir(),
+                &review_path,
+                &model,
+                policy,
+                review_cmd,
+                runner,
+            )?;
+            write_stdout_line(
+                ctx,
+                &format!(
+                    "Blind review sealed: {} (verified={}, path={})",
+                    seal.seal_sha256,
+                    seal.verified,
+                    seal.review_path.display()
+                ),
+            )?;
+            Ok(0)
+        }
+        LifecycleCmd::ReviewContract {
+            model,
+            allow_weak_override,
+            cmd,
+        } => {
+            let policy = RoleTierPolicy {
+                allow_weak_override,
+            };
+            let contract_cmd = split_cmd_args(&cmd);
+            let state = execute_review_contract(
+                store.project_root(),
+                &store.orrery_dir(),
+                &model,
+                policy,
+                contract_cmd,
+                runner,
+            )?;
+            write_stdout_line(
+                ctx,
+                &format!(
+                    "Contract review complete (stage: {:?}, triage_cards={}).",
+                    state.stage,
+                    state.triage_findings.len()
+                ),
+            )?;
+            for card in &state.triage_findings {
+                write_stdout_line(
+                    ctx,
+                    &format!(
+                        "  {} [{}]: {}",
+                        card.card_id,
+                        format_finding_disposition(card.recommended),
+                        card.title
+                    ),
+                )?;
+            }
+            Ok(0)
+        }
+        LifecycleCmd::Triage { decision } => {
+            let decisions: Vec<FindingDecision> = decision
+                .iter()
+                .map(|raw| parse_triage_decision(raw))
+                .collect::<Result<Vec<_>>>()?;
+            let report = apply_gate2_triage(
+                store.project_root(),
+                &store.orrery_dir(),
+                &decisions,
+                runner,
+            )?;
+            write_stdout_line(
+                ctx,
+                &format!(
+                    "Gate 2 triage applied: next_phase={}, backlog={}, dropped={}.",
+                    report.next_phase_count, report.backlog_count, report.dropped_count
+                ),
+            )?;
+            for cmd_str in &report.commands_run {
+                write_stdout_line(ctx, &format!("  ran: {cmd_str}"))?;
+            }
+            Ok(0)
+        }
+        LifecycleCmd::PhaseIssue {
+            model,
+            allow_weak_override,
+        } => {
+            let prior = load_lifecycle_state(&store.orrery_dir())?;
+            let deferred_steps: Vec<String> =
+                CheckpointManager::new(store.orrery_dir().join("checkpoints"))
+                    .load_state()?
+                    .map(|cp| {
+                        cp.step_statuses
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, status)| **status == StepStatus::Deferred)
+                            .map(|(idx, _)| {
+                                cp.step_ids
+                                    .get(idx)
+                                    .cloned()
+                                    .unwrap_or_else(|| (idx + 1).to_string())
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+            let policy = RoleTierPolicy {
+                allow_weak_override,
+            };
+            let updated = resume_phase_issue(&store.orrery_dir(), &model, policy)?;
+            if let Some(reason) = &prior.last_issue_reason {
+                write_stdout_line(ctx, &format!("Prior issue reason: {reason}"))?;
+            }
+            if deferred_steps.is_empty() {
+                write_stdout_line(ctx, "Deferred steps: (none)")?;
+            } else {
+                write_stdout_line(
+                    ctx,
+                    &format!("Deferred steps: {}", deferred_steps.join(", ")),
+                )?;
+            }
+            write_stdout_line(
+                ctx,
+                &format!("Phase-issue resolved; stage is now {:?}.", updated.stage),
+            )?;
+            Ok(0)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -7726,5 +8206,563 @@ mod tests {
             !shown.contains("cargo_cache_dir="),
             "cli-plain show output should omit cargo_cache_dir=: {shown}"
         );
+    }
+
+    type MockRunnerHook = Box<
+        dyn Fn(&str, &[String], &Path) -> Result<orrery_core::lifecycle::CommandOutput>
+            + Send
+            + Sync,
+    >;
+
+    struct ScriptedCommandRunner {
+        trace: Arc<Mutex<Vec<String>>>,
+        hook: MockRunnerHook,
+    }
+
+    impl ScriptedCommandRunner {
+        fn new(
+            hook: impl Fn(&str, &[String], &Path) -> Result<orrery_core::lifecycle::CommandOutput>
+            + Send
+            + Sync
+            + 'static,
+        ) -> (Self, Arc<Mutex<Vec<String>>>) {
+            let trace = Arc::new(Mutex::new(Vec::new()));
+            (
+                Self {
+                    trace: Arc::clone(&trace),
+                    hook: Box::new(hook),
+                },
+                trace,
+            )
+        }
+    }
+
+    impl CommandRunner for ScriptedCommandRunner {
+        fn run(
+            &self,
+            program: &str,
+            args: &[String],
+            cwd: &Path,
+        ) -> Result<orrery_core::lifecycle::CommandOutput> {
+            let entry = if args.is_empty() {
+                program.to_string()
+            } else {
+                format!("{program} {}", args.join(" "))
+            };
+            self.trace.lock().expect("lock trace").push(entry);
+            (self.hook)(program, args, cwd)
+        }
+    }
+
+    fn write_valid_lifecycle_plan(dir: &Path) -> PathBuf {
+        std::fs::create_dir_all(dir.join("src")).expect("create src");
+        std::fs::write(dir.join("src/lib.rs"), "pub fn ok() {}\n").expect("write src/lib.rs");
+        let plan_path = dir.join("STEPPED_IMPLEMENTATION_PLAN.md");
+        let content = "\
+# Plan
+
+**Workflow:** phased
+**Phase goal (Phase AK):** Native lifecycle integration
+**Base gate:** `cargo test --workspace`
+**Forbidden paths:** `Cargo.lock`
+
+### Up Next
+
+| # | Step | Summary |
+| :--- | :--- | :--- |
+| 1 | **STEP 1** | First step |
+
+### STEP 1: First step
+
+```text
+[STEP_ID]
+STEP 1: First step
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - src/lib.rs
+
+[PRE_GATE]
+test -f src/lib.rs
+
+[MUTATION_SPEC]
+Goal: Update lib.rs
+Contract & Behavior:
+  1. Keep ok()
+Must still work:
+  - existing callers
+Drops: none
+Tests:
+  - unit_ok
+
+[POST_GATE]
+cargo test --workspace && test -f src/lib.rs
+
+[HALT_INVARIANT]
+Halt after POST_GATE exits 0.
+```
+";
+        std::fs::write(&plan_path, content).expect("write plan");
+        plan_path
+    }
+
+    #[test]
+    fn lifecycle_cli_end_to_end_mock_runner_flow() {
+        use orrery_core::lifecycle::{
+            BLIND_SEAL_MARKER, CommandOutput, DEFAULT_PLAN_REVIEW_MODEL, LifecycleStage,
+            LifecycleState,
+        };
+
+        let dir = TempDir::new().expect("tempdir");
+        write_valid_lifecycle_plan(dir.path());
+        std::fs::create_dir_all(dir.path().join(".rocket")).expect("create .rocket");
+        std::fs::create_dir_all(dir.path().join(".tracker")).expect("create .tracker");
+        std::fs::write(
+            dir.path().join(".tracker/state.toml"),
+            "stage = \"production\"\n",
+        )
+        .expect("write tracker file");
+
+        let review_rel = PathBuf::from(".phased/reviews/phase-AK.md");
+        let review_abs = dir.path().join(&review_rel);
+        let review_for_hook = review_abs.clone();
+
+        let (runner, trace) = ScriptedCommandRunner::new(move |program, args, _cwd| {
+            if program == "mock-blind" {
+                if let Some(parent) = review_for_hook.parent() {
+                    std::fs::create_dir_all(parent).expect("create review dir");
+                }
+                std::fs::write(
+                    &review_for_hook,
+                    format!("# Blind Review\n\nIndependent findings.\n\n{BLIND_SEAL_MARKER}\n"),
+                )
+                .expect("write blind review");
+            } else if program == "mock-contract" {
+                let mut existing =
+                    std::fs::read_to_string(&review_for_hook).expect("read blind review");
+                existing.push_str(
+                    "\n## Finding Triage Cards\n\n\
+                     ### Card 1 — Missing edge check\n\
+                     - **Class:** bug\n\
+                     - **Location:** src/lib.rs:1\n\
+                     - **Recommended disposition:** [backlog]\n",
+                );
+                std::fs::write(&review_for_hook, existing).expect("append contract review");
+            } else if program == "rktb" && args.iter().any(|a| a == "audit") {
+                return Ok(CommandOutput {
+                    status_code: 0,
+                    stdout: "audit ok\n".to_string(),
+                    stderr: String::new(),
+                });
+            }
+            Ok(CommandOutput {
+                status_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        });
+
+        let (mut ctx, out, _err) = test_ctx();
+
+        assert_eq!(
+            dispatch_lifecycle_with_runner(
+                LifecycleCmd::Lint {
+                    plan: None,
+                    json: false,
+                },
+                dir.path(),
+                &mut ctx,
+                &runner,
+            )
+            .expect("lint"),
+            0
+        );
+
+        assert_eq!(
+            dispatch_lifecycle_with_runner(
+                LifecycleCmd::Gate1Prepare { plan: None },
+                dir.path(),
+                &mut ctx,
+                &runner,
+            )
+            .expect("gate1-prepare"),
+            0
+        );
+
+        assert_eq!(
+            dispatch_lifecycle_with_runner(
+                LifecycleCmd::Gate1Approve,
+                dir.path(),
+                &mut ctx,
+                &runner,
+            )
+            .expect("gate1-approve"),
+            0
+        );
+
+        assert_eq!(
+            dispatch_lifecycle_with_runner(
+                LifecycleCmd::Stage {
+                    plan: None,
+                    marker: None,
+                },
+                dir.path(),
+                &mut ctx,
+                &runner,
+            )
+            .expect("stage"),
+            0
+        );
+
+        assert_eq!(
+            dispatch_lifecycle_with_runner(
+                LifecycleCmd::ReviewBlind {
+                    review_file: review_rel,
+                    model: DEFAULT_PLAN_REVIEW_MODEL.to_string(),
+                    allow_weak_override: false,
+                    cmd: vec!["mock-blind".to_string()],
+                },
+                dir.path(),
+                &mut ctx,
+                &runner,
+            )
+            .expect("review-blind"),
+            0
+        );
+
+        assert_eq!(
+            dispatch_lifecycle_with_runner(
+                LifecycleCmd::ReviewContract {
+                    model: DEFAULT_PLAN_REVIEW_MODEL.to_string(),
+                    allow_weak_override: false,
+                    cmd: vec!["mock-contract".to_string()],
+                },
+                dir.path(),
+                &mut ctx,
+                &runner,
+            )
+            .expect("review-contract"),
+            0
+        );
+
+        assert_eq!(
+            dispatch_lifecycle_with_runner(
+                LifecycleCmd::Triage {
+                    decision: vec!["card-1=backlog".to_string()],
+                },
+                dir.path(),
+                &mut ctx,
+                &runner,
+            )
+            .expect("triage"),
+            0
+        );
+
+        out.clear();
+        assert_eq!(
+            dispatch_lifecycle_with_runner(
+                LifecycleCmd::Status { json: true },
+                dir.path(),
+                &mut ctx,
+                &runner,
+            )
+            .expect("status --json"),
+            0
+        );
+
+        let status: LifecycleState =
+            serde_json::from_str(&out.as_string()).expect("parse lifecycle status json");
+        assert_eq!(status.stage, LifecycleStage::Complete);
+        assert_eq!(status.phase_id, "AK");
+        assert!(status.gate1_approved);
+        let seal = status.blind_seal.expect("blind seal recorded");
+        assert!(seal.verified);
+        assert_eq!(seal.seal_sha256.len(), 64);
+
+        let commands = trace.lock().expect("lock trace").clone();
+        let stage_idx = commands
+            .iter()
+            .position(|c| c.starts_with("neb ") && c.contains("plan import"))
+            .expect("neb plan import ran");
+        let new_phase_idx = commands
+            .iter()
+            .position(|c| c == "scripts/phased-step.sh new-phase")
+            .expect("new-phase ran");
+        let ingest_idx = commands
+            .iter()
+            .position(|c| c.starts_with("orrery ingest "))
+            .expect("orrery ingest ran");
+        let config_idx = commands
+            .iter()
+            .position(|c| c.starts_with("orrery config set limits.max_deferred_steps "))
+            .expect("orrery config set ran");
+        let blind_idx = commands
+            .iter()
+            .position(|c| c == "mock-blind")
+            .expect("mock-blind ran");
+        let contract_idx = commands
+            .iter()
+            .position(|c| c == "mock-contract")
+            .expect("mock-contract ran");
+        let triage_bug_idx = commands
+            .iter()
+            .position(|c| {
+                c.starts_with("neb ") && c.contains("bug ") && c.contains("--phase backlog")
+            })
+            .expect("neb bug --phase backlog ran");
+        let rktb_pull_idx = commands
+            .iter()
+            .position(|c| c.starts_with("rktb ") && c.ends_with("pull"))
+            .expect("rktb pull ran");
+
+        assert!(stage_idx < new_phase_idx);
+        assert!(new_phase_idx < ingest_idx);
+        assert!(ingest_idx < config_idx);
+        assert!(config_idx < blind_idx);
+        assert!(blind_idx < contract_idx);
+        assert!(contract_idx < triage_bug_idx);
+        assert!(triage_bug_idx < rktb_pull_idx);
+    }
+
+    #[test]
+    fn lifecycle_cli_rejects_weak_model_and_seal_tamper() {
+        use orrery_core::lifecycle::{BLIND_SEAL_MARKER, CommandOutput, DEFAULT_PLAN_REVIEW_MODEL};
+
+        let dir = TempDir::new().expect("tempdir");
+        let review_rel = PathBuf::from(".phased/reviews/phase-AK.md");
+        let review_abs = dir.path().join(&review_rel);
+        std::fs::create_dir_all(review_abs.parent().expect("parent")).expect("mkdir reviews");
+        std::fs::write(
+            &review_abs,
+            format!("# Blind Pass\n\nOriginal finding.\n\n{BLIND_SEAL_MARKER}\n"),
+        )
+        .expect("write review");
+
+        let tamper_path = review_abs.clone();
+        let (runner, _) = ScriptedCommandRunner::new(move |program, _args, _cwd| {
+            if program == "tamper-contract" {
+                std::fs::write(
+                    &tamper_path,
+                    format!("# Blind Pass\n\nTAMPERED finding.\n\n{BLIND_SEAL_MARKER}\n"),
+                )
+                .expect("tamper review");
+            }
+            Ok(CommandOutput {
+                status_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        });
+
+        let (mut ctx, _out, _err) = test_ctx();
+
+        let weak_err = dispatch_lifecycle_with_runner(
+            LifecycleCmd::ReviewBlind {
+                review_file: review_rel.clone(),
+                model: "flash".to_string(),
+                allow_weak_override: false,
+                cmd: Vec::new(),
+            },
+            dir.path(),
+            &mut ctx,
+            &runner,
+        )
+        .expect_err("weak model must be rejected");
+        assert!(matches!(weak_err, Error::Validation { .. }));
+
+        let override_code = dispatch_lifecycle_with_runner(
+            LifecycleCmd::ReviewBlind {
+                review_file: review_rel,
+                model: "flash".to_string(),
+                allow_weak_override: true,
+                cmd: Vec::new(),
+            },
+            dir.path(),
+            &mut ctx,
+            &runner,
+        )
+        .expect("allow_weak_override must permit weak model");
+        assert_eq!(override_code, 0);
+
+        let tamper_err = dispatch_lifecycle_with_runner(
+            LifecycleCmd::ReviewContract {
+                model: DEFAULT_PLAN_REVIEW_MODEL.to_string(),
+                allow_weak_override: false,
+                cmd: vec!["tamper-contract".to_string()],
+            },
+            dir.path(),
+            &mut ctx,
+            &runner,
+        )
+        .expect_err("tampering above blind seal must fail with security error");
+        assert!(matches!(tamper_err, Error::Security { .. }));
+    }
+
+    #[tokio::test]
+    async fn dispatch_run_disambiguates_defer_limit_exit_5() {
+        use orrery_core::lifecycle::LifecycleStage;
+
+        let dir = TempDir::new().expect("tempdir");
+        let driver = Arc::new(MockAgentDriver::new());
+        let secrets = Arc::new(InMemorySecretStore::new());
+        let (mut ctx, out, _err) = setup_runnable_project(
+            dir.path(),
+            "## Step 1: First\nb1\n## Step 2: Second\nb2\n## Step 3: Third\nb3\n",
+            driver.clone(),
+            secrets.clone(),
+        )
+        .await;
+
+        let store = ConfigStore::new(dir.path(), ctx.config_home.clone()).expect("store");
+        let mut cfg = store.load_project().expect("load_project");
+        cfg.execution_mode = ExecutionMode::Loop;
+        cfg.limits.max_deferred_steps = 1;
+        cfg.hooks.on_step_start = Some(HookConfig {
+            tool: "git:check".to_string(),
+            on_failure: HookFailure::Defer,
+            args: serde_json::Map::new(),
+        });
+        store.save_project(&cfg).expect("save_project");
+        store
+            .save_mcp_server(&McpServerConfig {
+                server_id: "git".to_string(),
+                transport: McpTransportConfig::Stdio {
+                    command: "mock-git".to_string(),
+                    args: Vec::new(),
+                },
+                write_tools: Vec::new(),
+            })
+            .expect("save_mcp_server");
+
+        ctx.make_backends = Box::new(move |_root: &Path, _config_home: Option<&Path>| {
+            let mut transports: HashMap<String, Arc<dyn McpTransport>> = HashMap::new();
+            transports.insert(
+                "git".to_string(),
+                Arc::new(MockMcpTransport::new("git").with_tool(
+                    "check",
+                    serde_json::json!({
+                        "isError": true,
+                        "content": [{ "type": "text", "text": "PRE_GATE failed" }]
+                    }),
+                )),
+            );
+            Ok(Backends {
+                secrets: secrets.clone(),
+                containers: Arc::new(MockContainerBackend::new()),
+                inference_control: Arc::new(MockInferenceControl::new()),
+                connector: Arc::new(MockMcpConnector { transports }),
+                drivers: DriverSet {
+                    chat: driver.clone(),
+                    cli: Arc::new(MockAgentDriver::new()),
+                },
+            })
+        });
+
+        let code = dispatch_run(
+            RunOptions {
+                mode: Some(ExecutionMode::Loop),
+                ..RunOptions::default()
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("dispatch_run completes with defer limit");
+        assert_eq!(code, 5);
+        let printed = out.as_string();
+        assert!(
+            printed.contains("phase-issue"),
+            "expected phase-issue guidance in stdout: {printed}"
+        );
+
+        let lifecycle_state =
+            load_lifecycle_state(&store.orrery_dir()).expect("load lifecycle state");
+        assert_eq!(lifecycle_state.stage, LifecycleStage::NeedsPhaseIssue);
+        let reason = lifecycle_state
+            .last_issue_reason
+            .expect("last_issue_reason persisted");
+        assert!(
+            reason.contains("limit 1"),
+            "unexpected last_issue_reason: {reason}"
+        );
+    }
+
+    #[test]
+    fn lifecycle_phase_issue_validates_tier_and_resumes_staged() {
+        use orrery_core::lifecycle::{
+            CommandOutput, DEFAULT_PLAN_REVIEW_MODEL, LifecycleStage, LifecycleState,
+            save_lifecycle_state,
+        };
+
+        let dir = TempDir::new().expect("tempdir");
+        let (mut ctx, out, _err) = test_ctx();
+        let store = ConfigStore::new(dir.path(), ctx.config_home.clone()).expect("store");
+        std::fs::create_dir_all(store.orrery_dir().join("checkpoints")).expect("mkdir checkpoints");
+
+        let seeded_lifecycle = LifecycleState {
+            phase_id: "AK".to_string(),
+            stage: LifecycleStage::NeedsPhaseIssue,
+            gate1_approved: true,
+            last_issue_reason: Some("step 2 deferred: PRE_GATE failed".to_string()),
+            ..LifecycleState::default()
+        };
+        save_lifecycle_state(&store.orrery_dir(), &seeded_lifecycle).expect("save lifecycle");
+
+        let plan =
+            ImplementationPlan::parse("## Step 1: First\nb1\n## Step 2: Second\nb2\n", "## Step ")
+                .expect("parse plan");
+        let mut checkpoint = WorkflowCheckpoint::new(&plan);
+        checkpoint.step_ids = vec!["251".to_string(), "252".to_string()];
+        checkpoint.step_statuses = vec![StepStatus::Passed, StepStatus::Deferred];
+        CheckpointManager::new(store.orrery_dir().join("checkpoints"))
+            .save_state(&checkpoint)
+            .expect("save checkpoint");
+
+        let (runner, _) = ScriptedCommandRunner::new(|_, _, _| {
+            Ok(CommandOutput {
+                status_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        });
+
+        let weak_err = dispatch_lifecycle_with_runner(
+            LifecycleCmd::PhaseIssue {
+                model: "flash".to_string(),
+                allow_weak_override: false,
+            },
+            dir.path(),
+            &mut ctx,
+            &runner,
+        )
+        .expect_err("weak model must be rejected for phase-issue");
+        assert!(matches!(weak_err, Error::Validation { .. }));
+
+        out.clear();
+        let code = dispatch_lifecycle_with_runner(
+            LifecycleCmd::PhaseIssue {
+                model: DEFAULT_PLAN_REVIEW_MODEL.to_string(),
+                allow_weak_override: false,
+            },
+            dir.path(),
+            &mut ctx,
+            &runner,
+        )
+        .expect("phase-issue resumes staged");
+        assert_eq!(code, 0);
+
+        let printed = out.as_string();
+        assert!(
+            printed.contains("252"),
+            "expected deferred step ID in output: {printed}"
+        );
+        assert!(
+            printed.contains("PRE_GATE failed"),
+            "expected prior issue reason in output: {printed}"
+        );
+
+        let updated = load_lifecycle_state(&store.orrery_dir()).expect("reload lifecycle");
+        assert_eq!(updated.stage, LifecycleStage::Staged);
+        assert_eq!(updated.last_issue_reason, None);
     }
 }

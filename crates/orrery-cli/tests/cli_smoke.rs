@@ -203,3 +203,92 @@ fn smoke_flag_conflicts_and_redacted_errors() {
         "raw bearer token leaked into stderr: {bearer_stderr:?}"
     );
 }
+
+#[test]
+fn smoke_lifecycle_lint_runs_without_project_or_keyring() {
+    let bin = env!("CARGO_BIN_EXE_orrery");
+    let dir = TempDir::new().expect("create tempdir");
+    let config_home = TempDir::new().expect("create config_home");
+
+    fs::create_dir_all(dir.path().join("src")).expect("create src");
+    fs::write(dir.path().join("src/lib.rs"), "pub fn smoke() {}\n").expect("write src/lib.rs");
+
+    let valid_plan = "\
+# Plan
+
+**Workflow:** phased
+**Phase goal (Phase S1):** Smoke lint check
+**Base gate:** `cargo test --workspace`
+
+### Up Next
+
+| # | Step | Summary |
+| :--- | :--- | :--- |
+| 1 | **STEP 1** | Smoke step |
+
+### STEP 1: Smoke step
+
+```text
+[STEP_ID]
+STEP 1: Smoke step
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - src/lib.rs
+
+[PRE_GATE]
+test -f src/lib.rs
+
+[MUTATION_SPEC]
+Goal: Smoke test
+Contract & Behavior:
+  1. Keep smoke()
+Must still work:
+  - existing callers
+Drops: none
+Tests:
+  - smoke_ok
+
+[POST_GATE]
+cargo test --workspace
+
+[HALT_INVARIANT]
+Halt after POST_GATE exits 0.
+```
+";
+    fs::write(
+        dir.path().join("STEPPED_IMPLEMENTATION_PLAN.md"),
+        valid_plan,
+    )
+    .expect("write valid plan");
+
+    let ok_out = Command::new(bin)
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .current_dir(dir.path())
+        .args(["lifecycle", "lint"])
+        .output()
+        .expect("run lifecycle lint on valid plan");
+    assert_eq!(
+        ok_out.status.code(),
+        Some(0),
+        "expected exit 0, got stdout={}, stderr={}",
+        String::from_utf8_lossy(&ok_out.stdout),
+        String::from_utf8_lossy(&ok_out.stderr)
+    );
+    assert!(!dir.path().join(".orrery/project.toml").exists());
+
+    fs::write(dir.path().join("bad-plan.md"), "# Missing headers\n").expect("write bad plan");
+    let bad_out = Command::new(bin)
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .current_dir(dir.path())
+        .args(["lifecycle", "lint", "--plan", "bad-plan.md"])
+        .output()
+        .expect("run lifecycle lint on invalid plan");
+    assert_eq!(
+        bad_out.status.code(),
+        Some(1),
+        "expected exit 1, got stdout={}, stderr={}",
+        String::from_utf8_lossy(&bad_out.stdout),
+        String::from_utf8_lossy(&bad_out.stderr)
+    );
+}
