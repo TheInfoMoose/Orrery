@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0188"
 type = "task"
 title = "Add phased lifecycle state machine, deterministic staging, exit-code disambiguation + phase-issue routing, two-process ReviewBlind/ReviewContract SHA-256 blind-seal & .tracker/ mutation checks, and Gate 2 triage (FEAT-0009; candidate for Carbon escalation)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-28T19:37:53Z"
-updated_at = "2026-12-28T19:37:53Z"
+updated_at = "2026-12-28T20:00:56Z"
 source_ref = "STEP 251"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 6
 iteration_count = 1
+last_timer_session = "TASK-0188@2026-12-28T19:54:34Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-28"
+commit = "11972f2"
+summary = "STEP 251: Add Phased Lifecycle State Machine, Deterministic Staging, Exit-Code Routing & SHA-256 Blind-Seal Verification (`FEAT-0009`) (phased check PASS)"
