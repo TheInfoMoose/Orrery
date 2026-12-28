@@ -14,8 +14,19 @@ tracked_files = [
     "crates/orrery-tui/src/widgets.rs",
 ]
 
-[items]
-bugs = []
+[[items.bugs]]
+id = "BUG-0111"
+title = "TUI Gate1Approval reject prompt is off-screen on long Drops and Gate2Triage clips Title when Location wraps at 80x24"
+status = "pending"
+severity = "medium"
+created_at = "2026-12-28T20:36:29Z"
+
+[[items.bugs]]
+id = "BUG-0112"
+title = "TUI lifecycle actions block the Tokio event loop with synchronous subprocesses and skip symlink containment on default_review_path"
+status = "pending"
+severity = "medium"
+created_at = "2026-12-28T20:36:29Z"
 
 [[items.features]]
 id = "FEAT-0010"

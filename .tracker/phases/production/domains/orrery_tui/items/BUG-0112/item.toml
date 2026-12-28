@@ -1,0 +1,17 @@
+[item]
+id = "BUG-0112"
+type = "bug"
+title = "TUI lifecycle actions block the Tokio event loop with synchronous subprocesses and skip symlink containment on default_review_path"
+status = "pending"
+severity = "medium"
+scope_ref = "orrery_tui"
+created_at = "2026-12-28T20:36:29Z"
+updated_at = "2026-12-28T20:36:47Z"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

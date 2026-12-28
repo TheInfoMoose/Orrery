@@ -50,7 +50,7 @@ external_id = "FEAT-0010"
 
 [[external_tasks]]
 external_id = "STEPS-orrery_tui"
-title = "Completed 34 implementation steps"
+title = "Completed 36 implementation steps"
 status = "complete"
 
 [[external_tasks]]
@@ -69,6 +69,21 @@ title = "[Phase AK] Native phased lifecycle TUI views: HITL Gate 1 plan approval
 status = "pending"
 
 [[external_tasks]]
+external_id = "BUG-0111"
+title = "TUI Gate1Approval reject prompt is off-screen on long Drops and Gate2Triage clips Title when Location wraps at 80x24"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0112"
+title = "TUI lifecycle actions block the Tokio event loop with synchronous subprocesses and skip symlink containment on default_review_path"
+status = "pending"
+
+[[external_tasks]]
 external_id = "TASK-0180"
 title = "Display and edit cargo_cache_dir in TUI Agent form and Settings summary"
+status = "pending"
+
+[[external_tasks]]
+external_id = "TASK-0194"
+title = "Support configurable review commands for TUI ReviewBlind/ReviewContract or clarify seal-only labels and docs/tui.md"
 status = "pending"

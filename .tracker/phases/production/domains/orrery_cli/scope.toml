@@ -28,3 +28,10 @@ title = "Add native orrery lifecycle CLI subcommands, exit-code 5 disambiguation
 status = "closed"
 severity = "medium"
 created_at = "2026-12-28T19:37:53Z"
+
+[[items.tasks]]
+id = "TASK-0193"
+title = "Add non-mock integration tests exercising real orrery ingest/config set and neb bug+status arg contracts in lifecycle staging and triage"
+status = "pending"
+severity = "medium"
+created_at = "2026-12-28T20:36:29Z"

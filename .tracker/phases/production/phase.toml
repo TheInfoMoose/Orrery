@@ -40,5 +40,5 @@ type = "rust_crate"
 path = "domains/docs"
 
 [summary]
-total_items = 9
+total_items = 18
 completed_items = 6

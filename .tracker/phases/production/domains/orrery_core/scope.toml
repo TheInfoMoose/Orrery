@@ -23,8 +23,47 @@ tracked_files = [
     "crates/orrery-core/tests/live_mcp.rs",
 ]
 
-[items]
-bugs = []
+[[items.bugs]]
+id = "BUG-0105"
+title = 'stage_phase passes absolute plan_path to orrery ingest, omits --plan on phased-step.sh, and defaults marker to "## Step "'
+status = "pending"
+severity = "high"
+created_at = "2026-12-28T20:36:17Z"
+
+[[items.bugs]]
+id = "BUG-0106"
+title = "apply_gate2_triage invokes nonexistent neb bug --status pending flag, duplicates on partial failure, and omits -- before titles"
+status = "pending"
+severity = "high"
+created_at = "2026-12-28T20:36:17Z"
+
+[[items.bugs]]
+id = "BUG-0107"
+title = "execute_review_contract permanently wedges LifecycleState in ReviewContractRunning on error"
+status = "pending"
+severity = "high"
+created_at = "2026-12-28T20:36:17Z"
+
+[[items.bugs]]
+id = "BUG-0108"
+title = "stage_phase allows Gate 1 approval bypass across post-approval plan edits and subsequent phases"
+status = "pending"
+severity = "high"
+created_at = "2026-12-28T20:36:17Z"
+
+[[items.bugs]]
+id = "BUG-0109"
+title = "lint_plan_contract rejects multi-step (NEW) files, misparses trailing backtick prose or Forbidden paths none, and accepts empty Up Next"
+status = "pending"
+severity = "medium"
+created_at = "2026-12-28T20:36:29Z"
+
+[[items.bugs]]
+id = "BUG-0110"
+title = "parse_disposition_token misclassifies [backlog]/[drop] cards mentioning next-phase/backlog in rationale and ignores code fences"
+status = "pending"
+severity = "medium"
+created_at = "2026-12-28T20:36:29Z"
 
 [[items.features]]
 id = "FEAT-0009"
