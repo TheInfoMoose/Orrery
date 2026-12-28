@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0187"
 type = "task"
 title = "Add Argon 6-tag contract linter, AGY role-tier validator, and rktb audit --strict pre-staging gate in orrery-core (FEAT-0009)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-28T19:37:53Z"
-updated_at = "2026-12-28T19:37:53Z"
+updated_at = "2026-12-28T19:54:33Z"
 source_ref = "STEP 250"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 5
 iteration_count = 1
+last_timer_session = "TASK-0187@2026-12-28T19:49:30Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-28"
+commit = "66c5a0c"
+summary = "STEP 250: Add Argon Contract Linter, AGY Role-Tier Validator & `rktb audit --strict` Gate (`FEAT-0009`) (phased check PASS)"
