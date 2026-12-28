@@ -25,4 +25,10 @@ tracked_files = [
 
 [items]
 bugs = []
-features = []
+
+[[items.features]]
+id = "FEAT-0009"
+title = "[Phase AK] Native phased lifecycle engine: Argon contract linter, AGY role-tier validation, rktb audit pre-staging gate, exit-code disambiguation, and SHA-256 blind-seal verification"
+status = "open"
+severity = "medium"
+created_at = "2026-12-03T03:14:40Z"

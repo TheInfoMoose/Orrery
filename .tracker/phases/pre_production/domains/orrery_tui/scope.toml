@@ -203,13 +203,6 @@ status = "closed"
 severity = "medium"
 created_at = "2026-11-20T22:03:17Z"
 
-[[items.features]]
-id = "FEAT-0010"
-title = "[Phase AK] Native phased lifecycle TUI views: HITL Gate 1 plan approval, Gate 2 Finding Triage Cards, blind-seal status, and phase-issue resume controls"
-status = "open"
-severity = "medium"
-created_at = "2026-12-03T03:14:40Z"
-
 [[items.tasks]]
 id = "TASK-0004"
 title = "Remove unreachable!() from EngineController::handle (F63-10)"

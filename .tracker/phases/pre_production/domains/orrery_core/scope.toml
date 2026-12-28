@@ -422,40 +422,12 @@ status = "closed"
 severity = "low"
 created_at = "2026-12-03T01:44:40Z"
 
-[[items.bugs]]
-id = "BUG-0098"
-title = "Prevent symlink escape in cargo_cache_dir validation and mount"
-status = "pending"
-severity = "high"
-created_at = "2026-12-28T04:53:03Z"
-
-[[items.bugs]]
-id = "BUG-0099"
-title = "Reject /run, /home, /home/<user>, and bare /tmp in validate_cargo_cache_dir"
-status = "pending"
-severity = "high"
-created_at = "2026-12-28T04:53:03Z"
-
-[[items.bugs]]
-id = "BUG-0100"
-title = "Reject colons and control characters in validate_cargo_cache_dir"
-status = "pending"
-severity = "medium"
-created_at = "2026-12-28T04:53:03Z"
-
 [[items.features]]
 id = "FEAT-0004"
 title = "Run a phase queue from .orrery/phase.toml with operator user steps"
 status = "closed"
 severity = "high"
 created_at = "2026-11-20T01:36:38Z"
-
-[[items.features]]
-id = "FEAT-0009"
-title = "[Phase AK] Native phased lifecycle engine: Argon contract linter, AGY role-tier validation, rktb audit pre-staging gate, exit-code disambiguation, and SHA-256 blind-seal verification"
-status = "open"
-severity = "medium"
-created_at = "2026-12-03T03:14:40Z"
 
 [[items.tasks]]
 id = "TASK-0001"
@@ -1072,10 +1044,3 @@ title = "Update README.md (RON themes, TUI catalog editing, --version, §9.20.5,
 status = "closed"
 severity = "medium"
 created_at = "2026-12-04T11:52:05Z"
-
-[[items.tasks]]
-id = "TASK-0179"
-title = "Add unit tests for cargo_cache_dir across llm.rs, app.rs, commands.rs, and config.rs"
-status = "pending"
-severity = "medium"
-created_at = "2026-12-28T04:53:03Z"

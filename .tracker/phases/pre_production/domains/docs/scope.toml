@@ -9,10 +9,4 @@ description = "User and technical documentation (`README.md`, `CLAUDE.md`, `Orre
 
 [items]
 bugs = []
-
-[[items.features]]
-id = "FEAT-0007"
-title = "Technical documentation, plain-prose checks, and cargo deny/llvm-cov CI gates"
-status = "open"
-severity = "medium"
-created_at = "2026-12-03T03:14:40Z"
+features = []

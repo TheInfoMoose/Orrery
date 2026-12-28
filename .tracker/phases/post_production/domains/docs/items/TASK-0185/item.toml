@@ -1,0 +1,20 @@
+schema_version = 2
+
+[item]
+id = "TASK-0185"
+type = "task"
+title = "Refactor README.md into a concise entry point with navigation index and create categorized docs/ guides (including cargo_cache_dir) per documentation-policy.md (FEAT-0007)"
+status = "open"
+severity = "medium"
+scope_ref = "docs"
+created_at = "2026-12-28T05:16:16Z"
+updated_at = "2026-12-28T05:16:16Z"
+source_ref = "STEP 248"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

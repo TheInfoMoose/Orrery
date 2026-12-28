@@ -1,7 +1,31 @@
 # Written by phased-step.sh new-phase from the plan's Up Next table.
 # Regenerated every phase; edits here are lost.
-phase = "AJ2"
+phase = "AJ3"
 
 [[queue]]
-step = "243"
-item = "TASK-0178"
+step = "244"
+item = "TASK-0181"
+
+[[queue]]
+step = "245"
+item = "TASK-0182"
+
+[[queue]]
+user = "AJ3-1"
+title = "Install Rust 1.101.0 (rustfmt, clippy, llvm-tools-preview) on host, rebuild/point AgentCli container image (1.101.0 + cargo-deny + rktb), and relocate/remove untracked docs/codebase-audit-report.md (FEAT-0007)"
+
+[[queue]]
+step = "246"
+item = "TASK-0183"
+
+[[queue]]
+step = "247"
+item = "TASK-0184"
+
+[[queue]]
+step = "248"
+item = "TASK-0185"
+
+[[queue]]
+step = "249"
+item = "TASK-0186"

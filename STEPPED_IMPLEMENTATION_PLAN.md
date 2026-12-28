@@ -29,7 +29,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose `PRE_GATE` then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase and review triage, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase AJ2):** Unblock the failing GitHub Actions CI `cargo deny --locked check` gate by updating yanked `pin-project-lite 0.2.17` to `>=0.2.19` in `Cargo.lock` (resolving CI failure on run `47346054389`) so Phase AK starts on a green CI baseline.
+**Phase goal (Phase AJ3):** Harden `AgentCli` `cargo_cache_dir` path validation and symlink-safe runtime mount preparation with cross-crate unit tests (`BUG-0098`, `BUG-0099`, `BUG-0100`, `TASK-0179`), add weekly scheduled CI security audits and manual dispatch, align Rust toolchain/MSRV (`1.101.0`) and workspace dependencies with RustSec/dependency policies (upgrading `rmcp` to `3.17.0` to drop `chrono` and remove `RUSTSEC-2026-0543`), restructure `README.md` + categorized `docs/` guides per `documentation-policy.md`, expand `docs_use_plain_technical_wording` to `docs/*.md` + word-boundary assertions (`TASK-0177`), and synchronize `CLAUDE.md` and `.rocket/` docs metadata (`FEAT-0007`).
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -39,7 +39,13 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 243** | `/goal` | Update yanked `pin-project-lite` (`0.2.17` → `>=0.2.19`) in `Cargo.lock` to unblock CI `cargo deny --locked check` gate | `Cargo.lock` | — |
+| 1 | **STEP 244** | `/goal` | Harden `cargo_cache_dir` path validation (reject `/run`, `/home`, `/home/<user>`, bare `/tmp`, `:`, control chars) and symlink-safe runtime preparation/mount in `CliContainerDriver::run_turn` + core unit tests (`BUG-0098`, `BUG-0099`, `BUG-0100`, `TASK-0179`) | `crates/orrery-core/src/config.rs`, `crates/orrery-core/src/llm.rs` | — |
+| 2 | **STEP 245** | `/goal` | Add CLI (`add-cli`/`list`/`show`) and TUI (`CatalogFormKind::Agent` edit preservation) unit tests for `cargo_cache_dir` (`TASK-0179`) | `crates/orrery-cli/src/commands.rs`, `crates/orrery-tui/src/app.rs` | — |
+| 3 | **[USER] AJ3-1** | `—` | Install Rust `1.101.0` (`rustfmt`, `clippy`, `llvm-tools-preview`) on host, rebuild/point `AgentCli` container image (`1.101.0` + `cargo-deny` + `rktb`), and relocate/remove untracked `docs/codebase-audit-report.md` (`FEAT-0007`) | — | — |
+| 4 | **STEP 246** | `/boost` | Update Rust toolchain/MSRV (`1.101.0`), workspace dependencies (`rmcp 3.17.0`, `bollard 0.22.0`, `serde 1.0.230`, `serde_json 1.0.157`, latest stable), `Cargo.lock`, driver compatibility, and remove `RUSTSEC-2026-0543` ignore (`FEAT-0007`) | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `deny.toml`, `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/mcp.rs` | `[USER] AJ3-1` |
+| 5 | **STEP 247** | `/goal` | Add weekly `schedule:` (`0 6 * * 1` UTC) `security-audit` job, `workflow_dispatch:`, and Rust `1.101.0` alignment in `.github/workflows/ci.yml` (`FEAT-0007`) | `.github/workflows/ci.yml` | STEP 246 |
+| 6 | **STEP 248** | `/goal` | Refactor `README.md` into a concise entry point with navigation index and create categorized `docs/` guides (including `cargo_cache_dir`) per `documentation-policy.md` (`FEAT-0007`) | `README.md`, `docs/cli-and-config.md`, `docs/tui.md`, `docs/themes.md`, `docs/security-and-testing.md` | STEP 244, STEP 247 |
+| 7 | **STEP 249** | `/goal` | Expand `docs_use_plain_technical_wording` to `docs/*.md` + word-boundary guard (`TASK-0177`), and sync `CLAUDE.md` and `.rocket/` docs metadata (`FEAT-0007`) | `crates/orrery-core/src/plan.rs`, `CLAUDE.md`, `.rocket/components/docs.toml`, `.rocket/components/docs.md`, `.rocket/project.toml` | `[USER] AJ3-1`, STEP 248 |
 
 ### Completed
 
@@ -292,6 +298,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 241** | **COMPLETED** (2026-12-04, phased via Orrery: host `check` PASS, commit `4fc7727`; phase review AJ PASS, closes `TASK-0084`, backlog `BUG-0096`, `BUG-0097`, `TASK-0176`) | `/goal` | Add phased-run `amend` path (`TASK-0084`), fail loudly on malformed `.tracker/**/item.toml` TOML (`TASK-0090`), and align `validate-step.sh` `STEP_ID` regex (`TASK-0090`) | `scripts/phased-step.sh`, `scripts/validate-step.sh` |
 | **STEP 242** | **COMPLETED** (2026-12-04, phased via Orrery: host `check` PASS, commit `7b1fd3c`; phase review AJ PASS, backlog `TASK-0177`) | `/goal` | Update `README.md` (RON themes, TUI catalog editing, `--version`, §9.20.5, `limits.live_stream_max_files`, CI gates, phased `amend`) and add `docs_use_plain_technical_wording` regression test (`TASK-0090`) | `README.md`, `crates/orrery-core/src/plan.rs` |
 | **[USER] AJ-1** | **COMPLETED** (2026-12-04, operator/planning pass: commit `e5f035e`; phase review AJ PASS, closes `TASK-0090`) | — | Reconcile `ORRERY_TECHNICAL_SPECIFICATION.md` drift (§6.3, §7, §9.10, §9.18.5, §9.19.5, §9.24.3 `orrery reset --step`) and verify `.tracker/project.toml` metadata (`TASK-0090`) | `ORRERY_TECHNICAL_SPECIFICATION.md`, `.tracker/project.toml` |
+| **STEP 243** | **COMPLETED** (2026-12-06, phased via Orrery: host `check` PASS, commit `86e0c6b`; phase review AJ2 PASS) | `/goal` | Update yanked `pin-project-lite` (`0.2.17` → `>=0.2.19`) in `Cargo.lock` to unblock CI `cargo deny --locked check` gate | `Cargo.lock` |
 
 ### Future phases
 
@@ -14282,6 +14289,363 @@ Tests:
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo check -p orrery-core --all-targets --features live-backends --locked && cargo deny --offline --locked check && grep -A2 'name = "pin-project-lite"' Cargo.lock | grep -Eq 'version = "0\.2\.(19|[2-9][0-9])"'
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+---
+
+### STEP 244: Harden `cargo_cache_dir` Path Validation & Symlink-Safe Runtime Mount Preparation
+
+* **Recommended Command:** `/goal`
+* **Advances:** `BUG-0098`, `BUG-0099`, `BUG-0100`, `TASK-0179`
+
+```text
+[STEP_ID]
+STEP 244: Harden `validate_cargo_cache_dir` (reject `/run`, `/home`, `/home/<user>`, bare `/tmp`, `:`, and control chars), add symlink-safe `resolve_and_prepare_cargo_cache_dir`, wire it into `CliContainerDriver::run_turn`, and add core unit tests.
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/config.rs
+  - crates/orrery-core/src/llm.rs
+READ_ONLY_REFS:
+  - .phased/interfaces/phase-AJ3.md (§1, §5)
+  - crates/orrery-core/src/config.rs:1295-1348 (validate_cargo_cache_dir), 2117-2166 (resolve_safe_within_dir), 7514-7591 (agent_cli_cargo_cache_dir_serde_and_validation)
+  - crates/orrery-core/src/docker.rs:733-791 (mounts_for), 1234-1290 (create_body)
+  - crates/orrery-core/src/llm.rs:1310-1410 (CliContainerDriver::run_turn), 3225-3338 (sample_cli_invocation, find_mount_host, valid_report_accepted), 4204-4259 (cli_container_rejects_symlink_report)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change `docker::mounts_for`'s public signature or make `validate_cargo_cache_dir` require the directory to exist on disk. Do not add `#[allow(...)]`, `.unwrap()`, or `.expect()` in production paths.
+
+[PRE_GATE]
+true
+
+[MUTATION_SPEC]
+Goal: `cargo_cache_dir` validation rejects unsafe paths (`/run`, `/home`, `/home/<user>`, bare `/tmp`) and Docker bind-corrupting characters (`:`, control chars), and `CliContainerDriver::run_turn` resolves and re-validates symlinks before creating or bind-mounting `/orrery/cargo-cache`.
+
+Contract & Behavior:
+  1. `crates/orrery-core/src/config.rs` (`validate_cargo_cache_dir`) per `.phased/interfaces/phase-AJ3.md` §1.1:
+     - Keep `validate_cargo_cache_dir` purely lexical (does not require disk existence so `save_agent`/`load_agents` continue accepting not-yet-created paths).
+     - Reject non-UTF-8 paths, `:` characters, and any control character (`c.is_control()`, including `\0`, `\n`, `\r`, `\x1b`, `\x7f`) with `Error::Validation { field: "backend.cargo_cache_dir", .. }` (`BUG-0100`).
+     - Add `"run"` to `FORBIDDEN_TOP_LEVEL`, reject bare `/tmp` (`first == "tmp" && normal_components.len() < 2`), and reject `/home` and `/home/<user>` (`first == "home" && normal_components.len() < 3`), while still accepting subdirectories such as `/tmp/<subdir>` and `/home/<user>/.cache/cargo-build/orrery` (`BUG-0099`).
+  2. `crates/orrery-core/src/config.rs` (`pub(crate) fn resolve_and_prepare_cargo_cache_dir(path: &Path) -> Result<PathBuf>`) per `.phased/interfaces/phase-AJ3.md` §1.2 (`BUG-0098`):
+     - Validate lexically, walk components from root with `symlink_metadata` to detect dangling symlinks and non-directory existing ancestors, canonicalize the deepest existing prefix, join any missing suffix components, and re-run `validate_cargo_cache_dir` on `resolved_target` BEFORE calling `std::fs::create_dir_all(&resolved_target)`.
+     - After `create_dir_all(&resolved_target)`, canonicalize the resulting path (`std::fs::canonicalize`) and re-run `validate_cargo_cache_dir(&canonical)?` before returning `Ok(canonical)`.
+  3. `crates/orrery-core/src/llm.rs` (`CliContainerDriver::run_turn`) per `.phased/interfaces/phase-AJ3.md` §1.2 (`BUG-0098`):
+     - For `WorkspaceMount::ReadWrite` with `Some(cache_dir)`, replace bare `std::fs::create_dir_all(cache_dir)` with `resolve_and_prepare_cargo_cache_dir(cache_dir)?` and pass the returned canonical path into the `/orrery/cargo-cache` `MountSpec::Bind` passed to `self.backend.run_to_completion` (keeping `docker::mounts_for` unchanged).
+     - For `WorkspaceMount::ReadOnly` and `WorkspaceMount::None`, do not create `cache_dir` and do not mount `/orrery/cargo-cache`.
+
+Must still work:
+  - Existing `agent_cli_cargo_cache_dir_serde_and_validation` (`config.rs:7514-7591`), `mounts_cli_readwrite_with_cargo_cache_dir` (`docker.rs:1724-1760`), `tui_action_parity` (`commands.rs:4813`), and all `CliContainerDriver` tests remain green.
+
+Drops: none
+
+Tests:
+  - `cargo_cache_dir_rejects_unsafe_paths_and_chars` (`crates/orrery-core/src/config.rs`): asserts `AgentConfig::validate` rejects `""`, `/tmp/cache:v1`, `/tmp/foo:/etc:rw`, `/tmp/cache\n1`, `/tmp/cache\x1b`, `/run`, `/run/user/1000`, `/home`, `/home/testuser`, and bare `/tmp`, while accepting `/tmp/orrery-cache` and `/home/testuser/.cache/cargo-build/orrery`.
+  - `resolve_and_prepare_cargo_cache_dir_rejects_symlink_escapes` (`crates/orrery-core/src/config.rs`): uses `TempDir` and Unix symlinks to verify rejection of (a) symlink -> `/etc`, (b) symlinked ancestor -> `/etc` with missing child `<link>/sub/cache`, (c) dangling symlink -> `/etc/nonexistent`, and (d) symlink -> `/tmp`; asserts a real subdirectory inside `TempDir` succeeds and returns its canonical path.
+  - `cli_driver_mounts_canonical_cargo_cache_dir_only_for_readwrite` (`crates/orrery-core/src/llm.rs`): runs `CliContainerDriver::run_turn` with a mock `ContainerBackend` and verifies `ReadWrite` creates a missing `TempDir`-scoped cache dir and mounts its canonical path at `/orrery/cargo-cache` (`read_only: false`), whereas `ReadOnly` and `None` neither create the dir nor mount `/orrery/cargo-cache`.
+  - `cli_driver_rejects_symlink_cargo_cache_dir_before_container_run` (`crates/orrery-core/src/llm.rs`): runs `CliContainerDriver::run_turn` with `ReadWrite` and a symlinked `cargo_cache_dir` targeting `/etc` and asserts `Error::Validation` is returned with zero container runs recorded by the mock backend.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'pub(crate) fn resolve_and_prepare_cargo_cache_dir' crates/orrery-core/src/config.rs && grep -Fq 'resolve_and_prepare_cargo_cache_dir' crates/orrery-core/src/llm.rs && grep -Fq 'fn cargo_cache_dir_rejects_unsafe_paths_and_chars' crates/orrery-core/src/config.rs && grep -Fq 'fn resolve_and_prepare_cargo_cache_dir_rejects_symlink_escapes' crates/orrery-core/src/config.rs && grep -Fq 'fn cli_driver_mounts_canonical_cargo_cache_dir_only_for_readwrite' crates/orrery-core/src/llm.rs && grep -Fq 'fn cli_driver_rejects_symlink_cargo_cache_dir_before_container_run' crates/orrery-core/src/llm.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+---
+
+### STEP 245: Add CLI and TUI Unit Tests for `cargo_cache_dir` Persistence, Formatting & Edit Preservation
+
+* **Recommended Command:** `/goal`
+* **Advances:** `TASK-0179`
+
+```text
+[STEP_ID]
+STEP 245: Add unit tests in `crates/orrery-cli/src/commands.rs` and `crates/orrery-tui/src/app.rs` covering CLI `add-cli --cargo-cache-dir` persistence and `list`/`show` formatting plus TUI `CatalogFormKind::Agent` edit preservation.
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-cli/src/commands.rs
+  - crates/orrery-tui/src/app.rs
+READ_ONLY_REFS:
+  - .phased/interfaces/phase-AJ3.md (§1.3, §5)
+  - crates/orrery-cli/src/args.rs:260-283 (AgentCmd::AddCli)
+  - crates/orrery-cli/src/commands.rs:122-151 (format_agent_backend), 705-810 (dispatch_agent)
+  - crates/orrery-tui/src/app.rs:2639-2663 (existing_cargo_cache_dir edit preservation), 5540-5584 (agent form roundtrip test)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not modify production behavior in `commands.rs` or `app.rs` (test-only step), and do not add TUI UI fields for editing `cargo_cache_dir` (deferred to `TASK-0180`).
+
+[PRE_GATE]
+true
+
+[MUTATION_SPEC]
+Goal: Automated unit tests guard CLI `add-cli --cargo-cache-dir` TOML persistence and `list`/`show` output formatting, as well as TUI `CatalogFormKind::Agent` edit preservation of an existing `Some(cargo_cache_dir)`.
+
+Contract & Behavior:
+  1. `crates/orrery-cli/src/commands.rs` (`mod tests`) per `.phased/interfaces/phase-AJ3.md` §1.3:
+     - Add `agent_add_cli_persists_and_formats_cargo_cache_dir` exercising `dispatch_agent` through a `TempDir`-isolated `CliContext`:
+       - Call `AgentCmd::AddCli` with `cargo_cache_dir: Some(tempdir.path().join("cargo-cache"))`, verify the saved agent loaded via `ConfigStore::load_agents` retains that exact `cargo_cache_dir`, and verify both `AgentCmd::List` and `AgentCmd::Show` output include `cargo_cache_dir=<path>`.
+       - Call `AgentCmd::AddCli` for a second agent with `cargo_cache_dir: None`, and verify that agent's `AgentCmd::List` line and `AgentCmd::Show` output both omit `cargo_cache_dir=`.
+  2. `crates/orrery-tui/src/app.rs` (`mod tests`) per `.phased/interfaces/phase-AJ3.md` §1.3:
+     - Add `agent_form_edit_preserves_existing_cargo_cache_dir`: construct an `App` containing an `AgentCli` agent with `cargo_cache_dir: Some(PathBuf::from("/tmp/orrery-test-cache"))`, open `CatalogFormKind::Agent` in edit mode for that agent, submit save via the real form action/key handler, and assert the emitted `AppAction::SaveAgent` preserves `cargo_cache_dir == Some(PathBuf::from("/tmp/orrery-test-cache"))`.
+
+Must still work:
+  - All existing CLI and TUI unit tests, including `tui_action_parity`, continue to pass unchanged.
+
+Drops: none
+
+Tests:
+  - `agent_add_cli_persists_and_formats_cargo_cache_dir` (`crates/orrery-cli/src/commands.rs`): real `dispatch_agent` `AddCli`/`List`/`Show` roundtrip -> saved TOML and formatted output match expected `cargo_cache_dir` presence/absence.
+  - `agent_form_edit_preserves_existing_cargo_cache_dir` (`crates/orrery-tui/src/app.rs`): real TUI `CatalogFormKind::Agent` edit + save -> emitted `AppAction::SaveAgent` retains `Some("/tmp/orrery-test-cache")`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'fn agent_add_cli_persists_and_formats_cargo_cache_dir' crates/orrery-cli/src/commands.rs && grep -Fq 'fn agent_form_edit_preserves_existing_cargo_cache_dir' crates/orrery-tui/src/app.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+---
+
+### STEP 246: Update Rust Toolchain/MSRV, Workspace Dependencies & Remove `RUSTSEC-2026-0543` Ignore
+
+* **Recommended Command:** `/boost`
+* **Advances:** `FEAT-0007`
+
+```text
+[STEP_ID]
+STEP 246: Align Rust toolchain/MSRV to `1.101.0`, update direct workspace dependencies (`rmcp 3.17.0`, `bollard 0.22.0`, `serde 1.0.230`, `serde_json 1.0.157`, and remaining latest-stable crates) in `Cargo.toml` / `Cargo.lock`, adapt `docker.rs`/`mcp.rs` if required, and remove the `RUSTSEC-2026-0543` (`chrono`) ignore from `deny.toml`.
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - Cargo.toml
+  - Cargo.lock
+  - rust-toolchain.toml
+  - deny.toml
+  - crates/orrery-core/src/docker.rs
+  - crates/orrery-core/src/mcp.rs
+READ_ONLY_REFS:
+  - .phased/interfaces/phase-AJ3.md (§2, §5)
+  - crates/orrery-core/src/docker.rs:1216-1448 (BollardContainerBackend, ContainerBackend impl), 2685-2721, 3150-3278
+  - crates/orrery-core/src/mcp.rs:634-907 (RmcpTransport connect, shutdown, and McpTransport impl)
+  - crates/orrery-core/tests/live_docker.rs:1-100 (ContainerBackend callers)
+  - crates/orrery-core/tests/live_mcp.rs:1-131 (RmcpTransport callers)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Never hand-edit `Cargo.lock` (update solely via Cargo). Never add new advisory, yanked, or license ignore entries to `deny.toml` without halting for explicit operator approval. Do not alter `ContainerBackend` or `McpTransport` public trait signatures or runtime behavior beyond adapting to `bollard 0.22.0` / `rmcp 3.17.0` types.
+
+[PRE_GATE]
+rustup run 1.101.0 rustc --version && rustup run 1.101.0 cargo clippy --version && rustup run 1.101.0 cargo fmt --version && cargo deny --version
+
+[MUTATION_SPEC]
+Goal: The workspace targets Rust `1.101.0`, resolves all direct dependencies on their latest stable releases with zero advisories and zero yanked crates (`serde >= 1.0.230`, `serde_json >= 1.0.157`), drops transitive `chrono` via `rmcp 3.17.0`, and passes `cargo deny --locked check` with an empty `[advisories].ignore` list.
+
+Contract & Behavior:
+  1. `Cargo.toml` and `rust-toolchain.toml` per `.phased/interfaces/phase-AJ3.md` §2.1–§2.2:
+     - Set `workspace.package.rust-version = "1.101.0"` and `rust-toolchain.toml` `channel = "1.101.0"` (keeping `components = ["rustfmt", "clippy"]` and `edition = "2024"`).
+     - Update `[workspace.dependencies]` to the latest stable versions listed in `.phased/interfaces/phase-AJ3.md` §2.2 (preserving all existing `default-features` and `features` arrays, including `rmcp` `default-features = false`).
+     - Refresh `Cargo.lock` via Cargo (`cargo update` / `cargo fetch`) so all direct and transitive crates resolve cleanly with zero yanked crates (`serde >= 1.0.230`) and zero RustSec advisories (`serde_json >= 1.0.157`).
+  2. `crates/orrery-core/src/docker.rs` and `crates/orrery-core/src/mcp.rs` per `.phased/interfaces/phase-AJ3.md` §2.3:
+     - Adapt `BollardContainerBackend::start` and `BollardContainerBackend::stop` to `bollard 0.22.0`'s `StartContainerResult` and `StopContainerResult` return types while keeping `ContainerBackend` signatures (`Result<()>`), `Error::Docker` mapping, and `is_not_found` handling unchanged.
+     - Modify `crates/orrery-core/src/mcp.rs` only if `rmcp 3.17.0` requires a minimal compile-compatibility adjustment; preserve all `RmcpTransport` / `McpTransport` public APIs and behavior.
+  3. `deny.toml` per `.phased/interfaces/phase-AJ3.md` §2.3:
+     - Confirm `chrono` is completely absent from the workspace dependency graph (`cargo tree -i chrono --locked` reports no matching package).
+     - Remove the `RUSTSEC-2026-0543` ignore entry and comment so `[advisories].ignore = []`. If any unexpected advisory or license error appears under `cargo deny --locked check`, halt and report rather than adding an unapproved ignore.
+
+Must still work:
+  - All workspace tests (`orrery-core`, `orrery-tui`, `orrery-cli`), Clippy (`--all-targets -D warnings`), `--features live-backends` compilation (`live_docker.rs`, `live_mcp.rs`, `live_llm.rs`, `live_engine.rs`, `live_keyring.rs`), `tui_action_parity`, and `acceptance_fixture_counts_plan_steps`.
+
+Drops: none
+
+Tests:
+  - `cargo test --workspace --locked`: verifies every unit, integration, and doc-test passes on Rust `1.101.0` with updated dependencies.
+  - `cargo check -p orrery-core --all-targets --features live-backends --locked`: verifies `BollardContainerBackend`, `RmcpTransport`, and all `live_*.rs` tests compile cleanly against `bollard 0.22.0`, `rmcp 3.17.0`, and `dbus-secret-service-keyring-store 1.1.0`.
+  - `cargo deny --locked check` and `! cargo tree -i chrono --locked`: verify zero advisories, zero yanked crates, zero `[advisories].ignore` waivers, and complete removal of `chrono` from `Cargo.lock`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo check -p orrery-core --all-targets --features live-backends --locked && cargo deny --locked check && ! cargo tree -i chrono --locked >/dev/null 2>&1 && grep -Fq 'rust-version = "1.101.0"' Cargo.toml && grep -Fq 'channel = "1.101.0"' rust-toolchain.toml && grep -Eq 'rmcp = \{ version = "3\.17\.' Cargo.toml && grep -Eq 'bollard = "0\.22\.' Cargo.toml && ! grep -Fq 'RUSTSEC-2026-0543' deny.toml
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+---
+
+### STEP 247: Add Weekly Security Audit Schedule, `workflow_dispatch`, and Rust `1.101.0` Alignment in CI
+
+* **Recommended Command:** `/goal`
+* **Advances:** `FEAT-0007`
+
+```text
+[STEP_ID]
+STEP 247: Add weekly Monday `06:00 UTC` `schedule:` (`security-audit` job) and `workflow_dispatch:` triggers and update Rust toolchain installation to `1.101.0` in `.github/workflows/ci.yml`.
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - .github/workflows/ci.yml
+READ_ONLY_REFS:
+  - .phased/interfaces/phase-AJ3.md (§3, §5)
+  - rust-toolchain.toml:1-3 (toolchain channel and components)
+  - deny.toml:1-39 (advisory, yanked, and graph target policy)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not remove or weaken any of the 7 existing `gates` checks (`fmt`, `clippy`, `test`, `deny`, `live-backends`, `llvm-cov` 80% floor, `--release`), do not relax `permissions: contents: read`, and do not unpin the `actions/checkout` commit SHA.
+
+[PRE_GATE]
+grep -Fq 'channel = "1.101.0"' rust-toolchain.toml && grep -Fq 'rust-version = "1.101.0"' Cargo.toml
+
+[MUTATION_SPEC]
+Goal: GitHub Actions CI automatically audits `Cargo.lock` against the live RustSec advisory database and crates.io index every Monday at `06:00 UTC` (and on manual `workflow_dispatch`), while running all 7 quality gates on Rust `1.101.0` for pushes, pull requests, and manual dispatches.
+
+Contract & Behavior:
+  1. `.github/workflows/ci.yml` per `.phased/interfaces/phase-AJ3.md` §3:
+     - Under `on:`, keep `push: branches: [main]` and `pull_request:`, and add `schedule:` with `- cron: '0 6 * * 1'` and `workflow_dispatch:`.
+     - Preserve `permissions: contents: read`, `env: CARGO_TERM_COLOR: always`, and `concurrency:`.
+     - Update the `gates` job with `if: github.event_name != 'schedule'` and update its Rust toolchain install step from `1.99.1` to `1.101.0` (`rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy --component llvm-tools-preview && rustup default 1.101.0`), preserving all 7 gate steps verbatim.
+     - Add a `security-audit` job (`runs-on: ubuntu-latest`, `timeout-minutes: 15`, `if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'`) that checks out the repository using the same pinned `actions/checkout` SHA, installs minimal Rust `1.101.0`, installs `cargo-deny` (`cargo install --locked cargo-deny`), and runs `cargo deny --locked check`.
+
+Must still work:
+  - Push and pull request runs execute all 7 `gates` checks (`fmt`, `clippy`, `test`, `cargo deny --locked check`, `live-backends` compile check, `llvm-cov >= 80%`, `--release` build) with zero skipped checks.
+  - All workspace checks in the Base gate remain green.
+
+Drops: none
+
+Tests:
+  - Workflow structure verification in `[POST_GATE]`: confirms `schedule:` (`cron: '0 6 * * 1'`), `workflow_dispatch:`, `security-audit:`, `1.101.0`, and `cargo deny --locked check` are present, zero stale `1.99.1` references remain, and all 7 `gates` steps remain intact.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq "cron: '0 6 * * 1'" .github/workflows/ci.yml && grep -Fq 'workflow_dispatch:' .github/workflows/ci.yml && grep -Fq 'security-audit:' .github/workflows/ci.yml && grep -Fq '1.101.0' .github/workflows/ci.yml && grep -Fq 'cargo llvm-cov --workspace --locked --fail-under-lines 80' .github/workflows/ci.yml && ! grep -Fq '1.99.1' .github/workflows/ci.yml
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+---
+
+### STEP 248: Refactor `README.md` into Concise Entry Point and Create Categorized `docs/` Guides
+
+* **Recommended Command:** `/goal`
+* **Advances:** `FEAT-0007`
+
+```text
+[STEP_ID]
+STEP 248: Refactor `README.md` into a concise entry point with a git-browsable `docs/` navigation index and create `docs/cli-and-config.md`, `docs/tui.md`, `docs/themes.md`, and `docs/security-and-testing.md` complying with `documentation-policy.md`.
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - README.md
+  - docs/cli-and-config.md (NEW)
+  - docs/tui.md (NEW)
+  - docs/themes.md (NEW)
+  - docs/security-and-testing.md (NEW)
+READ_ONLY_REFS:
+  - .phased/interfaces/phase-AJ3.md (§4.1, §5)
+  - crates/orrery-core/src/theme.rs:7-100,167-226 (RON ThemeConfig, ThemePalette, ThemeChrome, BorderStyle, validation limits)
+  - crates/orrery-core/src/config.rs:297-317 (SETTABLE_KEYS, default_template), 1028-1042 (AgentBackend::AgentCli incl. cargo_cache_dir), 1295-1348 (validate_cargo_cache_dir)
+  - crates/orrery-cli/src/args.rs:260-283 (AgentCmd::AddCli --cargo-cache-dir)
+  - crates/orrery-core/src/docker.rs:733-791 (mounts_for ReadWrite /orrery/cargo-cache)
+  - crates/orrery-core/src/plan.rs:597-635 (BANNED_TERMS list)
+  - crates/orrery-core/tests/live_llm.rs:18-39,113-139 (ORRERY_LIVE_LLM_* and ORRERY_LIVE_CLOUD_* env vars)
+  - crates/orrery-core/tests/live_mcp.rs:6-21,62-70,94-118 (ORRERY_LIVE_MCP_* env vars)
+  - .github/workflows/ci.yml:1-65 (CI triggers, Rust 1.101.0, gates, security-audit job)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Never include real host paths, usernames, IPs, credentials, promotional phrasing, or banned stylistic theme labels (`phosphor`, `amberglow`, `crt_amber`, `retro`).
+
+[PRE_GATE]
+grep -Fq "cron: '0 6 * * 1'" .github/workflows/ci.yml && grep -Fq 'rust-version = "1.101.0"' Cargo.toml && grep -Fq 'resolve_and_prepare_cargo_cache_dir' crates/orrery-core/src/config.rs
+
+[MUTATION_SPEC]
+Goal: `README.md` serves as a concise, operationally clear entry point linking four single-scope `docs/` guides, with explicit starting points, step transitions and expected end states, separate validation steps, one execution unit per code block, and explicit `$PATH` installation instructions for `orrery`.
+
+Contract & Behavior:
+  1. `README.md` per `.phased/interfaces/phase-AJ3.md` §4.1:
+     - Keep concise Overview (plain technical prose; color palette never a headline feature), `## Requirements` (Rust `1.101.0` or newer, edition `2024`, `libdbus-1-dev` + `pkg-config`, OS keychain, optional Docker / `llama.cpp`), `## Build`, `## Quickstart`, and `## Documentation` (relative-link navigation menu to `docs/cli-and-config.md`, `docs/tui.md`, `docs/themes.md`, and `docs/security-and-testing.md`).
+     - In `## Build` and `## Quickstart`: state the explicit starting directory/context before Step 1; before each subsequent step, state the expected end state of the previous step and whether the context/directory changes; put exactly one execution unit per fenced code block; make validation commands (`cargo test --workspace --locked`, `orrery --version`, `orrery workflow show`, `orrery status`, `orrery logs --tail 50`) distinct validation steps rather than burying them in prose or build blocks; include explicit instructions for installing `target/release/orrery` onto `$PATH` (e.g., `~/.local/bin` and adding `~/.local/bin` to `$PATH`).
+     - Clarify the `--marker` flag in Quickstart (e.g., `"## Step "` default or `"### STEP "` matching the target plan's headings).
+  2. `docs/cli-and-config.md` (NEW) per `.phased/interfaces/phase-AJ3.md` §4.1:
+     - Document global `~/.config/orrery/` and project `.orrery/` layout, `AgentCli` `stream-json` decoding, `logs/raw/`, and optional `cargo_cache_dir` (`orrery agent add-cli --cargo-cache-dir <PATH>`, mounted read-write at `/orrery/cargo-cache` only when `workspace_mount = ReadWrite`), hook and gate arguments (`orrery` reserved object, embedded-secret rejection including `xox`, BUG-0021 commit hook rule), defer workflow and exit codes `3`/`4`, roles/protocol/skills, all 12 `orrery config set` keys (`config.rs:297-310`), `phase.toml` queue / step IDs / §9.20.5 `StepKind::User` continuation / `orrery mark` / `orrery reset`, phased-run `scripts/phased-step.sh amend <ID>`, and global profiles (`profile save`/`list`, `init --profile`). One execution unit per code block.
+  3. `docs/tui.md` (NEW) per `.phased/interfaces/phase-AJ3.md` §4.1:
+     - Document launching the TUI (`orrery`, `orrery <PATH>`), complete keybinding and mouse table, auto-reload and `F5` mid-run behavior, `Ingest` modal tabbing, `Settings` modal theme picker (`s` → `t`) and catalog browser/editor (`r`/`a`/`m`/`i`, OS keychain `(service, account)` references, preserving existing `cargo_cache_dir` on AgentCli edits), and merge-on-save config persistence. One execution unit per code block.
+  4. `docs/themes.md` (NEW) per `.phased/interfaces/phase-AJ3.md` §4.1:
+     - Document RON theme discovery paths (`~/.config/orrery/themes/<name>.ron`, `.orrery/themes/<name>.ron`), built-in `default` fallback, `65536`-byte limit, symlink containment, exact `ThemeConfig` / `ThemePalette` / `ThemeChrome` / `BorderStyle` schema from `crates/orrery-core/src/theme.rs`, CLI commands (`orrery theme list [--json]`, `orrery config set theme <name>`), TUI Settings picker (`s` → `t`), and a minimal valid RON example (zero banned stylistic labels). One execution unit per code block.
+  5. `docs/security-and-testing.md` (NEW) per `.phased/interfaces/phase-AJ3.md` §4.1:
+     - Document Security (OS keychain only, `SecretRedactor`, embedded secret patterns, MCP gatekeeper & `write_tools`, `.orrery/` mask, §5.7.2 `AgentCli` guardrails & residual risks, and `cargo_cache_dir` path-validation and symlink-containment rules per §1.1–§1.2), CI gates (all 7 push/PR gates on Rust `1.101.0` plus weekly Monday `06:00 UTC` `schedule` and `workflow_dispatch` `cargo deny --locked check` security audit), and Live-backend tests with explicit starting point, step transitions, expected end states, one execution unit per code block, separate validation steps, and all live env vars including `ORRERY_LIVE_CLOUD_KEYCHAIN_SERVICE`, `ORRERY_LIVE_CLOUD_KEYCHAIN_ACCOUNT`, `ORRERY_LIVE_MCP_HTTP_URL`, `ORRERY_LIVE_MCP_HTTP_KEYCHAIN_SERVICE`, and `ORRERY_LIVE_MCP_HTTP_KEYCHAIN_ACCOUNT`. Use reserved placeholders only (`example.com`, `192.0.2.0/24`, `testuser`).
+
+Must still work:
+  - `docs_use_plain_technical_wording` in `crates/orrery-core/src/plan.rs` passes on `README.md`, and zero banned terms appear in any of the four new `docs/*.md` files.
+  - Every shipped feature previously documented in `README.md` (RON themes, TUI catalog editing, `--version`, §9.20.5 `StepKind::User`, `limits.live_stream_max_files`, all 7 CI gates, phased `amend`) plus `cargo_cache_dir` remains accurately documented across `README.md` and `docs/*.md`.
+
+Drops: none
+
+Tests:
+  - `docs_use_plain_technical_wording` (existing `plan.rs` test) passes on refactored `README.md`.
+  - `[POST_GATE]` file-existence and link/content checks verify all 4 `docs/*.md` files exist, `README.md` links all 4 via relative links, `$PATH`, Rust `1.101.0`, `cargo_cache_dir`, live env vars (`ORRERY_LIVE_MCP_HTTP_URL`, `ORRERY_LIVE_CLOUD_KEYCHAIN_SERVICE`), and weekly CI audit are present with zero banned wording.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && test -f docs/cli-and-config.md && test -f docs/tui.md && test -f docs/themes.md && test -f docs/security-and-testing.md && grep -Fq 'docs/cli-and-config.md' README.md && grep -Fq 'docs/tui.md' README.md && grep -Fq 'docs/themes.md' README.md && grep -Fq 'docs/security-and-testing.md' README.md && grep -Fq 'PATH' README.md && grep -Fq '1.101.0' README.md && ! grep -Fq '1.99.1' README.md && grep -Fq 'live_stream_max_files' docs/cli-and-config.md && grep -Fq 'cargo_cache_dir' docs/cli-and-config.md && grep -Fq 'cargo_cache_dir' docs/security-and-testing.md && grep -Fq 'orrery theme list' docs/themes.md && grep -Fq 'ORRERY_LIVE_MCP_HTTP_URL' docs/security-and-testing.md && grep -Fq 'ORRERY_LIVE_CLOUD_KEYCHAIN_SERVICE' docs/security-and-testing.md && ! grep -iEw 'world-class|blazing|revolutionary|seamless|effortless|game-changing|cutting-edge|next-gen|magical|supercharge|best-in-class|state-of-the-art|phosphor|amberglow|crt_amber|retro' docs/cli-and-config.md docs/tui.md docs/themes.md docs/security-and-testing.md
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+---
+
+### STEP 249: Expand Doc-Wording Test to `docs/*.md` + Word-Boundary Guard (`TASK-0177`), and Sync `CLAUDE.md` & `.rocket/`
+
+* **Recommended Command:** `/goal`
+* **Advances:** `TASK-0177`, `FEAT-0007`
+
+```text
+[STEP_ID]
+STEP 249: Expand `docs_use_plain_technical_wording` in `crates/orrery-core/src/plan.rs` to scan `CLAUDE.md` and all `docs/*.md` files with real word-boundary assertions (`TASK-0177`), update `CLAUDE.md` workflow notes, and synchronize `.rocket/components/docs.{toml,md}` and `.rocket/project.toml` (`FEAT-0007`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/plan.rs
+  - CLAUDE.md
+  - .rocket/components/docs.toml
+  - .rocket/components/docs.md
+  - .rocket/project.toml
+READ_ONLY_REFS:
+  - .phased/interfaces/phase-AJ3.md (§4.2, §4.3, §5)
+  - crates/orrery-core/src/plan.rs:597-667 (find_banned_doc_term, docs_use_plain_technical_wording)
+  - STEPPED_IMPLEMENTATION_PLAN.md:11-37 (phased workflow header, roles, Nebulous stage)
+  - .rocket/components/docs.toml:1-40 (current docs component manifest)
+  - .rocket/components/docs.md:1-8 (current docs component summary)
+  - .rocket/project.toml:1-68 (grid and connections)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not modify `.rocket/project.toml` `[grid]`, `active_adapters`, `theme`, or unrelated component connections. Never add `parent_id` or `kind = "contains"` edges for `docs`. Do not weaken `BANNED_TERMS` or `acceptance_fixture_counts_plan_steps`.
+
+[PRE_GATE]
+test -f docs/cli-and-config.md && test -f docs/tui.md && test -f docs/themes.md && test -f docs/security-and-testing.md && ! test -e docs/codebase-audit-report.md && command -v rktb >/dev/null
+
+[MUTATION_SPEC]
+Goal: `docs_use_plain_technical_wording` guards `README.md`, `CLAUDE.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`, `Orrery_Initial.md`, and every `docs/*.md` file while directly proving `find_banned_doc_term`'s identifier-boundary logic (`TASK-0177`), `CLAUDE.md` matches the current phased workflow, and `.rocket/` accurately indexes the categorized tracked `docs/` guides with zero audit errors or `HierarchyDrift` warnings.
+
+Contract & Behavior:
+  1. `crates/orrery-core/src/plan.rs` (`mod tests`, `docs_use_plain_technical_wording`) per `.phased/interfaces/phase-AJ3.md` §4.2:
+     - Exercise `find_banned_doc_term`'s identifier-boundary guard (`TASK-0177`) by explicitly asserting `None` for `"retrospective"`, `"my_retro"`, and `"my_phosphor_id"` (covering trailing, leading, and both-side identifier boundaries on actual `BANNED_TERMS`), while keeping standalone positive assertions (`"Enable Phosphor mode for the TUI."` -> `Some("phosphor")`, `"A World-Class workflow engine."` -> `Some("world-class")`).
+     - Scan `README.md`, `CLAUDE.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`, `Orrery_Initial.md`, AND dynamically read and scan every `*.md` file inside `<repo_root>/docs` (resolved via `Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs")`, sorted deterministically by filename).
+     - Assert that all four expected guide filenames (`cli-and-config.md`, `tui.md`, `themes.md`, `security-and-testing.md`) are discovered in `docs/` so a missing or empty `docs/` scan cannot pass silently.
+  2. `CLAUDE.md` per `.phased/interfaces/phase-AJ3.md` §4.3:
+     - Replace stale Claude/PreToolUse/`.git/phased-unlock` and `Forbidden to Gemini` lines with the current phased-workflow role mapping (`Neon High` baseline for `project-plan`, `phase-plan`, blind `phase-review`, `phase-issue`; `Carbon` only for complex steps/escalations; `Hydrogen`/Orrery mechanical dispatcher; `Neon Medium` `/goal` → `Neon High` `/boost` coder; `ORRERY_TECHNICAL_SPECIFICATION.md`, `STEPPED_IMPLEMENTATION_PLAN.pre-2026-11-13.md`, and `Orrery_Initial.md` forbidden to `neon-coder`, matching `**Forbidden paths:**`).
+     - Document Nebulous lifecycle tracking (`.tracker/`, `neb --root`, `post_production`), `scripts/phased-step.sh amend <ID>`, `README.md` + `docs/` layout, and Rust `1.101.0` `--locked` gates. Use plain technical prose with zero banned terms.
+  3. `.rocket/components/docs.toml`, `.rocket/components/docs.md`, and `.rocket/project.toml` per `.phased/interfaces/phase-AJ3.md` §4.3:
+     - Replace the untracked `docs/codebase-audit-report.md` entry in `.rocket/components/docs.toml` `files`/`description` and `.rocket/components/docs.md` with the 4 tracked guides (`docs/cli-and-config.md`, `docs/tui.md`, `docs/themes.md`, `docs/security-and-testing.md`) and update the summary to cover the categorized `docs/` guides and weekly CI security audits.
+     - Update the `docs -> orrery_cli` and `docs -> orrery_tui` connection labels in `.rocket/project.toml` to reference the `docs/` guides alongside `README.md`.
+     - Preserve the `rocket-bench` dual sub-component invariant (`parent_id` on a child component must always have a matching `kind = "contains"` edge in `.rocket/project.toml`, and vice versa; `docs` remains top-level with neither) and unique grid coordinates (`col = 2, row = 2`).
+
+Must still work:
+  - `acceptance_fixture_counts_plan_steps` and all other `orrery-core` tests pass.
+  - `rktb --path . audit --strict` exits `0` with zero `[ERROR]` findings and zero `[WARN] HierarchyDrift` warnings.
+
+Drops: none
+
+Tests:
+  - `docs_use_plain_technical_wording` (`crates/orrery-core/src/plan.rs`): verifies `find_banned_doc_term` returns `None` for identifier-embedded banned terms (`"retrospective"`, `"my_retro"`, `"my_phosphor_id"`), returns `Some(...)` for standalone banned terms, discovers and scans `cli-and-config.md`, `tui.md`, `themes.md`, and `security-and-testing.md` (plus any other `docs/*.md`), and scans `README.md`, `CLAUDE.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`, and `Orrery_Initial.md`.
+  - `rktb --path . audit --strict`: verifies `.rocket/` manifest integrity with zero errors and zero `HierarchyDrift` warnings.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'my_phosphor_id' crates/orrery-core/src/plan.rs && grep -Fq 'security-and-testing.md' crates/orrery-core/src/plan.rs && grep -Fq 'docs/cli-and-config.md' .rocket/components/docs.toml && ! grep -Fq 'codebase-audit-report.md' .rocket/components/docs.toml && grep -Fq 'Neon High' CLAUDE.md && ! grep -Fq 'phased-unlock' CLAUDE.md && rktb --path . audit --strict && ! rktb --path . audit --strict 2>&1 | grep -Fq 'HierarchyDrift'
 
 [HALT_INVARIANT]
 Halt immediately after POST_GATE exits 0 and report verification status.
