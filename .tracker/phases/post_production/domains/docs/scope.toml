@@ -13,7 +13,7 @@ bugs = []
 [[items.features]]
 id = "FEAT-0007"
 title = "Technical documentation, plain-prose checks, and cargo deny/llvm-cov CI gates"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-03T03:14:40Z"
 

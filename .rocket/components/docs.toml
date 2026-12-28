@@ -37,6 +37,11 @@ pushed = true
 external_id = "FEAT-0007"
 
 [[external_tasks]]
+external_id = "STEPS-docs"
+title = "Completed 1 implementation step"
+status = "complete"
+
+[[external_tasks]]
 external_id = "FEAT-0007"
 title = "Technical documentation, plain-prose checks, and cargo deny/llvm-cov CI gates"
-status = "pending"
+status = "complete"

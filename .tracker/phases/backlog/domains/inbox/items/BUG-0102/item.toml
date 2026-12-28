@@ -1,0 +1,17 @@
+[item]
+id = "BUG-0102"
+type = "bug"
+title = "Remove redundant package.homepage causing cargo::redundant_homepage warnings under Rust 1.101.0"
+status = "pending"
+severity = "low"
+scope_ref = "inbox"
+created_at = "2026-12-28T12:18:02Z"
+updated_at = "2026-12-28T12:21:28Z"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

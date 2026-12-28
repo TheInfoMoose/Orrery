@@ -24,6 +24,11 @@ id = "orrery_core"
 type = "rust_crate"
 path = "domains/orrery_core"
 
+[[scopes.manifest]]
+id = "docs"
+type = "rust_crate"
+path = "domains/docs"
+
 [summary]
-total_items = 6
+total_items = 9
 completed_items = 0

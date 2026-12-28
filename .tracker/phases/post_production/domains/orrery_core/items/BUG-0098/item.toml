@@ -2,11 +2,11 @@
 id = "BUG-0098"
 type = "bug"
 title = "Prevent symlink escape in cargo_cache_dir validation and mount"
-status = "pending"
+status = "closed"
 severity = "high"
 scope_ref = "orrery_core"
 created_at = "2026-12-28T04:53:03Z"
-updated_at = "2026-12-28T05:16:16Z"
+updated_at = "2026-12-28T12:21:28Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-28"
+commit = "bda6d93"
+summary = "STEP 244: symlink-safe resolve_and_prepare_cargo_cache_dir and canonical ReadWrite bind mount in CliContainerDriver"

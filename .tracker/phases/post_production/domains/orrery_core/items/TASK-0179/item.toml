@@ -4,11 +4,11 @@ schema_version = 2
 id = "TASK-0179"
 type = "task"
 title = "Add unit tests for cargo_cache_dir across llm.rs, app.rs, commands.rs, and config.rs"
-status = "pending"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-28T04:53:03Z"
-updated_at = "2026-12-28T05:16:16Z"
+updated_at = "2026-12-28T12:21:28Z"
 
 [effort]
 logged_time_minutes = 0
@@ -16,4 +16,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-28"
+commit = "dbfbf2f"
+summary = "STEP 244-245: cross-crate cargo_cache_dir unit tests across config.rs, llm.rs, commands.rs, and app.rs"

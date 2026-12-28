@@ -1,0 +1,21 @@
+[scope]
+id = "docs"
+target = "crates/docs"
+tech_stack = []
+
+[items]
+features = []
+
+[[items.bugs]]
+id = "BUG-0103"
+title = "Replace forbidden :latest image tag in docs/cli-and-config.md add-cli example"
+status = "pending"
+severity = "low"
+created_at = "2026-12-28T12:18:17Z"
+
+[[items.bugs]]
+id = "BUG-0104"
+title = "Prevent CI concurrency group from cancelling overlapping push and schedule runs on main"
+status = "pending"
+severity = "low"
+created_at = "2026-12-28T12:20:49Z"
