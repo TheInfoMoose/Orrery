@@ -12,6 +12,7 @@ use orrery_core::config::{
     parse_write_tool_spec, validate_role_rules,
 };
 use orrery_core::engine::{EngineEvent, RunOutcome};
+use orrery_core::lifecycle::{FindingDecision, LifecycleState};
 use orrery_core::plan::ImplementationPlan;
 use orrery_core::stream_log::StreamEvent;
 use orrery_core::theme::BUILTIN_THEME_NAME;
@@ -635,6 +636,13 @@ pub enum AppAction {
     RemoveInference(String),
     SetMouseCapture(bool),
     SetTheme(String),
+    LifecycleLint,
+    Gate1Approve,
+    Gate1Reject(String),
+    ReviewBlind,
+    ReviewContract,
+    Gate2ApplyTriage(Vec<FindingDecision>),
+    ResumePhaseIssue,
     Quit,
     Refresh,
 }
@@ -651,6 +659,7 @@ pub struct App {
     pub catalog_sources: BTreeMap<(CatalogKind, String), CatalogSource>,
     pub plan: Option<ImplementationPlan>,
     pub step_statuses: Vec<StepStatus>,
+    pub lifecycle: LifecycleState,
     pub focus: Focus,
     pub modal: Modal,
     pub top_index: usize,
@@ -697,6 +706,7 @@ impl App {
             catalog_sources: BTreeMap::new(),
             plan: None,
             step_statuses: Vec::new(),
+            lifecycle: LifecycleState::default(),
             focus: Focus::TopMenu,
             modal: Modal::None,
             top_index: 0,

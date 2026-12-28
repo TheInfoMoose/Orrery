@@ -5217,6 +5217,59 @@ mod tests {
                 "remove".into(),
                 id.clone(),
             ]),
+            AppAction::LifecycleLint => Some(vec![
+                "orrery".into(),
+                "lifecycle".into(),
+                "gate1-prepare".into(),
+            ]),
+            AppAction::Gate1Approve => Some(vec![
+                "orrery".into(),
+                "lifecycle".into(),
+                "gate1-approve".into(),
+            ]),
+            AppAction::Gate1Reject(reason) => Some(vec![
+                "orrery".into(),
+                "lifecycle".into(),
+                "gate1-reject".into(),
+                "--reason".into(),
+                reason.clone(),
+            ]),
+            AppAction::ReviewBlind => Some(vec![
+                "orrery".into(),
+                "lifecycle".into(),
+                "review-blind".into(),
+                "--review-file".into(),
+                ".phased/reviews/phase-current.md".into(),
+                "--model".into(),
+                orrery_core::lifecycle::DEFAULT_PLAN_REVIEW_MODEL.into(),
+            ]),
+            AppAction::ReviewContract => Some(vec![
+                "orrery".into(),
+                "lifecycle".into(),
+                "review-contract".into(),
+                "--model".into(),
+                orrery_core::lifecycle::DEFAULT_PLAN_REVIEW_MODEL.into(),
+            ]),
+            AppAction::Gate2ApplyTriage(decisions) => {
+                let mut argv = vec!["orrery".into(), "lifecycle".into(), "triage".into()];
+                for decision in decisions {
+                    let disp = match decision.disposition {
+                        orrery_core::lifecycle::FindingDisposition::NextPhase => "next-phase",
+                        orrery_core::lifecycle::FindingDisposition::Backlog => "backlog",
+                        orrery_core::lifecycle::FindingDisposition::Drop => "drop",
+                    };
+                    argv.push("--decision".into());
+                    argv.push(format!("{}={disp}", decision.card_id));
+                }
+                Some(argv)
+            }
+            AppAction::ResumePhaseIssue => Some(vec![
+                "orrery".into(),
+                "lifecycle".into(),
+                "phase-issue".into(),
+                "--model".into(),
+                orrery_core::lifecycle::DEFAULT_PLAN_REVIEW_MODEL.into(),
+            ]),
             AppAction::Interrupt
             | AppAction::SetMouseCapture(_)
             | AppAction::Quit
@@ -5362,6 +5415,16 @@ mod tests {
             AppAction::RemoveInference("ext-1".to_string()),
             AppAction::SetMouseCapture(false),
             AppAction::SetTheme("solar".to_string()),
+            AppAction::LifecycleLint,
+            AppAction::Gate1Approve,
+            AppAction::Gate1Reject("needs clearer drops".to_string()),
+            AppAction::ReviewBlind,
+            AppAction::ReviewContract,
+            AppAction::Gate2ApplyTriage(vec![orrery_core::lifecycle::FindingDecision {
+                card_id: "card-1".to_string(),
+                disposition: orrery_core::lifecycle::FindingDisposition::Backlog,
+            }]),
+            AppAction::ResumePhaseIssue,
             AppAction::Quit,
             AppAction::Refresh,
         ];

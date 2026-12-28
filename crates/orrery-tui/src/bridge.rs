@@ -16,6 +16,12 @@ use orrery_core::checkpoint::{
 };
 use orrery_core::config::{ConfigScope, ConfigStore, InferenceLifecycle, ProjectConfig};
 use orrery_core::engine::{Backends, EngineEvent, RunOptions, RunOutcome, build_engine};
+use orrery_core::lifecycle::{
+    CommandRunner, DEFAULT_PLAN_REVIEW_MODEL, LIFECYCLE_STATE_FILE, RoleTierPolicy,
+    StdCommandRunner, apply_gate2_triage, approve_gate1, default_review_path, execute_review_blind,
+    execute_review_contract, load_lifecycle_state, prepare_gate1, record_phase_issue_route,
+    reject_gate1, resume_phase_issue,
+};
 use orrery_core::plan::ImplementationPlan;
 use orrery_core::security::{LazySecretStore, SecretStore};
 use orrery_core::stream_log::{StreamEvent, StreamEventKind};
@@ -104,6 +110,7 @@ pub fn step(app: &mut App, regions: &UiLayoutRegions, input: BridgeInput) -> Eff
 pub struct EngineController {
     store: ConfigStore,
     make_backends: Arc<dyn Fn() -> Result<Backends> + Send + Sync>,
+    command_runner: Arc<dyn CommandRunner>,
     cancel: CancellationToken,
     operator_tx: Option<mpsc::Sender<OperatorDecision>>,
     task: Option<JoinHandle<std::result::Result<RunOutcome, String>>>,
@@ -148,6 +155,7 @@ impl EngineController {
         Self {
             store,
             make_backends: Arc::from(make_backends),
+            command_runner: Arc::new(StdCommandRunner),
             cancel: CancellationToken::new(),
             operator_tx: None,
             task: None,
@@ -156,6 +164,11 @@ impl EngineController {
             stream_tx,
             stream_rx,
         }
+    }
+
+    pub fn with_command_runner(mut self, runner: Arc<dyn CommandRunner>) -> Self {
+        self.command_runner = runner;
+        self
     }
 
     pub async fn next_event(&mut self) -> BridgeInput {
@@ -228,9 +241,27 @@ impl EngineController {
             return false;
         };
         let drained = self.drain_pending_events(app);
-        let task_changed =
-            Self::apply_task_result(app, handle.await.map_err(|join_err| join_err.to_string()));
-        drained || task_changed
+        let task_res = handle.await.map_err(|join_err| join_err.to_string());
+        let mut lifecycle_changed = false;
+        if let Ok(Ok(outcome)) = &task_res
+            && matches!(
+                outcome,
+                RunOutcome::Deferred { .. } | RunOutcome::DeferLimitReached { .. }
+            )
+        {
+            match record_phase_issue_route(&self.store.orrery_dir(), outcome) {
+                Ok((_, state)) => {
+                    app.lifecycle = state;
+                    lifecycle_changed = true;
+                }
+                Err(err) => {
+                    app.status_message = Some(orrery_core::render_error(&err));
+                    lifecycle_changed = true;
+                }
+            }
+        }
+        let task_changed = Self::apply_task_result(app, task_res);
+        drained || task_changed || lifecycle_changed
     }
 
     pub async fn shutdown(&mut self, app: &mut App) {
@@ -781,6 +812,112 @@ impl EngineController {
             | AppAction::RemoveInference(_) => {
                 return self.handle_catalog_action(action, app);
             }
+            AppAction::LifecycleLint => {
+                if self.has_running_task() {
+                    app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
+                    return Ok(false);
+                }
+                let plan_path = self.store.resolve_safe_path(&app.config.plan_path)?;
+                let (lint, _audit, state) = prepare_gate1(
+                    self.store.project_root(),
+                    &self.store.orrery_dir(),
+                    &plan_path,
+                    self.command_runner.as_ref(),
+                )?;
+                app.lifecycle = state;
+                app.status_message = Some(format!(
+                    "Gate 1 prepared for phase {} ({} agent steps)",
+                    app.lifecycle.phase_id, lint.agent_steps
+                ));
+            }
+            AppAction::Gate1Approve => {
+                if self.has_running_task() {
+                    app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
+                    return Ok(false);
+                }
+                let state = approve_gate1(&self.store.orrery_dir())?;
+                app.lifecycle = state;
+                app.status_message = Some(format!(
+                    "Gate 1 approved for phase {}",
+                    app.lifecycle.phase_id
+                ));
+            }
+            AppAction::Gate1Reject(reason) => {
+                if self.has_running_task() {
+                    app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
+                    return Ok(false);
+                }
+                let state = reject_gate1(&self.store.orrery_dir(), reason)?;
+                app.lifecycle = state;
+                app.status_message = Some(format!("Gate 1 rejected: {reason}"));
+            }
+            AppAction::ReviewBlind => {
+                if self.has_running_task() {
+                    app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
+                    return Ok(false);
+                }
+                let review_path =
+                    default_review_path(self.store.project_root(), &app.lifecycle.phase_id);
+                let seal = execute_review_blind(
+                    self.store.project_root(),
+                    &self.store.orrery_dir(),
+                    &review_path,
+                    DEFAULT_PLAN_REVIEW_MODEL,
+                    RoleTierPolicy::default(),
+                    ("true", &[]),
+                    self.command_runner.as_ref(),
+                )?;
+                app.lifecycle = load_lifecycle_state(&self.store.orrery_dir())?;
+                app.status_message = Some(format!("Blind review sealed ({})", seal.seal_sha256));
+            }
+            AppAction::ReviewContract => {
+                if self.has_running_task() {
+                    app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
+                    return Ok(false);
+                }
+                let state = execute_review_contract(
+                    self.store.project_root(),
+                    &self.store.orrery_dir(),
+                    DEFAULT_PLAN_REVIEW_MODEL,
+                    RoleTierPolicy::default(),
+                    ("true", &[]),
+                    self.command_runner.as_ref(),
+                )?;
+                let count = state.triage_findings.len();
+                app.lifecycle = state;
+                app.status_message =
+                    Some(format!("Contract review complete ({count} triage cards)"));
+            }
+            AppAction::Gate2ApplyTriage(decisions) => {
+                if self.has_running_task() {
+                    app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
+                    return Ok(false);
+                }
+                let report = apply_gate2_triage(
+                    self.store.project_root(),
+                    &self.store.orrery_dir(),
+                    decisions,
+                    self.command_runner.as_ref(),
+                )?;
+                app.lifecycle = load_lifecycle_state(&self.store.orrery_dir())?;
+                app.status_message = Some(format!(
+                    "Gate 2 triage applied (next-phase: {}, backlog: {}, drop: {})",
+                    report.next_phase_count, report.backlog_count, report.dropped_count
+                ));
+            }
+            AppAction::ResumePhaseIssue => {
+                if self.has_running_task() {
+                    app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
+                    return Ok(false);
+                }
+                let state = resume_phase_issue(
+                    &self.store.orrery_dir(),
+                    DEFAULT_PLAN_REVIEW_MODEL,
+                    RoleTierPolicy::default(),
+                )?;
+                app.lifecycle = state;
+                app.status_message = Some("Phase issue resolved; stage restored to Staged".into());
+            }
             AppAction::SetMouseCapture(_) | AppAction::Quit => {}
         }
         Ok(true)
@@ -996,6 +1133,7 @@ fn disk_stamp(store: &ConfigStore, plan_path: &Path) -> Vec<Option<SystemTime>> 
     let mut stamps: Vec<Option<SystemTime>> = [
         orrery.join("project.toml"),
         orrery.join(orrery_core::phase::PHASE_FILE),
+        orrery.join(LIFECYCLE_STATE_FILE),
         orrery.join("checkpoints").join("workflow_state.toml"),
         store.project_root().join(plan_path),
         orrery.join("inference.toml"),
@@ -1050,6 +1188,7 @@ fn reload_app_from_disk(store: &ConfigStore, app: &mut App) -> Option<String> {
     app.catalog_sources = fresh.catalog_sources;
     app.plan = fresh.plan;
     app.step_statuses = fresh.step_statuses;
+    app.lifecycle = fresh.lifecycle;
     app.theme = fresh.theme;
     app.available_themes = fresh.available_themes;
     app.theme_warning = fresh.theme_warning;
@@ -1089,6 +1228,7 @@ fn load_initial_app(store: &ConfigStore, project_root: &Path) -> Result<App> {
     app.inference = inference;
     app.role_rules = role_rules;
     app.catalog_sources = catalog_sources;
+    app.lifecycle = load_lifecycle_state(&store.orrery_dir())?;
 
     match store
         .resolve_safe_path(&app.config.plan_path)
@@ -1243,6 +1383,13 @@ fn action_refreshes_disk_stamp(action: &AppAction) -> bool {
             | AppAction::RemoveMcpServer(_)
             | AppAction::SaveInference(_)
             | AppAction::RemoveInference(_)
+            | AppAction::LifecycleLint
+            | AppAction::Gate1Approve
+            | AppAction::Gate1Reject(_)
+            | AppAction::ReviewBlind
+            | AppAction::ReviewContract
+            | AppAction::Gate2ApplyTriage(_)
+            | AppAction::ResumePhaseIssue
             | AppAction::Refresh
     )
 }
@@ -5092,5 +5239,364 @@ max_context_tokens = 4096
             }
             other => panic!("expected Modal::CatalogForm, got {other:?}"),
         }
+    }
+
+    struct RecordingCommandRunner {
+        calls: std::sync::Mutex<Vec<(String, Vec<String>)>>,
+    }
+
+    impl RecordingCommandRunner {
+        fn new() -> Self {
+            Self {
+                calls: std::sync::Mutex::new(Vec::new()),
+            }
+        }
+
+        fn calls(&self) -> Vec<(String, Vec<String>)> {
+            self.calls.lock().expect("lock calls").clone()
+        }
+    }
+
+    impl CommandRunner for RecordingCommandRunner {
+        fn run(
+            &self,
+            program: &str,
+            args: &[String],
+            _cwd: &Path,
+        ) -> Result<orrery_core::lifecycle::CommandOutput> {
+            self.calls
+                .lock()
+                .expect("lock calls")
+                .push((program.to_string(), args.to_vec()));
+            Ok(orrery_core::lifecycle::CommandOutput {
+                status_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        }
+    }
+
+    fn valid_phased_plan_markdown() -> &'static str {
+        concat!(
+            "# Plan\n\n",
+            "**Phase goal (Phase AK):** Verify TUI lifecycle bridge.\n",
+            "**Base gate:** cargo test\n\n",
+            "### Up Next\n\n",
+            "| # | Step | Title |\n",
+            "| :--- | :--- | :--- |\n",
+            "| 1 | **STEP 1** | Implement feature |\n\n",
+            "### STEP 1: Implement feature\n\n",
+            "```text\n",
+            "[STEP_ID]\n",
+            "STEP 1: Implement feature.\n\n",
+            "[SCOPE_LOCK]\n",
+            "ALLOWED_FILES:\n",
+            "  - src/lib.rs\n\n",
+            "[PRE_GATE]\n",
+            "true\n\n",
+            "[MUTATION_SPEC]\n",
+            "Goal: Build feature.\n",
+            "Contract & Behavior:\n",
+            "  1. Works.\n",
+            "Must still work:\n",
+            "  - Existing tests.\n",
+            "Drops: none\n",
+            "Tests:\n",
+            "  - unit_test\n\n",
+            "[POST_GATE]\n",
+            "cargo test\n\n",
+            "[HALT_INVARIANT]\n",
+            "Halt after POST_GATE.\n",
+            "```\n"
+        )
+    }
+
+    #[tokio::test]
+    async fn bridge_lifecycle_actions_respect_edit_lock_and_persist() {
+        use orrery_core::lifecycle::{
+            BLIND_SEAL_MARKER, FindingDecision, FindingDisposition, LifecycleStage,
+        };
+
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        let project_root = store.project_root().to_path_buf();
+        let src_dir = project_root.join("src");
+        std::fs::create_dir_all(&src_dir).expect("create src dir");
+        std::fs::write(src_dir.join("lib.rs"), "pub fn ok() {}\n").expect("write lib.rs");
+        let plan_path = project_root.join(&app.config.plan_path);
+        std::fs::write(&plan_path, valid_phased_plan_markdown()).expect("write phased plan");
+
+        let runner = Arc::new(RecordingCommandRunner::new());
+        let driver = Arc::new(MockAgentDriver::new());
+        let driver_for_cb: Arc<dyn AgentDriver> = driver;
+        let mut controller = EngineController::new(
+            store.clone(),
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver_for_cb)))),
+        )
+        .with_command_runner(runner.clone());
+
+        // 1. While a task is running, all 7 lifecycle actions are blocked with EDIT_BLOCKED_WHILE_RUNNING.
+        controller.task = Some(tokio::spawn(async {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            Ok(RunOutcome::NoPendingSteps)
+        }));
+        let blocked_actions = [
+            AppAction::LifecycleLint,
+            AppAction::Gate1Approve,
+            AppAction::Gate1Reject("blocked".into()),
+            AppAction::ReviewBlind,
+            AppAction::ReviewContract,
+            AppAction::Gate2ApplyTriage(vec![FindingDecision {
+                card_id: "card-1".into(),
+                disposition: FindingDisposition::Backlog,
+            }]),
+            AppAction::ResumePhaseIssue,
+        ];
+        for action in &blocked_actions {
+            let carried_out = controller
+                .handle_action(action, &mut app)
+                .await
+                .expect("blocked action returns Ok(false)");
+            assert!(
+                !carried_out,
+                "action {action:?} must be blocked while running"
+            );
+            assert_eq!(
+                app.status_message.as_deref(),
+                Some(EDIT_BLOCKED_WHILE_RUNNING),
+                "action {action:?} must set EDIT_BLOCKED_WHILE_RUNNING"
+            );
+        }
+        assert!(
+            !store.orrery_dir().join(LIFECYCLE_STATE_FILE).exists(),
+            "blocked actions must not persist lifecycle_state.toml"
+        );
+        assert!(
+            runner.calls().is_empty(),
+            "blocked actions must not invoke command_runner"
+        );
+        if let Some(handle) = controller.task.take() {
+            handle.abort();
+        }
+
+        // 2. When idle, execute LifecycleLint -> Gate1Reject -> LifecycleLint -> Gate1Approve.
+        assert!(
+            controller
+                .handle_action(&AppAction::LifecycleLint, &mut app)
+                .await
+                .expect("LifecycleLint")
+        );
+        assert_eq!(app.lifecycle.stage, LifecycleStage::Gate1AwaitingApproval);
+        assert_eq!(app.lifecycle.phase_id, "AK");
+        assert_eq!(
+            load_lifecycle_state(&store.orrery_dir()).expect("load"),
+            app.lifecycle
+        );
+
+        assert!(
+            controller
+                .handle_action(
+                    &AppAction::Gate1Reject("needs clearer drops".into()),
+                    &mut app
+                )
+                .await
+                .expect("Gate1Reject")
+        );
+        assert_eq!(app.lifecycle.stage, LifecycleStage::PlanDrafted);
+        assert_eq!(
+            app.lifecycle.gate1_rejection.as_deref(),
+            Some("needs clearer drops")
+        );
+        assert_eq!(
+            load_lifecycle_state(&store.orrery_dir()).expect("load"),
+            app.lifecycle
+        );
+
+        assert!(
+            controller
+                .handle_action(&AppAction::LifecycleLint, &mut app)
+                .await
+                .expect("LifecycleLint again")
+        );
+        assert!(
+            controller
+                .handle_action(&AppAction::Gate1Approve, &mut app)
+                .await
+                .expect("Gate1Approve")
+        );
+        assert!(app.lifecycle.gate1_approved);
+        assert_eq!(
+            load_lifecycle_state(&store.orrery_dir()).expect("load"),
+            app.lifecycle
+        );
+
+        // 3. ReviewBlind -> ReviewContract -> Gate2ApplyTriage.
+        let review_path = default_review_path(&project_root, &app.lifecycle.phase_id);
+        if let Some(parent) = review_path.parent() {
+            std::fs::create_dir_all(parent).expect("create review dir");
+        }
+        let review_md = format!(
+            "# Blind Review\n\nLooks solid.\n\n{BLIND_SEAL_MARKER}\n\n## Finding Triage Cards\n\n### Card 1 — Missing timeout check\n- **Class:** bug\n- **Location:** src/lib.rs:1\n- **Recommended disposition:** [backlog]\n"
+        );
+        std::fs::write(&review_path, review_md).expect("write review file");
+
+        assert!(
+            controller
+                .handle_action(&AppAction::ReviewBlind, &mut app)
+                .await
+                .expect("ReviewBlind")
+        );
+        assert_eq!(app.lifecycle.stage, LifecycleStage::ReviewBlindSealed);
+        assert!(app.lifecycle.blind_seal.is_some());
+        assert_eq!(
+            load_lifecycle_state(&store.orrery_dir()).expect("load"),
+            app.lifecycle
+        );
+
+        assert!(
+            controller
+                .handle_action(&AppAction::ReviewContract, &mut app)
+                .await
+                .expect("ReviewContract")
+        );
+        assert_eq!(app.lifecycle.stage, LifecycleStage::Gate2AwaitingTriage);
+        assert_eq!(app.lifecycle.triage_findings.len(), 1);
+        assert_eq!(app.lifecycle.triage_findings[0].card_id, "card-1");
+        assert_eq!(
+            load_lifecycle_state(&store.orrery_dir()).expect("load"),
+            app.lifecycle
+        );
+
+        assert!(
+            controller
+                .handle_action(
+                    &AppAction::Gate2ApplyTriage(vec![FindingDecision {
+                        card_id: "card-1".into(),
+                        disposition: FindingDisposition::Backlog,
+                    }]),
+                    &mut app,
+                )
+                .await
+                .expect("Gate2ApplyTriage")
+        );
+        assert_eq!(app.lifecycle.stage, LifecycleStage::Complete);
+        assert_eq!(
+            app.lifecycle.triage_findings[0].decision,
+            Some(FindingDisposition::Backlog)
+        );
+        assert_eq!(
+            load_lifecycle_state(&store.orrery_dir()).expect("load"),
+            app.lifecycle
+        );
+        assert!(
+            runner.calls().iter().any(|(prog, _)| prog == "neb"),
+            "Gate2ApplyTriage must invoke neb via mock CommandRunner"
+        );
+
+        // 4. ResumePhaseIssue from NeedsPhaseIssue -> Staged.
+        let (_, issue_state) = record_phase_issue_route(
+            &store.orrery_dir(),
+            &RunOutcome::Deferred {
+                step_number: 1,
+                reason: "blocked on scope".into(),
+            },
+        )
+        .expect("record phase issue");
+        app.lifecycle = issue_state;
+        assert_eq!(app.lifecycle.stage, LifecycleStage::NeedsPhaseIssue);
+
+        assert!(
+            controller
+                .handle_action(&AppAction::ResumePhaseIssue, &mut app)
+                .await
+                .expect("ResumePhaseIssue")
+        );
+        assert_eq!(app.lifecycle.stage, LifecycleStage::Staged);
+        assert_eq!(app.lifecycle.last_issue_reason, None);
+        assert_eq!(
+            load_lifecycle_state(&store.orrery_dir()).expect("load"),
+            app.lifecycle
+        );
+    }
+
+    #[tokio::test]
+    async fn bridge_poll_finished_routes_deferred_to_needs_phase_issue() {
+        use orrery_core::lifecycle::LifecycleStage;
+
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        let driver = Arc::new(MockAgentDriver::new());
+        let driver_for_cb: Arc<dyn AgentDriver> = driver;
+        let mut controller = EngineController::new(
+            store.clone(),
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver_for_cb)))),
+        );
+
+        // Simulate EngineEvent::RunFinished already arriving on engine_tx so
+        // drain_pending_events transitions app.status to Idle before apply_task_result runs.
+        let outcome = RunOutcome::DeferLimitReached {
+            deferred: 2,
+            limit: 2,
+        };
+        controller
+            .engine_tx
+            .try_send(EngineEvent::RunFinished(outcome.clone()))
+            .expect("send RunFinished");
+        controller.task = Some(tokio::spawn(async move { Ok(outcome) }));
+        tokio::task::yield_now().await;
+        while !controller
+            .task
+            .as_ref()
+            .is_some_and(JoinHandle::is_finished)
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+
+        let changed = controller.poll_finished(&mut app).await;
+        assert!(changed, "poll_finished must report change");
+        assert_eq!(app.lifecycle.stage, LifecycleStage::NeedsPhaseIssue);
+        let reason = app
+            .lifecycle
+            .last_issue_reason
+            .as_deref()
+            .expect("last_issue_reason must be set");
+        assert!(
+            reason.contains("2 steps deferred (limit 2)"),
+            "unexpected last_issue_reason: {reason}"
+        );
+
+        let persisted = load_lifecycle_state(&store.orrery_dir()).expect("load persisted");
+        assert_eq!(persisted.stage, LifecycleStage::NeedsPhaseIssue);
+        assert_eq!(persisted.last_issue_reason.as_deref(), Some(reason));
+    }
+
+    #[test]
+    fn disk_stamp_and_reload_sync_lifecycle_state() {
+        use orrery_core::lifecycle::{LifecycleStage, LifecycleState, save_lifecycle_state};
+
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        assert_eq!(app.lifecycle.stage, LifecycleStage::Idle);
+
+        let stamp_before = disk_stamp(&store, &app.config.plan_path);
+
+        let external = LifecycleState {
+            phase_id: "AK".to_string(),
+            stage: LifecycleStage::Gate1AwaitingApproval,
+            gate1_approved: false,
+            gate1_rejection: None,
+            drops: Vec::new(),
+            blind_seal: None,
+            triage_findings: Vec::new(),
+            last_issue_reason: Some("external update".to_string()),
+            updated_at: "2026-01-01T00:00:00Z".to_string(),
+        };
+        save_lifecycle_state(&store.orrery_dir(), &external).expect("save external lifecycle");
+
+        let stamp_after = disk_stamp(&store, &app.config.plan_path);
+        assert_ne!(
+            stamp_before, stamp_after,
+            "disk_stamp must change when .orrery/lifecycle_state.toml is updated"
+        );
+
+        let _ = reload_app_from_disk(&store, &mut app);
+        assert_eq!(app.lifecycle, external);
     }
 }
