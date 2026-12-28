@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0192"
 type = "task"
 title = "Update docs/cli-and-config.md (disambiguated exit codes 3/4/5, orrery lifecycle commands) and docs/tui.md (Gate 1 / Gate 2 / Lifecycle Status modals & keys) (FEAT-0008, FEAT-0010)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "docs"
 created_at = "2026-12-28T19:37:53Z"
-updated_at = "2026-12-28T19:37:53Z"
+updated_at = "2026-12-28T20:18:06Z"
 source_ref = "STEP 255"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 2
 iteration_count = 1
+last_timer_session = "TASK-0192@2026-12-28T20:16:04Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-28"
+commit = "a25697f"
+summary = "STEP 255: Document Disambiguated Exit Codes, `orrery lifecycle` Subcommands & Lifecycle TUI Modals (`FEAT-0008`, `FEAT-0010`) (phased check PASS)"
