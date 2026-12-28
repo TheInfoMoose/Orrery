@@ -3,6 +3,7 @@ pub mod cli_stream;
 pub mod config;
 pub mod docker;
 pub mod engine;
+pub mod lifecycle;
 pub mod llm;
 pub mod mcp;
 pub mod phase;
