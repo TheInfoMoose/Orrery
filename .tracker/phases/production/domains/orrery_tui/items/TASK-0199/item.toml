@@ -1,0 +1,20 @@
+schema_version = 2
+
+[item]
+id = "TASK-0199"
+type = "task"
+title = "Enforce resolve_safe_path symlink containment on ReviewBlind and offload TUI lifecycle subprocesses onto a tracked non-blocking background task (BUG-0112)"
+status = "open"
+severity = "medium"
+scope_ref = "orrery_tui"
+created_at = "2026-12-28T21:15:20Z"
+updated_at = "2026-12-28T21:15:20Z"
+source_ref = "STEP 260"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

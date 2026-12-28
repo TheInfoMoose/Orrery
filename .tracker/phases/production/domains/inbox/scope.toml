@@ -7,3 +7,10 @@ description = "Default unscoped triage inbox"
 [items]
 bugs = []
 features = []
+
+[[items.tasks]]
+id = "TASK-0196"
+title = "Bind stage_phase to Gate1AwaitingApproval + gate1_plan_sha256 (BUG-0108), relativize plan_path + --plan + phased marker default (BUG-0105), and fix apply_gate2_triage to neb bug --json -- + neb status with incremental persistence (BUG-0106)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-28T21:15:20Z"

@@ -35,3 +35,10 @@ title = "Add non-mock integration tests exercising real orrery ingest/config set
 status = "pending"
 severity = "medium"
 created_at = "2026-12-28T20:36:29Z"
+
+[[items.tasks]]
+id = "TASK-0197"
+title = "Add non-mock CLI staging integration tests executing real orrery ingest / orrery config set and triage arg-contract tests verifying neb bug --json -- + neb status (TASK-0193)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-28T21:15:20Z"

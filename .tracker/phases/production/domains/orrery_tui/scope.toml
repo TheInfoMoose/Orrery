@@ -48,3 +48,17 @@ title = "Add HITL Gate 1 plan approval, Gate 2 Finding Triage Card ([next-phase 
 status = "closed"
 severity = "medium"
 created_at = "2026-12-28T19:37:53Z"
+
+[[items.tasks]]
+id = "TASK-0198"
+title = "Pin Gate1Approval reject input strip above footer for long Drops: and single-line truncate Gate2Triage Selected:/Location:/Title: at 80×24 (BUG-0111)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-28T21:15:20Z"
+
+[[items.tasks]]
+id = "TASK-0199"
+title = "Enforce resolve_safe_path symlink containment on ReviewBlind and offload TUI lifecycle subprocesses onto a tracked non-blocking background task (BUG-0112)"
+status = "open"
+severity = "medium"
+created_at = "2026-12-28T21:15:20Z"
