@@ -17,7 +17,7 @@ use orrery_core::checkpoint::{
 use orrery_core::config::{ConfigScope, ConfigStore, InferenceLifecycle, ProjectConfig};
 use orrery_core::engine::{Backends, EngineEvent, RunOptions, RunOutcome, build_engine};
 use orrery_core::lifecycle::{
-    CommandRunner, DEFAULT_PLAN_REVIEW_MODEL, LIFECYCLE_STATE_FILE, RoleTierPolicy,
+    CommandRunner, DEFAULT_PLAN_REVIEW_MODEL, LIFECYCLE_STATE_FILE, LifecycleState, RoleTierPolicy,
     StdCommandRunner, apply_gate2_triage, approve_gate1, default_review_path, execute_review_blind,
     execute_review_contract, load_lifecycle_state, prepare_gate1, record_phase_issue_route,
     reject_gate1, resume_phase_issue,
@@ -40,8 +40,12 @@ use crate::theme::Theme;
 use crate::widgets::render;
 
 const CHANNEL_CAPACITY: usize = 256;
+const LIFECYCLE_CHANNEL_CAPACITY: usize = 4;
 const TICK_INTERVAL_MS: u64 = 250;
 const DISK_POLL_INTERVAL: Duration = Duration::from_secs(2);
+const LIFECYCLE_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+
+type LifecycleTaskResult = std::result::Result<(LifecycleState, String), String>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BridgeInput {
@@ -114,6 +118,10 @@ pub struct EngineController {
     cancel: CancellationToken,
     operator_tx: Option<mpsc::Sender<OperatorDecision>>,
     task: Option<JoinHandle<std::result::Result<RunOutcome, String>>>,
+    lifecycle_task: Option<JoinHandle<()>>,
+    lifecycle_result_tx: mpsc::Sender<LifecycleTaskResult>,
+    lifecycle_result_rx: mpsc::Receiver<LifecycleTaskResult>,
+    pending_lifecycle_result: Option<LifecycleTaskResult>,
     engine_tx: mpsc::Sender<EngineEvent>,
     engine_rx: mpsc::Receiver<EngineEvent>,
     stream_tx: mpsc::Sender<StreamEvent>,
@@ -152,6 +160,7 @@ impl EngineController {
     ) -> Self {
         let (engine_tx, engine_rx) = mpsc::channel(CHANNEL_CAPACITY);
         let (stream_tx, stream_rx) = mpsc::channel(CHANNEL_CAPACITY);
+        let (lifecycle_result_tx, lifecycle_result_rx) = mpsc::channel(LIFECYCLE_CHANNEL_CAPACITY);
         Self {
             store,
             make_backends: Arc::from(make_backends),
@@ -159,6 +168,10 @@ impl EngineController {
             cancel: CancellationToken::new(),
             operator_tx: None,
             task: None,
+            lifecycle_task: None,
+            lifecycle_result_tx,
+            lifecycle_result_rx,
+            pending_lifecycle_result: None,
             engine_tx,
             engine_rx,
             stream_tx,
@@ -175,6 +188,10 @@ impl EngineController {
         tokio::select! {
             Some(eng_ev) = self.engine_rx.recv() => BridgeInput::Engine(eng_ev),
             Some(stream_ev) = self.stream_rx.recv() => BridgeInput::Stream(stream_ev),
+            Some(res) = self.lifecycle_result_rx.recv() => {
+                self.pending_lifecycle_result = Some(res);
+                BridgeInput::Tick
+            }
         }
     }
 
@@ -232,72 +249,148 @@ impl EngineController {
         }
     }
 
-    pub async fn poll_finished(&mut self, app: &mut App) -> bool {
-        let finished = self.task.as_ref().is_some_and(JoinHandle::is_finished);
-        if !finished {
-            return false;
-        }
-        let Some(handle) = self.task.take() else {
-            return false;
-        };
-        let drained = self.drain_pending_events(app);
-        let task_res = handle.await.map_err(|join_err| join_err.to_string());
-        let mut lifecycle_changed = false;
-        if let Ok(Ok(outcome)) = &task_res
-            && matches!(
-                outcome,
-                RunOutcome::Deferred { .. } | RunOutcome::DeferLimitReached { .. }
-            )
-        {
-            match record_phase_issue_route(&self.store.orrery_dir(), outcome) {
-                Ok((_, state)) => {
-                    app.lifecycle = state;
-                    lifecycle_changed = true;
-                }
-                Err(err) => {
-                    app.status_message = Some(orrery_core::render_error(&err));
-                    lifecycle_changed = true;
+    fn apply_lifecycle_task_result(&self, app: &mut App, res: LifecycleTaskResult) {
+        match res {
+            Ok((state, msg)) => {
+                app.lifecycle = state;
+                app.status_message = Some(msg);
+            }
+            Err(err_text) => {
+                app.status_message = Some(err_text);
+                if let Ok(disk_state) = load_lifecycle_state(&self.store.orrery_dir()) {
+                    app.lifecycle = disk_state;
                 }
             }
         }
-        let task_changed = Self::apply_task_result(app, task_res);
-        drained || task_changed || lifecycle_changed
+    }
+
+    fn spawn_lifecycle_task<F>(&mut self, work: F)
+    where
+        F: FnOnce() -> LifecycleTaskResult + Send + 'static,
+    {
+        let result_tx = self.lifecycle_result_tx.clone();
+        self.lifecycle_task = Some(tokio::spawn(async move {
+            let res = match tokio::task::spawn_blocking(work).await {
+                Ok(inner) => inner,
+                Err(join_err) => Err(format!("lifecycle task failed: {join_err}")),
+            };
+            let _ = result_tx.send(res).await;
+        }));
+    }
+
+    pub async fn poll_finished(&mut self, app: &mut App) -> bool {
+        let mut changed = false;
+
+        if self.task.as_ref().is_some_and(JoinHandle::is_finished)
+            && let Some(handle) = self.task.take()
+        {
+            let drained = self.drain_pending_events(app);
+            let task_res = handle.await.map_err(|join_err| join_err.to_string());
+            let mut lifecycle_changed = false;
+            if let Ok(Ok(outcome)) = &task_res
+                && matches!(
+                    outcome,
+                    RunOutcome::Deferred { .. } | RunOutcome::DeferLimitReached { .. }
+                )
+            {
+                match record_phase_issue_route(&self.store.orrery_dir(), outcome) {
+                    Ok((_, state)) => {
+                        app.lifecycle = state;
+                        lifecycle_changed = true;
+                    }
+                    Err(err) => {
+                        app.status_message = Some(orrery_core::render_error(&err));
+                        lifecycle_changed = true;
+                    }
+                }
+            }
+            let task_changed = Self::apply_task_result(app, task_res);
+            changed |= drained || task_changed || lifecycle_changed;
+        }
+
+        let lifecycle_res = self
+            .pending_lifecycle_result
+            .take()
+            .or_else(|| self.lifecycle_result_rx.try_recv().ok());
+
+        if let Some(res) = lifecycle_res {
+            if let Some(handle) = self.lifecycle_task.take() {
+                let _ = handle.await;
+            }
+            self.apply_lifecycle_task_result(app, res);
+            changed = true;
+        } else if self
+            .lifecycle_task
+            .as_ref()
+            .is_some_and(JoinHandle::is_finished)
+            && let Some(handle) = self.lifecycle_task.take()
+        {
+            let res = match handle.await {
+                Ok(()) => self
+                    .lifecycle_result_rx
+                    .try_recv()
+                    .unwrap_or_else(|_| Err("lifecycle task ended without result".to_string())),
+                Err(join_err) => Err(format!("lifecycle task failed: {join_err}")),
+            };
+            self.apply_lifecycle_task_result(app, res);
+            changed = true;
+        }
+
+        changed
     }
 
     pub async fn shutdown(&mut self, app: &mut App) {
         self.cancel.cancel();
-        let Some(mut handle) = self.task.take() else {
-            return;
-        };
-        let timed = tokio::time::timeout(Duration::from_secs(30), async {
-            loop {
-                tokio::select! {
-                    res = &mut handle => break res,
-                    Some(ev) = self.engine_rx.recv() => {
-                        app.apply_engine_event(&ev);
-                    }
-                    Some(sev) = self.stream_rx.recv() => {
-                        app.push_stream_event(sev);
+        if let Some(mut handle) = self.task.take() {
+            let timed = tokio::time::timeout(Duration::from_secs(30), async {
+                loop {
+                    tokio::select! {
+                        res = &mut handle => break res,
+                        Some(ev) = self.engine_rx.recv() => {
+                            app.apply_engine_event(&ev);
+                        }
+                        Some(sev) = self.stream_rx.recv() => {
+                            app.push_stream_event(sev);
+                        }
                     }
                 }
-            }
-        })
-        .await;
+            })
+            .await;
 
-        match timed {
-            Ok(join_res) => {
-                let _ = self.drain_pending_events(app);
-                let _ =
-                    Self::apply_task_result(app, join_res.map_err(|join_err| join_err.to_string()));
+            match timed {
+                Ok(join_res) => {
+                    let _ = self.drain_pending_events(app);
+                    let _ = Self::apply_task_result(
+                        app,
+                        join_res.map_err(|join_err| join_err.to_string()),
+                    );
+                }
+                Err(_) => {
+                    handle.abort();
+                }
             }
-            Err(_) => {
-                handle.abort();
+        }
+
+        if let Some(mut handle) = self.lifecycle_task.take() {
+            match tokio::time::timeout(LIFECYCLE_SHUTDOWN_TIMEOUT, &mut handle).await {
+                Ok(_) => {
+                    if let Some(res) = self
+                        .pending_lifecycle_result
+                        .take()
+                        .or_else(|| self.lifecycle_result_rx.try_recv().ok())
+                    {
+                        self.apply_lifecycle_task_result(app, res);
+                    }
+                }
+                Err(_) => {
+                    handle.abort();
+                }
             }
         }
     }
 
     fn has_running_task(&self) -> bool {
-        self.task.as_ref().is_some_and(|t| !t.is_finished())
+        self.task.as_ref().is_some_and(|t| !t.is_finished()) || self.lifecycle_task.is_some()
     }
 
     fn start_run(&mut self, app: &mut App) {
@@ -759,7 +852,14 @@ impl EngineController {
                 self.start_run(app);
             }
             AppAction::Interrupt => {
-                if !self.has_running_task() {
+                let engine_running = self.task.as_ref().is_some_and(|t| !t.is_finished());
+                if !engine_running {
+                    if self.lifecycle_task.is_some() {
+                        app.status_message = Some(
+                            "Lifecycle command in progress; wait for completion or quit".into(),
+                        );
+                        return Ok(false);
+                    }
                     app.status_message = Some(
                         if app.awaiting_operator {
                             "no run in progress; Approve or Reject the waiting step"
@@ -818,17 +918,20 @@ impl EngineController {
                     return Ok(false);
                 }
                 let plan_path = self.store.resolve_safe_path(&app.config.plan_path)?;
-                let (lint, _audit, state) = prepare_gate1(
-                    self.store.project_root(),
-                    &self.store.orrery_dir(),
-                    &plan_path,
-                    self.command_runner.as_ref(),
-                )?;
-                app.lifecycle = state;
-                app.status_message = Some(format!(
-                    "Gate 1 prepared for phase {} ({} agent steps)",
-                    app.lifecycle.phase_id, lint.agent_steps
-                ));
+                let project_root = self.store.project_root().to_path_buf();
+                let orrery_dir = self.store.orrery_dir();
+                let runner = Arc::clone(&self.command_runner);
+                self.spawn_lifecycle_task(move || {
+                    let (lint, _audit, state) =
+                        prepare_gate1(&project_root, &orrery_dir, &plan_path, runner.as_ref())
+                            .map_err(|e| orrery_core::render_error(&e))?;
+                    let msg = format!(
+                        "Gate 1 prepared for phase {} ({} agent steps)",
+                        state.phase_id, lint.agent_steps
+                    );
+                    Ok((state, msg))
+                });
+                app.status_message = Some("Preparing Gate 1…".into());
             }
             AppAction::Gate1Approve => {
                 if self.has_running_task() {
@@ -856,54 +959,75 @@ impl EngineController {
                     app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
                     return Ok(false);
                 }
-                let review_path =
-                    default_review_path(self.store.project_root(), &app.lifecycle.phase_id);
-                let seal = execute_review_blind(
-                    self.store.project_root(),
-                    &self.store.orrery_dir(),
-                    &review_path,
-                    DEFAULT_PLAN_REVIEW_MODEL,
-                    RoleTierPolicy::default(),
-                    ("true", &[]),
-                    self.command_runner.as_ref(),
-                )?;
-                app.lifecycle = load_lifecycle_state(&self.store.orrery_dir())?;
-                app.status_message = Some(format!("Blind review sealed ({})", seal.seal_sha256));
+                let rel_review_path = default_review_path(Path::new(""), &app.lifecycle.phase_id);
+                let review_path = self.store.resolve_safe_path(&rel_review_path)?;
+                let project_root = self.store.project_root().to_path_buf();
+                let orrery_dir = self.store.orrery_dir();
+                let runner = Arc::clone(&self.command_runner);
+                self.spawn_lifecycle_task(move || {
+                    let seal = execute_review_blind(
+                        &project_root,
+                        &orrery_dir,
+                        &review_path,
+                        DEFAULT_PLAN_REVIEW_MODEL,
+                        RoleTierPolicy::default(),
+                        ("true", &[]),
+                        runner.as_ref(),
+                    )
+                    .map_err(|e| orrery_core::render_error(&e))?;
+                    let state = load_lifecycle_state(&orrery_dir)
+                        .map_err(|e| orrery_core::render_error(&e))?;
+                    let msg = format!("Blind review sealed ({})", seal.seal_sha256);
+                    Ok((state, msg))
+                });
+                app.status_message = Some("Running blind review…".into());
             }
             AppAction::ReviewContract => {
                 if self.has_running_task() {
                     app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
                     return Ok(false);
                 }
-                let state = execute_review_contract(
-                    self.store.project_root(),
-                    &self.store.orrery_dir(),
-                    DEFAULT_PLAN_REVIEW_MODEL,
-                    RoleTierPolicy::default(),
-                    ("true", &[]),
-                    self.command_runner.as_ref(),
-                )?;
-                let count = state.triage_findings.len();
-                app.lifecycle = state;
-                app.status_message =
-                    Some(format!("Contract review complete ({count} triage cards)"));
+                let project_root = self.store.project_root().to_path_buf();
+                let orrery_dir = self.store.orrery_dir();
+                let runner = Arc::clone(&self.command_runner);
+                self.spawn_lifecycle_task(move || {
+                    let state = execute_review_contract(
+                        &project_root,
+                        &orrery_dir,
+                        DEFAULT_PLAN_REVIEW_MODEL,
+                        RoleTierPolicy::default(),
+                        ("true", &[]),
+                        runner.as_ref(),
+                    )
+                    .map_err(|e| orrery_core::render_error(&e))?;
+                    let count = state.triage_findings.len();
+                    let msg = format!("Contract review complete ({count} triage cards)");
+                    Ok((state, msg))
+                });
+                app.status_message = Some("Running contract review…".into());
             }
             AppAction::Gate2ApplyTriage(decisions) => {
                 if self.has_running_task() {
                     app.status_message = Some(EDIT_BLOCKED_WHILE_RUNNING.into());
                     return Ok(false);
                 }
-                let report = apply_gate2_triage(
-                    self.store.project_root(),
-                    &self.store.orrery_dir(),
-                    decisions,
-                    self.command_runner.as_ref(),
-                )?;
-                app.lifecycle = load_lifecycle_state(&self.store.orrery_dir())?;
-                app.status_message = Some(format!(
-                    "Gate 2 triage applied (next-phase: {}, backlog: {}, drop: {})",
-                    report.next_phase_count, report.backlog_count, report.dropped_count
-                ));
+                let project_root = self.store.project_root().to_path_buf();
+                let orrery_dir = self.store.orrery_dir();
+                let runner = Arc::clone(&self.command_runner);
+                let decisions = decisions.clone();
+                self.spawn_lifecycle_task(move || {
+                    let report =
+                        apply_gate2_triage(&project_root, &orrery_dir, &decisions, runner.as_ref())
+                            .map_err(|e| orrery_core::render_error(&e))?;
+                    let state = load_lifecycle_state(&orrery_dir)
+                        .map_err(|e| orrery_core::render_error(&e))?;
+                    let msg = format!(
+                        "Gate 2 triage applied (next-phase: {}, backlog: {}, drop: {})",
+                        report.next_phase_count, report.backlog_count, report.dropped_count
+                    );
+                    Ok((state, msg))
+                });
+                app.status_message = Some("Applying Gate 2 triage…".into());
             }
             AppAction::ResumePhaseIssue => {
                 if self.has_running_task() {
@@ -1488,6 +1612,7 @@ where
             }
 
             if controller.poll_finished(app).await {
+                stamp = disk_stamp(&controller.store, &app.config.plan_path);
                 needs_redraw = true;
             }
 
@@ -5316,6 +5441,21 @@ max_context_tokens = 4096
         )
     }
 
+    async fn wait_for_lifecycle_task(controller: &mut EngineController, app: &mut App) {
+        let input = tokio::time::timeout(Duration::from_secs(5), controller.next_event())
+            .await
+            .expect("lifecycle task should complete within timeout");
+        assert_eq!(input, BridgeInput::Tick);
+        assert!(
+            controller.poll_finished(app).await,
+            "poll_finished must return true when lifecycle task completes"
+        );
+        assert!(
+            !controller.has_running_task(),
+            "has_running_task must be false after lifecycle task is reaped"
+        );
+    }
+
     #[tokio::test]
     async fn bridge_lifecycle_actions_respect_edit_lock_and_persist() {
         use orrery_core::lifecycle::{
@@ -5390,6 +5530,7 @@ max_context_tokens = 4096
                 .await
                 .expect("LifecycleLint")
         );
+        wait_for_lifecycle_task(&mut controller, &mut app).await;
         assert_eq!(app.lifecycle.stage, LifecycleStage::Gate1AwaitingApproval);
         assert_eq!(app.lifecycle.phase_id, "AK");
         assert_eq!(
@@ -5422,6 +5563,7 @@ max_context_tokens = 4096
                 .await
                 .expect("LifecycleLint again")
         );
+        wait_for_lifecycle_task(&mut controller, &mut app).await;
         assert!(
             controller
                 .handle_action(&AppAction::Gate1Approve, &mut app)
@@ -5450,6 +5592,7 @@ max_context_tokens = 4096
                 .await
                 .expect("ReviewBlind")
         );
+        wait_for_lifecycle_task(&mut controller, &mut app).await;
         assert_eq!(app.lifecycle.stage, LifecycleStage::ReviewBlindSealed);
         assert!(app.lifecycle.blind_seal.is_some());
         assert_eq!(
@@ -5463,6 +5606,7 @@ max_context_tokens = 4096
                 .await
                 .expect("ReviewContract")
         );
+        wait_for_lifecycle_task(&mut controller, &mut app).await;
         assert_eq!(app.lifecycle.stage, LifecycleStage::Gate2AwaitingTriage);
         assert_eq!(app.lifecycle.triage_findings.len(), 1);
         assert_eq!(app.lifecycle.triage_findings[0].card_id, "card-1");
@@ -5483,6 +5627,7 @@ max_context_tokens = 4096
                 .await
                 .expect("Gate2ApplyTriage")
         );
+        wait_for_lifecycle_task(&mut controller, &mut app).await;
         assert_eq!(app.lifecycle.stage, LifecycleStage::Complete);
         assert_eq!(
             app.lifecycle.triage_findings[0].decision,
@@ -5521,6 +5666,208 @@ max_context_tokens = 4096
             load_lifecycle_state(&store.orrery_dir()).expect("load"),
             app.lifecycle
         );
+    }
+
+    #[tokio::test]
+    async fn bridge_review_blind_rejects_symlink_escape_outside_project_root() {
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        let project_root = store.project_root().to_path_buf();
+        app.lifecycle.phase_id = "AK".to_string();
+
+        let external_tmp = TempDir::new().expect("create external tempdir");
+        let external_file = external_tmp.path().join("outside-review.md");
+        std::fs::write(&external_file, "# External\n").expect("write external file");
+
+        let reviews_dir = project_root.join(".phased/reviews");
+        std::fs::create_dir_all(&reviews_dir).expect("create reviews dir");
+        let symlink_path = reviews_dir.join("phase-AK.md");
+        std::os::unix::fs::symlink(&external_file, &symlink_path).expect("create escape symlink");
+
+        let runner = Arc::new(RecordingCommandRunner::new());
+        let driver = Arc::new(MockAgentDriver::new());
+        let driver_for_cb: Arc<dyn AgentDriver> = driver;
+        let mut controller = EngineController::new(
+            store.clone(),
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver_for_cb)))),
+        )
+        .with_command_runner(runner.clone());
+
+        let err = controller
+            .handle_action(&AppAction::ReviewBlind, &mut app)
+            .await
+            .expect_err("ReviewBlind must reject symlink escaping project_root");
+        assert!(
+            matches!(err, Error::PathTraversal { .. }),
+            "expected Error::PathTraversal, got {err:?}"
+        );
+        assert!(
+            runner.calls().is_empty(),
+            "ReviewBlind symlink escape must not invoke command_runner"
+        );
+        assert!(
+            !controller.has_running_task(),
+            "ReviewBlind symlink escape must not spawn a background task"
+        );
+        assert!(
+            !store.orrery_dir().join(LIFECYCLE_STATE_FILE).exists(),
+            "ReviewBlind symlink escape must not mutate lifecycle_state.toml"
+        );
+    }
+
+    struct BlockingCommandRunner {
+        entered: tokio::sync::Notify,
+        gate: (std::sync::Mutex<bool>, std::sync::Condvar),
+    }
+
+    impl BlockingCommandRunner {
+        fn new() -> Arc<Self> {
+            Arc::new(Self {
+                entered: tokio::sync::Notify::new(),
+                gate: (std::sync::Mutex::new(false), std::sync::Condvar::new()),
+            })
+        }
+
+        fn release(&self) {
+            let (lock, cvar) = &self.gate;
+            let mut released = lock.lock().expect("lock gate");
+            *released = true;
+            cvar.notify_all();
+        }
+    }
+
+    impl CommandRunner for BlockingCommandRunner {
+        fn run(
+            &self,
+            _program: &str,
+            _args: &[String],
+            _cwd: &Path,
+        ) -> Result<orrery_core::lifecycle::CommandOutput> {
+            self.entered.notify_one();
+            let (lock, cvar) = &self.gate;
+            let mut released = lock.lock().expect("lock gate");
+            while !*released {
+                released = cvar.wait(released).expect("wait gate");
+            }
+            Ok(orrery_core::lifecycle::CommandOutput {
+                status_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn bridge_lifecycle_subprocess_runs_nonblocking_and_wakes_event_loop() {
+        use orrery_core::lifecycle::LifecycleStage;
+
+        let (_tmp, store, mut app) = setup_project_dir(ValidationMode::Auto);
+        let project_root = store.project_root().to_path_buf();
+        let src_dir = project_root.join("src");
+        std::fs::create_dir_all(&src_dir).expect("create src dir");
+        std::fs::write(src_dir.join("lib.rs"), "pub fn ok() {}\n").expect("write lib.rs");
+        // Create .rocket/ so prepare_gate1 invokes rktb via CommandRunner.
+        std::fs::create_dir_all(project_root.join(".rocket")).expect("create .rocket dir");
+        let plan_path = project_root.join(&app.config.plan_path);
+        std::fs::write(&plan_path, valid_phased_plan_markdown()).expect("write phased plan");
+
+        let runner = BlockingCommandRunner::new();
+        let driver = Arc::new(MockAgentDriver::new());
+        let driver_for_cb: Arc<dyn AgentDriver> = driver;
+        let mut controller = EngineController::new(
+            store.clone(),
+            Box::new(move || Ok(make_mock_backends(Arc::clone(&driver_for_cb)))),
+        )
+        .with_command_runner(runner.clone());
+
+        // 1. handle_action(LifecycleLint) returns immediately while command_runner blocks.
+        let started = tokio::time::timeout(
+            Duration::from_millis(500),
+            controller.handle_action(&AppAction::LifecycleLint, &mut app),
+        )
+        .await
+        .expect("handle_action must return immediately without blocking on subprocess")
+        .expect("LifecycleLint dispatch succeeds");
+        assert!(started);
+        assert!(controller.has_running_task());
+
+        tokio::time::timeout(Duration::from_secs(2), runner.entered.notified())
+            .await
+            .expect("blocking runner should be invoked in background");
+
+        // 2. Concurrent Gate1Approve is blocked with EDIT_BLOCKED_WHILE_RUNNING.
+        let approve_carried_out = controller
+            .handle_action(&AppAction::Gate1Approve, &mut app)
+            .await
+            .expect("blocked Gate1Approve returns Ok(false)");
+        assert!(!approve_carried_out);
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some(EDIT_BLOCKED_WHILE_RUNNING)
+        );
+
+        // 3. Interrupt reports lifecycle-in-progress status instead of "no run in progress".
+        let interrupt_carried_out = controller
+            .handle_action(&AppAction::Interrupt, &mut app)
+            .await
+            .expect("Interrupt returns Ok(false)");
+        assert!(!interrupt_carried_out);
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some("Lifecycle command in progress; wait for completion or quit")
+        );
+
+        // 4. Event loop wait stays responsive to terminal input while lifecycle task is blocked.
+        let key_evt = Event::Key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE));
+        let mut event_stream = futures_util::stream::iter(vec![Ok(key_evt)]);
+        let mut tick_interval = tokio::time::interval(Duration::from_secs(60));
+        let mut shutdown_sig = std::pin::pin!(std::future::pending::<()>());
+        let waited = tokio::time::timeout(
+            Duration::from_millis(500),
+            wait_for_next_event(
+                &mut event_stream,
+                &mut controller,
+                &mut tick_interval,
+                &mut shutdown_sig,
+            ),
+        )
+        .await
+        .expect("wait_for_next_event must remain responsive while lifecycle task runs")
+        .expect("wait_for_next_event Ok");
+        assert!(matches!(waited, LoopWait::Input(BridgeInput::Key(_))));
+
+        // 5. Release barrier -> next_event wakes immediately and poll_finished updates state.
+        runner.release();
+        let woke = tokio::time::timeout(Duration::from_secs(2), controller.next_event())
+            .await
+            .expect("next_event must wake upon lifecycle task completion");
+        assert_eq!(woke, BridgeInput::Tick);
+        assert!(
+            controller.poll_finished(&mut app).await,
+            "poll_finished must return true on lifecycle completion"
+        );
+        assert!(!controller.has_running_task());
+        assert_eq!(app.lifecycle.stage, LifecycleStage::Gate1AwaitingApproval);
+
+        // 6. Verify shutdown exits within bounded timeout even if a lifecycle task is stuck.
+        let stuck_runner = BlockingCommandRunner::new();
+        controller.command_runner = stuck_runner.clone();
+        assert!(
+            controller
+                .handle_action(&AppAction::LifecycleLint, &mut app)
+                .await
+                .expect("dispatch stuck LifecycleLint")
+        );
+        tokio::time::timeout(Duration::from_secs(2), stuck_runner.entered.notified())
+            .await
+            .expect("stuck runner entered");
+
+        tokio::time::timeout(Duration::from_secs(8), controller.shutdown(&mut app))
+            .await
+            .expect("shutdown must exit within bounded timeout for stuck lifecycle task");
+        assert!(!controller.has_running_task());
+
+        // Release detached blocking thread so test runtime exits cleanly.
+        stuck_runner.release();
     }
 
     #[tokio::test]
