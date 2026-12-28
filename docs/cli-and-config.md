@@ -1,6 +1,6 @@
 # CLI and Configuration
 
-This guide covers Orrery's global and project directory layouts, `AgentCli` output decoding and cargo cache mounting, hook and gate configuration, defer semantics, roles and skills, settable project keys, phase queues, and global profiles.
+This guide covers Orrery's global and project directory layouts, `AgentCli` output decoding and cargo cache mounting, hook and gate configuration, defer semantics and exit codes, phased lifecycle subcommands, roles and skills, settable project keys, phase queues, and global profiles.
 
 ## Directory Layout
 
@@ -100,11 +100,82 @@ Defer sets a step aside and moves on. A step can be deferred in three ways:
 Before the step transitions to `Deferred` (`[»]` in the TUI), the `on_step_defer` hook runs with the reason in `orrery.defer_reason`. If `on_step_defer` fails with `on_failure = "Halt"`, the step awaits the operator instead.
 
 Exit codes for `orrery run` and `orrery resume`:
-- `0`: Run completed normally.
-- `3`: Step awaits an operator decision (prints the reason and next commands), or in `Loop` mode more than `limits.max_deferred_steps` steps were deferred in the run (`0`, the default, means no limit).
-- `4`: In `Run` mode, the step was deferred and the run ended.
+- `0`: Run completed normally (`Completed` or `NoPendingSteps`).
+- `3`: Step awaits an operator decision (`AwaitingOperator`; prints the reason and next commands).
+- `4`: In `Run` mode, the step was deferred (`Deferred`); Orrery records `NeedsPhaseIssue` in `.orrery/lifecycle_state.toml` and routes to `phase-issue`.
+- `5`: In `Loop` mode, the deferred-step limit (`limits.max_deferred_steps`, where `0` means no limit) was reached (`DeferLimitReached`); Orrery records `NeedsPhaseIssue` in `.orrery/lifecycle_state.toml` and routes to `phase-issue`.
+- `130`: Run was interrupted (`Interrupted`, e.g. `SIGINT` / `Ctrl+C`).
 
 `orrery reset --step <ID>` makes a deferred step pending again, and editing the step's block in the plan file does the same. When retries run out and the step awaits the operator instead of deferring, the reason ends with `; last failure: <note>` (the last gate or protocol failure, cut at 300 characters); `Approve` or `Reject` there grants a fresh round of retries, so a step whose gate can never pass needs `Defer`.
+
+## Phased Lifecycle Subcommands
+
+`orrery lifecycle <SUBCOMMAND>` manages the phased development lifecycle and persists state in `.orrery/lifecycle_state.toml`.
+
+| Subcommand | Description |
+| :--- | :--- |
+| `orrery lifecycle lint [--plan <PATH>] [--json]` | Lints the Argon 6-tag plan contract and runs `rktb audit --strict` (when `.rocket/` is present). Exits `0` when both pass, `1` on failure. Does not access the OS keyring, Docker, or require `.orrery/project.toml`. |
+| `orrery lifecycle gate1-prepare [--plan <PATH>]` | Runs plan contract lint and `rktb audit --strict`, prints the phase ID and every `Drops:` line verbatim, and sets lifecycle stage to `Gate1AwaitingApproval`. |
+| `orrery lifecycle gate1-approve` | Records operator Gate 1 approval (`gate1_approved = true`) so staging can proceed. |
+| `orrery lifecycle gate1-reject --reason <TEXT>` | Rejects Gate 1 with a non-empty reason and returns lifecycle stage to `PlanDrafted`. |
+| `orrery lifecycle stage [--plan <PATH>] [--marker <STR>]` | Requires Gate 1 approval, re-runs lint and `rktb` audit, and runs deterministic staging in order: `neb --root <repo_root> plan import <plan_path> --write`, `scripts/phased-step.sh new-phase`, `orrery ingest <plan_path> --marker <step_marker>`, and `orrery config set limits.max_deferred_steps <limit>`. |
+| `orrery lifecycle status [--json]` | Displays `.orrery/lifecycle_state.toml` (`stage`, `phase_id`, `gate1_approved`, blind-seal `seal_sha256` and `verified`, triage card counts, and `last_issue_reason`). Works without `.orrery/project.toml`. |
+| `orrery lifecycle review-blind --review-file <PATH> [--model <MODEL>] [--allow-weak-override] [--cmd <ARG>...]` | Runs the independent blind review pass, verifies `.tracker/` is unchanged, computes the SHA-256 blind seal over the bytes preceding `<!-- SEALED: Independent pass locked -->`, and stores `seal_sha256` and `tracker_sha256`. |
+| `orrery lifecycle review-contract [--model <MODEL>] [--allow-weak-override] [--cmd <ARG>...]` | Requires `ReviewBlindSealed`; runs the separate contract review pass, verifies `seal_sha256` and `.tracker/` integrity before and after execution, parses `## Finding Triage Cards`, and transitions to `Gate2AwaitingTriage`. |
+| `orrery lifecycle triage [--decision <CARD_ID=next-phase\|backlog\|drop>]...` | Applies Gate 2 operator decisions for every parsed finding card (for example `card-1=backlog`), files `next-phase` and `backlog` items in `neb` (omitting `drop`), runs `rktb --path <repo_root> pull` when `.rocket/` exists, and transitions to `Complete`. |
+| `orrery lifecycle phase-issue [--model <MODEL>] [--allow-weak-override]` | Prints `last_issue_reason` and any deferred step IDs, validates role tier, and transitions `NeedsPhaseIssue` back to `Staged`. |
+
+Role-tier enforcement: `review-blind`, `review-contract`, and `phase-issue` default to `--model gemini-4-neon-high` and require at least `NeonHigh` (`NeonHigh`, `CarbonMedium`, or `CarbonHigh`). Models below the required tier are rejected unless `--allow-weak-override` is supplied.
+
+Blind-seal and `.tracker/` verification: `review-blind` snapshots `.tracker/` before running and verifies no `.tracker/` files changed before sealing the review file with SHA-256. `review-contract` re-verifies both `seal_sha256` and the `.tracker/` digest before and after running; any tampering marks the seal unverified and fails with a security error. No `.tracker/` mutations occur prior to Gate 2 `orrery lifecycle triage`.
+
+Lint a plan file and run `rktb audit --strict`:
+
+```bash
+orrery lifecycle lint --plan STEPPED_IMPLEMENTATION_PLAN.md
+```
+
+Prepare Gate 1 and print all `Drops:` lines:
+
+```bash
+orrery lifecycle gate1-prepare --plan STEPPED_IMPLEMENTATION_PLAN.md
+```
+
+Approve Gate 1:
+
+```bash
+orrery lifecycle gate1-approve
+```
+
+Stage the approved phase:
+
+```bash
+orrery lifecycle stage --plan STEPPED_IMPLEMENTATION_PLAN.md --marker "### STEP "
+```
+
+Run the blind review pass and seal the review file:
+
+```bash
+orrery lifecycle review-blind --review-file .phased/reviews/phase-current.md --model gemini-4-neon-high
+```
+
+Run the contract review pass against the sealed review file:
+
+```bash
+orrery lifecycle review-contract --model gemini-4-neon-high
+```
+
+Apply Gate 2 triage decisions:
+
+```bash
+orrery lifecycle triage --decision card-1=next-phase --decision card-2=backlog --decision card-3=drop
+```
+
+Resume from a `NeedsPhaseIssue` state after exit code `4` or `5`:
+
+```bash
+orrery lifecycle phase-issue --model gemini-4-neon-high
+```
 
 ## Roles, Protocol, and Skills
 
