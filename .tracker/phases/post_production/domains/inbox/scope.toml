@@ -11,7 +11,7 @@ features = []
 [[items.tasks]]
 id = "TASK-0182"
 title = "Add CLI (add-cli/list/show) and TUI (CatalogFormKind::Agent edit preservation) unit tests for cargo_cache_dir (TASK-0179)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-28T05:16:16Z"
 
