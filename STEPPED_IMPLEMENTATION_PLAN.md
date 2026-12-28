@@ -10,7 +10,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Workflow:** phased
 
-**Nebulous stage:** `post_production` (pending operator-approved transition from `pre_production` at Phase AJ3 staging; `v0.1.0` tagged at `e5f035e`)
+**Nebulous stage:** `production` (pending operator-approved transition from `post_production` at Phase AK staging to open the `v0.2.0` minor feature cycle; `v0.1.0` tagged at `e5f035e`)
 
 **Base gate:** `cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked`
 
@@ -29,7 +29,7 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 - **Two code-fault failures** on one step, or a scope lapse that can't be amended → the step is deferred. A step whose `PRE_GATE` then fails is deferred without running. Too many deferrals (`max(2, ⌈steps/3⌉)`) stop the phase early.
 - **The operator** approves each phase and review triage, starts Orrery/Hydrogen once per phase, runs `sudo`, installs host packages and tools, and runs the live-backend tests.
 
-**Phase goal (Phase AJ3):** Harden `AgentCli` `cargo_cache_dir` path validation and symlink-safe runtime mount preparation with cross-crate unit tests (`BUG-0098`, `BUG-0099`, `BUG-0100`, `TASK-0179`), add weekly scheduled CI security audits and manual dispatch, align Rust toolchain/MSRV (`1.101.0`) and workspace dependencies with RustSec/dependency policies (upgrading `rmcp` to `3.17.0` to drop `chrono` and remove `RUSTSEC-2026-0543`), restructure `README.md` + categorized `docs/` guides per `documentation-policy.md`, expand `docs_use_plain_technical_wording` to `docs/*.md` + word-boundary assertions (`TASK-0177`), and synchronize `CLAUDE.md` and `.rocket/` docs metadata (`FEAT-0007`).
+**Phase goal (Phase AK):** Integrate the end-to-end phased development lifecycle natively into `orrery-core` (`FEAT-0009`), `orrery-cli` (`FEAT-0008`), and `orrery-tui` (`FEAT-0010`) — Argon 6-tag contract linting, AGY role-tier validation, `rktb audit --strict` pre-staging gate, deterministic staging, exit-code disambiguation (`3`=`AwaitingOperator`, `4`=`Deferred`, `5`=`DeferLimitReached`) + `phase-issue` routing, two-process `ReviewBlind` + `ReviewContract` with SHA-256 blind-seal and pre-Gate-2 `.tracker/` mutation checks, HITL Gate 1 plan approval and Gate 2 Finding Triage Cards (`[next-phase | backlog | drop]`), full CLI/TUI parity (`tui_action_parity`), and synchronized `docs/` guides — while preserving `.orrery/phase.toml`, `.tracker/`, and `.rocket/` compatibility.
 
 **Side findings, bugs and scope lapses** become **pending neb items**, reviewed once at phase end. Every Up Next row has a neb task (`source_ref` = step ID); commits start with `[<TASK-ID>](<scope>)`.
 
@@ -39,13 +39,12 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 | # | Step | Command | Scope | Target Files | Waits on |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | **STEP 244** | `/goal` | Harden `cargo_cache_dir` path validation (reject `/run`, `/home`, `/home/<user>`, bare `/tmp`, `:`, control chars) and symlink-safe runtime preparation/mount in `CliContainerDriver::run_turn` + core unit tests (`BUG-0098`, `BUG-0099`, `BUG-0100`, `TASK-0179`) | `crates/orrery-core/src/config.rs`, `crates/orrery-core/src/llm.rs` | — |
-| 2 | **STEP 245** | `/goal` | Add CLI (`add-cli`/`list`/`show`) and TUI (`CatalogFormKind::Agent` edit preservation) unit tests for `cargo_cache_dir` (`TASK-0179`) | `crates/orrery-cli/src/commands.rs`, `crates/orrery-tui/src/app.rs` | — |
-| 3 | **[USER] AJ3-1** | `—` | Install Rust `1.101.0` (`rustfmt`, `clippy`, `llvm-tools-preview`) on host, rebuild/point `AgentCli` container image (`1.101.0` + `cargo-deny` + `rktb`), and relocate/remove untracked `docs/codebase-audit-report.md` (`FEAT-0007`) | — | — |
-| 4 | **STEP 246** | `/boost` | Update Rust toolchain/MSRV (`1.101.0`), workspace dependencies (`rmcp 3.17.0`, `bollard 0.22.0`, `serde 1.0.230`, `serde_json 1.0.157`, latest stable), `Cargo.lock`, driver compatibility, and remove `RUSTSEC-2026-0543` ignore (`FEAT-0007`) | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `deny.toml`, `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/mcp.rs` | `[USER] AJ3-1` |
-| 5 | **STEP 247** | `/goal` | Add weekly `schedule:` (`0 6 * * 1` UTC) `security-audit` job, `workflow_dispatch:`, and Rust `1.101.0` alignment in `.github/workflows/ci.yml` (`FEAT-0007`) | `.github/workflows/ci.yml` | STEP 246 |
-| 6 | **STEP 248** | `/goal` | Refactor `README.md` into a concise entry point with navigation index and create categorized `docs/` guides (including `cargo_cache_dir`) per `documentation-policy.md` (`FEAT-0007`) | `README.md`, `docs/cli-and-config.md`, `docs/tui.md`, `docs/themes.md`, `docs/security-and-testing.md` | STEP 244, STEP 247 |
-| 7 | **STEP 249** | `/goal` | Expand `docs_use_plain_technical_wording` to `docs/*.md` + word-boundary guard (`TASK-0177`), and sync `CLAUDE.md` and `.rocket/` docs metadata (`FEAT-0007`) | `crates/orrery-core/src/plan.rs`, `CLAUDE.md`, `.rocket/components/docs.toml`, `.rocket/components/docs.md`, `.rocket/project.toml` | `[USER] AJ3-1`, STEP 248 |
+| 1 | **STEP 250** | `/goal` | Add Argon 6-tag contract linter, AGY role-tier validator, and `rktb audit --strict` pre-staging gate in `orrery-core` (`FEAT-0009`) | `crates/orrery-core/src/lifecycle.rs` (NEW), `crates/orrery-core/src/lib.rs`, `.rocket/components/orrery_core.toml` | — |
+| 2 | **STEP 251** | `/boost` | Add phased lifecycle state machine, deterministic staging, exit-code disambiguation + `phase-issue` routing, two-process `ReviewBlind`/`ReviewContract` SHA-256 blind-seal & `.tracker/` mutation checks, and Gate 2 triage (`FEAT-0009`; candidate for `Carbon` escalation) | `crates/orrery-core/src/lifecycle.rs` | STEP 250 |
+| 3 | **STEP 252** | `/boost` | Add native `orrery lifecycle` CLI subcommands, exit-code `5` disambiguation for `DeferLimitReached`, and end-to-end mock-runner integration tests (`FEAT-0008`) | `crates/orrery-cli/src/args.rs`, `crates/orrery-cli/src/commands.rs`, `crates/orrery-cli/tests/cli_smoke.rs` | STEP 251 |
+| 4 | **STEP 253** | `/boost` | Add `App` lifecycle state, 7 lifecycle `AppAction` variants, `EngineController` bridge wiring/edit-lock/`disk_stamp`/phase-issue routing, and CLI `tui_action_parity` (`FEAT-0010`, `FEAT-0008`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/bridge.rs`, `crates/orrery-cli/src/commands.rs` | STEP 252 |
+| 5 | **STEP 254** | `/boost` | Add HITL Gate 1 plan approval, Gate 2 Finding Triage Card (`[next-phase \| backlog \| drop]`), and blind-seal/`phase-issue` Lifecycle Status modals, mouse hit-testing, Help keys, and `80×24`/ANSI tests (`FEAT-0010`) | `crates/orrery-tui/src/app.rs`, `crates/orrery-tui/src/widgets.rs` | STEP 253 |
+| 6 | **STEP 255** | `/goal` | Update `docs/cli-and-config.md` (disambiguated exit codes `3`/`4`/`5`, `orrery lifecycle` commands) and `docs/tui.md` (Gate 1 / Gate 2 / Lifecycle Status modals & keys) (`FEAT-0008`, `FEAT-0010`) | `docs/cli-and-config.md`, `docs/tui.md` | STEP 252, STEP 254 |
 
 ### Completed
 
@@ -299,6 +298,13 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 | **STEP 242** | **COMPLETED** (2026-12-04, phased via Orrery: host `check` PASS, commit `7b1fd3c`; phase review AJ PASS, backlog `TASK-0177`) | `/goal` | Update `README.md` (RON themes, TUI catalog editing, `--version`, §9.20.5, `limits.live_stream_max_files`, CI gates, phased `amend`) and add `docs_use_plain_technical_wording` regression test (`TASK-0090`) | `README.md`, `crates/orrery-core/src/plan.rs` |
 | **[USER] AJ-1** | **COMPLETED** (2026-12-04, operator/planning pass: commit `e5f035e`; phase review AJ PASS, closes `TASK-0090`) | — | Reconcile `ORRERY_TECHNICAL_SPECIFICATION.md` drift (§6.3, §7, §9.10, §9.18.5, §9.19.5, §9.24.3 `orrery reset --step`) and verify `.tracker/project.toml` metadata (`TASK-0090`) | `ORRERY_TECHNICAL_SPECIFICATION.md`, `.tracker/project.toml` |
 | **STEP 243** | **COMPLETED** (2026-12-06, phased via Orrery: host `check` PASS, commit `86e0c6b`; phase review AJ2 PASS) | `/goal` | Update yanked `pin-project-lite` (`0.2.17` → `>=0.2.19`) in `Cargo.lock` to unblock CI `cargo deny --locked check` gate | `Cargo.lock` |
+| **STEP 244** | **COMPLETED** (2026-12-28, phased via Orrery: host `check` PASS, commit `bda6d93`; phase review AJ3 PASS, closes `BUG-0098`, `BUG-0099`, `BUG-0100`) | `/goal` | Harden `cargo_cache_dir` path validation and symlink-safe runtime preparation/mount + core unit tests (`BUG-0098`, `BUG-0099`, `BUG-0100`, `TASK-0179`) | `crates/orrery-core/src/config.rs`, `crates/orrery-core/src/llm.rs` |
+| **STEP 245** | **COMPLETED** (2026-12-28, phased via Orrery: host `check` PASS, commit `dbfbf2f`; phase review AJ3 PASS, closes `TASK-0179`) | `/goal` | Add CLI (`add-cli`/`list`/`show`) and TUI (`CatalogFormKind::Agent` edit preservation) unit tests for `cargo_cache_dir` (`TASK-0179`) | `crates/orrery-cli/src/commands.rs`, `crates/orrery-tui/src/app.rs` |
+| **[USER] AJ3-1** | **COMPLETED** (2026-12-28, operator: Rust `1.101.0` + container image ready, `docs/codebase-audit-report.md` removed; phase review AJ3 PASS) | — | Install Rust `1.101.0` on host, rebuild/point `AgentCli` container image, and remove untracked `docs/codebase-audit-report.md` (`FEAT-0007`) | — |
+| **STEP 246** | **COMPLETED** (2026-12-28, phased via Orrery, restaged: host `check` PASS, commit `bc20382`; phase review AJ3 PASS, backlog `BUG-0102`) | `/boost` | Update Rust toolchain/MSRV (`1.101.0`), workspace dependencies (`rmcp 3.17.0`, `bollard 0.22.0`, latest stable), `Cargo.lock`, driver compatibility, and remove `RUSTSEC-2026-0543` ignore (`FEAT-0007`) | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `deny.toml`, `crates/orrery-core/src/docker.rs`, `crates/orrery-core/src/mcp.rs` |
+| **STEP 247** | **COMPLETED** (2026-12-28, phased via Orrery, restaged: host `check` PASS, commit `3776e41`; phase review AJ3 PASS, backlog `BUG-0104`) | `/goal` | Add weekly `schedule:` (`0 6 * * 1` UTC) `security-audit` job, `workflow_dispatch:`, and Rust `1.101.0` alignment in `.github/workflows/ci.yml` (`FEAT-0007`) | `.github/workflows/ci.yml` |
+| **STEP 248** | **COMPLETED** (2026-12-28, phased via Orrery, restaged: host `check` PASS, commit `6fecd4f`; phase review AJ3 PASS, backlog `BUG-0103`) | `/goal` | Refactor `README.md` into a concise entry point with navigation index and create categorized `docs/` guides per `documentation-policy.md` (`FEAT-0007`) | `README.md`, `docs/cli-and-config.md`, `docs/tui.md`, `docs/themes.md`, `docs/security-and-testing.md` |
+| **STEP 249** | **COMPLETED** (2026-12-28, phased via Orrery: host `check` PASS, commit `8086a8d`; phase review AJ3 PASS, closes `TASK-0177`, `FEAT-0007`) | `/goal` | Expand `docs_use_plain_technical_wording` to `docs/*.md` + word-boundary guard (`TASK-0177`), and sync `CLAUDE.md` and `.rocket/` docs metadata (`FEAT-0007`) | `crates/orrery-core/src/plan.rs`, `CLAUDE.md`, `.rocket/components/docs.toml`, `.rocket/components/docs.md`, `.rocket/project.toml` |
 
 ### Future phases
 
@@ -14649,6 +14655,362 @@ Tests:
 
 [POST_GATE]
 cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'my_phosphor_id' crates/orrery-core/src/plan.rs && grep -Fq 'security-and-testing.md' crates/orrery-core/src/plan.rs && grep -Fq 'docs/cli-and-config.md' .rocket/components/docs.toml && ! grep -Fq 'codebase-audit-report.md' .rocket/components/docs.toml && grep -Fq 'Neon High' CLAUDE.md && ! grep -Fq 'phased-unlock' CLAUDE.md && rktb --path . audit --strict && ! rktb --path . audit --strict 2>&1 | grep -Fq 'HierarchyDrift'
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+
+---
+
+### STEP 250: Add Argon Contract Linter, AGY Role-Tier Validator & `rktb audit --strict` Gate (`FEAT-0009`)
+
+* **Recommended Command:** `/goal`
+* **Advances:** `FEAT-0009`
+
+```text
+[STEP_ID]
+STEP 250: Add `orrery_core::lifecycle` with the Argon 6-tag contract linter, AGY role-tier validator, and `rktb audit --strict` pre-staging gate (`FEAT-0009`), and register `lifecycle.rs` in `.rocket/components/orrery_core.toml`.
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/lifecycle.rs (NEW)
+  - crates/orrery-core/src/lib.rs
+  - .rocket/components/orrery_core.toml
+READ_ONLY_REFS:
+  - .phased/interfaces/phase-AK.md (§1.1, §1.2, §1.3, §1.4, §2.1, §4, §5)
+  - crates/orrery-core/src/lib.rs:1-81 (module exports, Error, Result)
+  - crates/orrery-core/src/plan.rs:8-39,81-104 (StepKind, is_step_id, sha256_hex)
+  - crates/orrery-core/src/config.rs:1019-1060 (AgentBackend, AgentConfig)
+  - .rocket/components/orrery_core.toml:1-50 (files list, position, no parent_id)
+  - .rocket/project.toml:1-68 (grid and connections)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not modify `AgentConfig` TOML schema, `Error` variant names, or `.rocket/project.toml`. Never add `parent_id` or `kind = "contains"` edges for `orrery_core`. Do not weaken `acceptance_fixture_counts_plan_steps` or `docs_use_plain_technical_wording`.
+
+[PRE_GATE]
+command -v rktb >/dev/null
+
+[MUTATION_SPEC]
+Goal: `orrery-core` exposes `pub mod lifecycle` with deterministic, pure-Rust Argon 6-tag plan contract linting, AGY role-tier validation, and injectable `rktb audit --strict` pre-staging verification, and `.rocket/components/orrery_core.toml` tracks `lifecycle.rs` cleanly.
+
+Contract & Behavior:
+  1. `crates/orrery-core/src/lib.rs`: export `pub mod lifecycle;`.
+  2. `crates/orrery-core/src/lifecycle.rs` (NEW) per `.phased/interfaces/phase-AK.md` §1.1–§1.4 and §2.1:
+     - Define constants (`LIFECYCLE_STATE_FILE`, `BLIND_SEAL_MARKER`, `DEFAULT_PLAN_REVIEW_MODEL`), `CommandOutput`, `CommandRunner`, and `StdCommandRunner`.
+     - Implement Argon 6-tag contract linter (`lint_plan_contract`, `LintReport`, `LintDiagnostic`, `StepDrops`, `LintReport::is_ok`, `LintReport::max_deferred_limit`) checking header fields (`**Phase goal (Phase <ID>):**`, `**Base gate:**`, `**Forbidden paths:**`), `### Up Next` / `### Completed` ID syntax, duplicate/completed collisions, missing/duplicate `### STEP <ID>:` headings (ignoring fenced code blocks), all 6 Argon tags in strict order, single-line `[PRE_GATE]` and `[POST_GATE]` with verbatim `Base gate`, all 5 `[MUTATION_SPEC]` labels including non-empty `Drops:`, and `ALLOWED_FILES` existence / `(NEW)` / forbidden-path / parent-traversal checks, while capturing verbatim `StepDrops`.
+     - Implement AGY role-tier validation (`LifecycleRole`, `ModelTier`, `RoleTierPolicy`, `RoleTierCheck`, `classify_model_tier`, `extract_agent_model`, `validate_role_tier`, `validate_agent_role_tier`) enforcing `gemini-4-neon-high` baseline (accepting `NeonHigh`, `CarbonMedium`, `CarbonHigh`) on `ProjectPlan`/`PhasePlan`/`PhaseReview`/`PhaseIssue`, `NeonMedium` on `StepExecute`, and `Hydrogen` on `Orchestrator`, rejecting weaker or unknown models unless `allow_weak_override == true`.
+     - Implement `run_rktb_audit` (`RktbAuditReport`) via `&dyn CommandRunner`: skip cleanly (`skipped: true, passed: true`) when `.rocket/` is absent; otherwise invoke `rktb --path <repo_root> audit --strict` and fail (`passed: false`) on non-zero exit, `[ERROR]`, or `[WARN] HierarchyDrift`.
+  3. `.rocket/components/orrery_core.toml`: add `"crates/orrery-core/src/lifecycle.rs"` to `files`, preserving the `rocket-bench` dual sub-component invariant (top-level `orrery_core` keeps no `parent_id` and no `kind = "contains"` edge) and unique grid position (`col = 0, row = 0`).
+
+Must still work:
+  - All existing `orrery-core`, `orrery-tui`, and `orrery-cli` tests pass unchanged.
+  - `acceptance_fixture_counts_plan_steps` and `docs_use_plain_technical_wording` remain green.
+  - `rktb --path . audit --strict` exits `0` with zero `[ERROR]` and zero `[WARN] HierarchyDrift`.
+
+Drops: none
+
+Tests:
+  - `lint_plan_contract_accepts_valid_phase_and_extracts_drops`: builds a `TempDir` plan with valid `STEP` + `[USER]` rows and existing/NEW files -> `lint_plan_contract` returns `is_ok() == true`, accurate `agent_steps`/`user_steps`/`max_deferred_limit()`, and verbatim `StepDrops`.
+  - `lint_plan_contract_rejects_malformed_argon_contracts`: tests missing/out-of-order tags, empty `Drops:`, multi-line `POST_GATE`, missing verbatim `Base gate`, `Up Next`/`Completed` collision, forbidden path, and missing non-`(NEW)` file -> each case reports non-empty diagnostics.
+  - `role_tier_rejects_weak_models_unless_overridden`: validates `ProjectPlan`/`PhasePlan`/`PhaseReview`/`PhaseIssue` accept `gemini-4-neon-high`, `gemini-4-carbon-medium`, and `gemini-4-carbon-high`, reject `gemini-4-neon-medium`/`gemini-4-hydrogen`/`flash`/`unknown` by default (`Err(Error::Validation)` via `validate_agent_role_tier`), and allow with `overridden: true` when `allow_weak_override: true`; also checks `extract_agent_model` across `CloudApi`, `LocalModel`, and `AgentCli` (`--model`, `-m`, `--model=`).
+  - `rktb_audit_gate_detects_errors_hierarchy_drift_and_skips_when_absent`: uses mock `CommandRunner` to verify clean pass, `[ERROR]` failure, `[WARN] HierarchyDrift` failure even on exit `0`, and `skipped: true` when `.rocket/` is absent.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'pub mod lifecycle;' crates/orrery-core/src/lib.rs && grep -Fq 'fn lint_plan_contract_accepts_valid_phase_and_extracts_drops' crates/orrery-core/src/lifecycle.rs && grep -Fq 'fn lint_plan_contract_rejects_malformed_argon_contracts' crates/orrery-core/src/lifecycle.rs && grep -Fq 'fn role_tier_rejects_weak_models_unless_overridden' crates/orrery-core/src/lifecycle.rs && grep -Fq 'fn rktb_audit_gate_detects_errors_hierarchy_drift_and_skips_when_absent' crates/orrery-core/src/lifecycle.rs && grep -Fq 'crates/orrery-core/src/lifecycle.rs' .rocket/components/orrery_core.toml && rktb --path . audit --strict && ! rktb --path . audit --strict 2>&1 | grep -Fq 'HierarchyDrift'
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+---
+
+### STEP 251: Add Phased Lifecycle State Machine, Deterministic Staging, Exit-Code Routing & SHA-256 Blind-Seal Verification (`FEAT-0009`)
+
+* **Recommended Command:** `/boost`
+* **Advances:** `FEAT-0009`
+
+```text
+[STEP_ID]
+STEP 251: Implement phased lifecycle state persistence, Gate 1 approval/rejection, deterministic staging, exit-code disambiguation + `phase-issue` routing, two-process `ReviewBlind`/`ReviewContract` with SHA-256 blind-seal and pre-Gate-2 `.tracker/` mutation checks, and Gate 2 triage in `crates/orrery-core/src/lifecycle.rs` (`FEAT-0009`; candidate for `Carbon` escalation).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-core/src/lifecycle.rs (NEW) (created by STEP 250)
+READ_ONLY_REFS:
+  - .phased/interfaces/phase-AK.md (§1.5, §2.2, §4, §5)
+  - crates/orrery-core/src/lib.rs:16-68 (Error struct variants: Io, PathTraversal, Validation, Security, Engine)
+  - crates/orrery-core/src/engine.rs:110-118 (RunOutcome variants)
+  - crates/orrery-core/src/plan.rs:36-39 (sha256_hex)
+  - crates/orrery-core/src/checkpoint.rs:278-315 (atomic state persistence patterns)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not alter `RunOutcome`, `WorkflowCheckpoint`, `PhaseQueue`, or `ProjectConfig` schemas. Do not invoke real host `neb`/`rktb` binaries in unit tests.
+
+[PRE_GATE]
+grep -Fq 'pub fn lint_plan_contract' crates/orrery-core/src/lifecycle.rs && grep -Fq 'pub fn run_rktb_audit' crates/orrery-core/src/lifecycle.rs
+
+[MUTATION_SPEC]
+Goal: `orrery_core::lifecycle` provides the complete native phased lifecycle state machine — atomic `.orrery/lifecycle_state.toml` persistence, Gate 1 approval/rejection, deterministic staging, exit-code disambiguation (`0`/`3`/`4`/`5`/`130`) + `phase-issue` routing, two-process `ReviewBlind`/`ReviewContract` with SHA-256 blind-seal and `.tracker/` integrity verification, and post-approval Gate 2 triage execution.
+
+Contract & Behavior:
+  1. `crates/orrery-core/src/lifecycle.rs` per `.phased/interfaces/phase-AK.md` §1.5 and §2.2:
+     - Implement all §1.5 structs/enums (`LifecycleStage`, `BlindSealRecord`, `FindingDisposition`, `TriageFinding`, `FindingDecision`, `LifecycleRoute`, `LifecycleState`, `StageReport`, `TriageApplyReport`) with `#[serde(deny_unknown_fields)]` on persisted TOML structs.
+     - Implement atomic, symlink-safe `load_lifecycle_state` and `save_lifecycle_state` for `.orrery/lifecycle_state.toml`, plus `default_review_path(repo_root, phase_id)`.
+     - Implement `exit_code_for_outcome` (`0`, `3`, `4`, `5`, `130`), `route_run_outcome` (routing `Deferred` exit `4` and `DeferLimitReached` exit `5` to `LifecycleRoute::PhaseIssue` with `recommended_model = "gemini-4-neon-high"`, and `AwaitingOperator` exit `3` to `OperatorDecision`), `record_phase_issue_route`, and `resume_phase_issue` (validating `LifecycleRole::PhaseIssue`, requiring `NeedsPhaseIssue`, transitioning to `Staged`, clearing `last_issue_reason`, and saving atomically).
+     - Implement `prepare_gate1`, `approve_gate1`, `reject_gate1`, and `stage_phase` enforcing Gate 1 approval + lint + `rktb` pass before executing the exact ordered staging commands (`neb plan import --write` -> `scripts/phased-step.sh new-phase` -> `orrery ingest` -> `orrery config set limits.max_deferred_steps <limit>`) via `&dyn CommandRunner`, failing fast on any error without advancing state.
+     - Implement `compute_blind_seal` (SHA-256 strictly above `BLIND_SEAL_MARKER`), `snapshot_tracker_tree` (sorted relative-path SHA-256 over `.tracker/` skipping `.tracker/.lock` and rejecting symlink escapes), `parse_finding_triage_cards` (producing canonical whitespace-free `card_id = format!("card-{n}")`), two-process `execute_review_blind` and `execute_review_contract` (enforcing `PhaseReview` role tier, verifying `seal_sha256` and `tracker_sha256` before and after, aborting with `Error::Security { message }` on any seal tamper or pre-Gate-2 `.tracker/` mutation), and `apply_gate2_triage` (validating complete verbatim `card_id` decisions, running `neb` for `NextPhase`/`Backlog`, omitting `Drop`, running `rktb pull` when `.rocket/` exists).
+
+Must still work:
+  - All STEP 250 linter, role-tier, and `rktb` audit functions and tests remain green.
+  - Existing `engine.rs`, `phase.rs`, `checkpoint.rs`, and workspace tests pass unchanged.
+
+Drops: none
+
+Tests:
+  - `gate1_and_stage_phase_enforce_order_and_approval`: verifies `stage_phase` rejects unapproved Gate 1, then runs `prepare_gate1` -> `approve_gate1` -> `stage_phase` with a recording mock `CommandRunner` and asserts the exact 4-command staging order (`neb`, `scripts/phased-step.sh`, `orrery ingest`, `orrery config set`) and `LifecycleStage::Staged`.
+  - `exit_code_and_phase_issue_routing_disambiguates_outcomes`: verifies `Completed`/`NoPendingSteps` -> `0`/`ProceedToReview`, `AwaitingOperator` -> `3`/`OperatorDecision`, `Deferred` -> `4`/`PhaseIssue(gemini-4-neon-high)`, `DeferLimitReached` -> `5`/`PhaseIssue(gemini-4-neon-high)`, `Interrupted` -> `130`/`Interrupted`, and `record_phase_issue_route` persists `NeedsPhaseIssue`.
+  - `blind_seal_detects_tampering_and_pre_gate2_tracker_mutation`: runs `execute_review_blind` then verifies (a) clean two-process `execute_review_contract` appends contract pass + triage cards and reaches `Gate2AwaitingTriage` with `verified == true`, (b) modifying a byte above `BLIND_SEAL_MARKER` aborts `execute_review_contract` with `Error::Security` and marks `verified == false`, and (c) mutating a file inside `.tracker/` during `ReviewBlind` or `ReviewContract` aborts with `Error::Security`.
+  - `gate2_triage_applies_approved_dispositions_and_rejects_incomplete`: verifies missing/unknown card decisions return `Error::Validation` with zero commands run, and complete `[NextPhase, Backlog, Drop]` decisions execute `neb` only for `NextPhase`/`Backlog` (`--phase backlog`), omit `Drop`, run `rktb pull` when `.rocket/` exists, and reach `LifecycleStage::Complete`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'pub fn stage_phase' crates/orrery-core/src/lifecycle.rs && grep -Fq 'pub fn resume_phase_issue' crates/orrery-core/src/lifecycle.rs && grep -Fq 'pub fn default_review_path' crates/orrery-core/src/lifecycle.rs && grep -Fq 'pub fn execute_review_blind' crates/orrery-core/src/lifecycle.rs && grep -Fq 'pub fn execute_review_contract' crates/orrery-core/src/lifecycle.rs && grep -Fq 'pub fn apply_gate2_triage' crates/orrery-core/src/lifecycle.rs && grep -Fq 'fn gate1_and_stage_phase_enforce_order_and_approval' crates/orrery-core/src/lifecycle.rs && grep -Fq 'fn exit_code_and_phase_issue_routing_disambiguates_outcomes' crates/orrery-core/src/lifecycle.rs && grep -Fq 'fn blind_seal_detects_tampering_and_pre_gate2_tracker_mutation' crates/orrery-core/src/lifecycle.rs && grep -Fq 'fn gate2_triage_applies_approved_dispositions_and_rejects_incomplete' crates/orrery-core/src/lifecycle.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+---
+
+### STEP 252: Add Native Phased Lifecycle CLI Subcommands, Exit-Code Disambiguation & Mock-Runner Integration Tests (`FEAT-0008`)
+
+* **Recommended Command:** `/boost`
+* **Advances:** `FEAT-0008`
+
+```text
+[STEP_ID]
+STEP 252: Add `orrery lifecycle` CLI subcommands (`lint`, `gate1-prepare`, `gate1-approve`, `gate1-reject`, `stage`, `status`, `review-blind`, `review-contract`, `triage`, `phase-issue`), disambiguate `DeferLimitReached` exit code (`5`) in `dispatch_run_with_cancel`, and add end-to-end mock-runner integration tests (`FEAT-0008`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-cli/src/args.rs
+  - crates/orrery-cli/src/commands.rs
+  - crates/orrery-cli/tests/cli_smoke.rs
+READ_ONLY_REFS:
+  - .phased/interfaces/phase-AK.md (§2.1, §2.2, §3.1, §3.2, §4, §5)
+  - crates/orrery-cli/src/args.rs:10-176 (Cli, Cli::validate, Command)
+  - crates/orrery-cli/src/commands.rs:34-55,205-325,1305-1348 (CliContext, dispatch, dispatch_run_with_cancel)
+  - crates/orrery-cli/src/main.rs:56-107 (build_real_context — must remain compatible with CliContext)
+  - crates/orrery-cli/tests/cli_smoke.rs:1-80 (existing binary smoke tests)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not change `CliContext`'s fields (keep `main.rs` compiling untouched; inject `&dyn CommandRunner` via an internal `dispatch_lifecycle_with_runner` helper). Do not trigger keyring or Docker initialization in `orrery lifecycle` commands (`BUG-0048`).
+
+[PRE_GATE]
+grep -Fq 'pub fn exit_code_for_outcome' crates/orrery-core/src/lifecycle.rs && grep -Fq 'pub fn apply_gate2_triage' crates/orrery-core/src/lifecycle.rs
+
+[MUTATION_SPEC]
+Goal: Operators and automation can invoke every native phased lifecycle stage from `orrery lifecycle ...`, `orrery run`/`resume` returns distinct exit codes (`3`=`AwaitingOperator`, `4`=`Deferred`, `5`=`DeferLimitReached`), and mock-runner integration tests verify the full lifecycle flow end to end.
+
+Contract & Behavior:
+  1. `crates/orrery-cli/src/args.rs` per `.phased/interfaces/phase-AK.md` §3.2:
+     - Add `Command::Lifecycle(LifecycleCmd)` and `pub enum LifecycleCmd` with subcommands: `Lint { plan: Option<PathBuf>, json: bool }`, `Gate1Prepare { plan: Option<PathBuf> }`, `Gate1Approve`, `Gate1Reject { reason: String }`, `Stage { plan: Option<PathBuf>, marker: Option<String> }`, `Status { json: bool }`, `ReviewBlind { review_file: PathBuf, model: String, allow_weak_override: bool, cmd: Vec<String> }`, `ReviewContract { model: String, allow_weak_override: bool, cmd: Vec<String> }`, `Triage { decision: Vec<String> }`, and `PhaseIssue { model: String, allow_weak_override: bool }` with defaults (`--plan` fallback `cfg.plan_path` else `"STEPPED_IMPLEMENTATION_PLAN.md"`; `--marker` fallback `cfg.step_marker` else `"### STEP "`; `--model` default `"gemini-4-neon-high"`; `--cmd` using `num_args = 1.., allow_hyphen_values = true`, defaulting to `("true", &[])` when empty) per §3.2.
+     - Add parse assertions for the new `lifecycle` subcommands to `args.rs` unit tests.
+  2. `crates/orrery-cli/src/commands.rs` per `.phased/interfaces/phase-AK.md` §3.1 and §3.2:
+     - Update `dispatch_run_with_cancel` to use `orrery_core::lifecycle::exit_code_for_outcome` (`3`=`AwaitingOperator`, `4`=`Deferred`, `5`=`DeferLimitReached`), call `orrery_core::lifecycle::record_phase_issue_route(&store.orrery_dir(), &outcome)` on `Deferred` and `DeferLimitReached` to persist `NeedsPhaseIssue` + `last_issue_reason`, and print `phase-issue` routing guidance before returning exit `4` or `5`.
+     - Wire `Command::Lifecycle(cmd)` in `dispatch` -> `dispatch_lifecycle_with_runner(cmd, project, ctx, &StdCommandRunner)`.
+     - Implement all `LifecycleCmd` handlers without touching `ctx.secrets` or `ctx.make_backends` (`BUG-0048`), with `lint` and `status` working even when `.orrery/project.toml` is absent.
+     - For `Triage { decision }`, parse each `<card_id>=<next-phase|backlog|drop>` entry strictly (e.g., `card-1=backlog`, matching §2.2 canonical `card_id = format!("card-{n}")`, returning `Error::Validation` on invalid format or disposition).
+     - For `PhaseIssue`, read prior `last_issue_reason` and any `StepStatus::Deferred` step IDs from checkpoint, print them, and invoke `orrery_core::lifecycle::resume_phase_issue(&store.orrery_dir(), &model, policy)` to validate the role tier and transition `NeedsPhaseIssue` -> `Staged`.
+  3. `crates/orrery-cli/tests/cli_smoke.rs`:
+     - Add a smoke test running the compiled `orrery` binary with `lifecycle lint` on a valid `TempDir` plan (exits `0`) and a malformed plan (exits `1`) without `.orrery/project.toml`, keyring, or Docker.
+
+Must still work:
+  - `tui_action_parity`, `every_spec_row_parses`, `cli_validate_rejects_flag_conflicts`, `escalation_exits_3_then_approve_resume_completes`, `defer_records_reason_and_resume_defers_step`, and all `BUG-0048` lazy-init tests pass.
+  - `crates/orrery-cli/src/main.rs` compiles and passes tests untouched.
+
+Drops: none
+
+Tests:
+  - `lifecycle_cli_end_to_end_mock_runner_flow` (`commands.rs`): drives `lint` -> `gate1-prepare` -> `gate1-approve` -> `stage` -> `review-blind` -> `review-contract` -> `triage` (using `--decision card-1=...`) -> `status --json` through `dispatch_lifecycle_with_runner` with a mock `CommandRunner` in a `TempDir` and asserts exit `0`, ordered command trace, verified `seal_sha256`, and `Complete` state.
+  - `lifecycle_cli_rejects_weak_model_and_seal_tamper` (`commands.rs`): asserts `review-blind --model flash` fails with validation error unless `--allow-weak-override` is passed, and tampering above `BLIND_SEAL_MARKER` aborts `review-contract` with a security error.
+  - `dispatch_run_disambiguates_defer_limit_exit_5` (`commands.rs`): runs a `Loop`-mode project with `max_deferred_steps = 1` where two steps defer and asserts `dispatch_run` returns exit code `5` (distinct from `AwaitingOperator` = `3` and `Deferred` = `4`) AND persists `LifecycleStage::NeedsPhaseIssue` + `last_issue_reason` in `.orrery/lifecycle_state.toml`.
+  - `lifecycle_phase_issue_validates_tier_and_resumes_staged` (`commands.rs`): seeds `NeedsPhaseIssue` + deferred checkpoint step, verifies weak model rejection, then runs `lifecycle phase-issue --model gemini-4-neon-high` and asserts output names the deferred step and state returns to `Staged`.
+  - `smoke_lifecycle_lint_runs_without_project_or_keyring` (`tests/cli_smoke.rs`): invokes compiled `orrery lifecycle lint` against valid and invalid `TempDir` plans and asserts exit codes `0` and `1`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'Lifecycle(LifecycleCmd)' crates/orrery-cli/src/args.rs && grep -Fq 'exit_code_for_outcome' crates/orrery-cli/src/commands.rs && grep -Fq 'fn lifecycle_cli_end_to_end_mock_runner_flow' crates/orrery-cli/src/commands.rs && grep -Fq 'fn lifecycle_cli_rejects_weak_model_and_seal_tamper' crates/orrery-cli/src/commands.rs && grep -Fq 'fn dispatch_run_disambiguates_defer_limit_exit_5' crates/orrery-cli/src/commands.rs && grep -Fq 'fn lifecycle_phase_issue_validates_tier_and_resumes_staged' crates/orrery-cli/src/commands.rs && grep -Fq 'fn smoke_lifecycle_lint_runs_without_project_or_keyring' crates/orrery-cli/tests/cli_smoke.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+---
+
+### STEP 253: Add TUI Lifecycle State, `AppAction` Variants, Bridge Wiring & CLI `tui_action_parity` (`FEAT-0010`, `FEAT-0008`)
+
+* **Recommended Command:** `/boost`
+* **Advances:** `FEAT-0010`, `FEAT-0008`
+
+```text
+[STEP_ID]
+STEP 253: Add `App.lifecycle` state, 7 native phased lifecycle `AppAction` variants, `EngineController` bridge execution with edit-lock/`disk_stamp`/deferred `phase-issue` routing, and full `cli_equivalent` / `tui_action_parity` coverage (`FEAT-0010`, `FEAT-0008`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/app.rs
+  - crates/orrery-tui/src/bridge.rs
+  - crates/orrery-cli/src/commands.rs
+READ_ONLY_REFS:
+  - .phased/interfaces/phase-AK.md (§2.2, §3.2, §3.3, §4, §5)
+  - crates/orrery-tui/src/app.rs:603-700,870-920 (AppAction, App struct, apply_engine_event)
+  - crates/orrery-tui/src/bridge.rs:104-145,220-260,580-787,990-1085,1225-1255 (EngineController, poll_finished, handle_action, disk_stamp, reload_app_from_disk, action_refreshes_disk_stamp)
+  - crates/orrery-cli/src/commands.rs:4424-4912 (cli_equivalent, tui_action_parity)
+  - crates/orrery-core/src/lifecycle.rs (DEFAULT_PLAN_REVIEW_MODEL, RoleTierPolicy, default_review_path, load_lifecycle_state, prepare_gate1, approve_gate1, reject_gate1, execute_review_blind, execute_review_contract, apply_gate2_triage, record_phase_issue_route, resume_phase_issue)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not add new `Modal` variants in this step (`STEP 254` adds modal UI variants and `widgets.rs` rendering together). Do not add new `None` exemptions to `tui_action_parity`.
+
+[PRE_GATE]
+grep -Fq 'Lifecycle(LifecycleCmd)' crates/orrery-cli/src/args.rs && grep -Fq 'pub fn record_phase_issue_route' crates/orrery-core/src/lifecycle.rs && grep -Fq 'pub fn resume_phase_issue' crates/orrery-core/src/lifecycle.rs
+
+[MUTATION_SPEC]
+Goal: `orrery-tui` maintains live `LifecycleState` synchronized with `.orrery/lifecycle_state.toml`, executes all 7 lifecycle `AppAction` variants safely through `EngineController` with edit-locking and `phase-issue` deferral routing, and maintains 100% `tui_action_parity` with `orrery lifecycle` CLI subcommands.
+
+Contract & Behavior:
+  1. `crates/orrery-tui/src/app.rs` per `.phased/interfaces/phase-AK.md` §3.3:
+     - Add `pub lifecycle: orrery_core::lifecycle::LifecycleState` to `App` (initialized to `LifecycleState::default()` in `App::new`).
+     - Add the 7 `AppAction` variants: `LifecycleLint`, `Gate1Approve`, `Gate1Reject(String)`, `ReviewBlind`, `ReviewContract`, `Gate2ApplyTriage(Vec<FindingDecision>)`, and `ResumePhaseIssue`.
+  2. `crates/orrery-tui/src/bridge.rs` per `.phased/interfaces/phase-AK.md` §3.3:
+     - Add private `command_runner: Arc<dyn CommandRunner>` to `EngineController` (defaulting to `Arc::new(StdCommandRunner)` in `EngineController::new`) plus `pub fn with_command_runner(mut self, runner: Arc<dyn CommandRunner>) -> Self`.
+     - Include `.orrery/lifecycle_state.toml` in `disk_stamp`, load `lifecycle` in `load_initial_app`, copy `app.lifecycle = fresh.lifecycle` in `reload_app_from_disk`, and include all 7 new `AppAction` variants in `action_refreshes_disk_stamp`.
+     - Handle all 7 lifecycle actions in `EngineController::handle_action` per §3.3's exact per-action call table: block with `EDIT_BLOCKED_WHILE_RUNNING` (`Ok(false)`) whenever `self.has_running_task()`; otherwise execute `LifecycleLint` -> `prepare_gate1` (with `resolve_safe_path(&app.config.plan_path)`), `Gate1Approve` -> `approve_gate1`, `Gate1Reject(reason)` -> `reject_gate1`, `ReviewBlind` -> `execute_review_blind` (with `default_review_path`, `DEFAULT_PLAN_REVIEW_MODEL`, `RoleTierPolicy::default()`, `("true", &[])`), `ReviewContract` -> `execute_review_contract` (with `DEFAULT_PLAN_REVIEW_MODEL`, `RoleTierPolicy::default()`, `("true", &[])`), `Gate2ApplyTriage(decisions)` -> `apply_gate2_triage`, and `ResumePhaseIssue` -> `resume_phase_issue` (with `DEFAULT_PLAN_REVIEW_MODEL`, `RoleTierPolicy::default()`), refreshing `app.lifecycle` and setting `app.status_message`.
+     - In `EngineController::poll_finished`, directly on `Ok(Ok(outcome))` (outside `apply_task_result`'s `Running | AwaitingOperator` guard, since `drain_pending_events` may already have processed `EngineEvent::RunFinished`), invoke `record_phase_issue_route` when `outcome` is `RunOutcome::Deferred` or `RunOutcome::DeferLimitReached` and update `app.lifecycle` so `NeedsPhaseIssue` is immediately reflected.
+  3. `crates/orrery-cli/src/commands.rs` per `.phased/interfaces/phase-AK.md` §3.3:
+     - Add all 7 new `AppAction` variants to `cli_equivalent` per §3.3 (`LifecycleLint` -> `gate1-prepare`, `Gate1Approve` -> `gate1-approve`, `Gate1Reject` -> `gate1-reject --reason`, `ReviewBlind` -> `review-blind`, `ReviewContract` -> `review-contract`, `Gate2ApplyTriage` -> `triage --decision card-1=...`, `ResumePhaseIssue` -> `phase-issue --model gemini-4-neon-high`) and add every one of them to `tui_action_parity`'s `actions` array so `Cli::try_parse_from(&argv)` proves parity with zero new `None` exemptions.
+
+Must still work:
+  - `widgets.rs` and `layout.rs` compile and pass all tests untouched.
+  - Existing `tui_action_parity`, catalog editing, edit-lock, rollback, and `disk_stamp` tests pass.
+
+Drops: none
+
+Tests:
+  - `bridge_lifecycle_actions_respect_edit_lock_and_persist` (`bridge.rs`): verifies all 7 lifecycle actions are blocked with `EDIT_BLOCKED_WHILE_RUNNING` while a task is running, and when idle `LifecycleLint`, `Gate1Approve`, `Gate1Reject`, `ReviewBlind`, `ReviewContract`, `Gate2ApplyTriage`, and `ResumePhaseIssue` execute against a mock `CommandRunner`, persist `.orrery/lifecycle_state.toml`, and update `app.lifecycle`.
+  - `bridge_poll_finished_routes_deferred_to_needs_phase_issue` (`bridge.rs`): drives `poll_finished` with `RunOutcome::DeferLimitReached` and verifies `app.lifecycle.stage == LifecycleStage::NeedsPhaseIssue` and `.orrery/lifecycle_state.toml` persists `last_issue_reason`.
+  - `disk_stamp_and_reload_sync_lifecycle_state` (`bridge.rs`): writes an updated `.orrery/lifecycle_state.toml` externally and asserts `disk_stamp` changes and `reload_app_from_disk` updates `app.lifecycle`.
+  - `tui_action_parity` (`commands.rs`): parses CLI equivalents for all 7 new lifecycle `AppAction` variants via `Cli::try_parse_from`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'Gate2ApplyTriage' crates/orrery-tui/src/app.rs && grep -Fq 'with_command_runner' crates/orrery-tui/src/bridge.rs && grep -Fq 'fn bridge_lifecycle_actions_respect_edit_lock_and_persist' crates/orrery-tui/src/bridge.rs && grep -Fq 'fn bridge_poll_finished_routes_deferred_to_needs_phase_issue' crates/orrery-tui/src/bridge.rs && grep -Fq 'fn disk_stamp_and_reload_sync_lifecycle_state' crates/orrery-tui/src/bridge.rs && grep -Fq 'AppAction::Gate2ApplyTriage' crates/orrery-cli/src/commands.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+---
+
+### STEP 254: Add Gate 1 Approval, Gate 2 Finding Triage Cards & Blind-Seal/`phase-issue` Lifecycle Status TUI Modals (`FEAT-0010`)
+
+* **Recommended Command:** `/boost`
+* **Advances:** `FEAT-0010`
+
+```text
+[STEP_ID]
+STEP 254: Add interactive `Modal::Gate1Approval`, `Modal::Gate2Triage` (`[next-phase | backlog | drop]` Finding Triage Cards), and `Modal::LifecycleStatus` (blind-seal SHA-256 and `phase-issue` resume controls) with keyboard/mouse flows, Help docs, and `80×24` / ANSI-sanitization tests in `crates/orrery-tui` (`FEAT-0010`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - crates/orrery-tui/src/app.rs
+  - crates/orrery-tui/src/widgets.rs
+READ_ONLY_REFS:
+  - .phased/interfaces/phase-AK.md (§3.4, §4, §5)
+  - crates/orrery-tui/src/app.rs:576-640,920-1240,1660-1735,2890-3377 (Modal, handle_key_event, handle_mouse_event, clamp_modal_scroll)
+  - crates/orrery-tui/src/widgets.rs:80-125,804-935,1075-1095,1308-1365,2475-2610 (sanitize helpers, catalog_modal_rect, layout_button_row, render_modal, help_paragraph, every_cell_has_black_or_panel_background)
+  - crates/orrery-tui/src/layout.rs:65-75 (FOOTER_MENU_SPEC — unchanged at 8 items)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not modify `layout.rs` or `FOOTER_MENU_SPEC` (preserve 8 footer buttons and `hit_test_corners`). Do not add Vim (`hjkl`) keybindings. Do not rely on hue alone for blind-seal verification or triage dispositions (use explicit text labels/badges alongside theme styles).
+
+[PRE_GATE]
+grep -Fq 'AppAction::Gate1Approve' crates/orrery-cli/src/commands.rs && grep -Fq 'pub lifecycle:' crates/orrery-tui/src/app.rs
+
+[MUTATION_SPEC]
+Goal: Operators can review Gate 1 plans and verbatim `Drops:`, triage Gate 2 Finding Cards across `[next-phase | backlog | drop]`, inspect blind-seal SHA-256 & `.tracker/` integrity, and trigger blind/contract review or `phase-issue` resume directly inside the TUI at `80×24` with keyboard and mouse support.
+
+Contract & Behavior:
+  1. `crates/orrery-tui/src/app.rs` per `.phased/interfaces/phase-AK.md` §3.4:
+     - Add `Modal::Gate1Approval { reject_input: String, rejecting: bool, scroll: u16 }`, `Modal::Gate2Triage { selected: usize, decisions: Vec<FindingDecision>, scroll: u16 }`, and `Modal::LifecycleStatus { scroll: u16 }`.
+     - Wire global keys (when `Modal::None` and no Ctrl/Alt modifiers): `g` opens `Modal::Gate1Approval`; `t` opens `Modal::Gate2Triage` (pre-populating `decisions` from `self.lifecycle.triage_findings` using each finding's existing `decision` or `recommended`); `p` opens `Modal::LifecycleStatus`.
+     - Implement keyboard handling for all 3 modals per §3.4 (`Gate1Approval`: `a`/Enter approve, `x` reject text entry + Enter emits `Gate1Reject` if non-empty, `l` emits `LifecycleLint`, `Up`/`Down` scroll, `Esc` close; `Gate2Triage`: `Up`/`Down` select card, `Left`/`Right`/`Space` no-op safely when `decisions.is_empty()` else cycle `NextPhase -> Backlog -> Drop`, `Enter` emits `Gate2ApplyTriage(decisions)` and closes safely even when empty, `Esc` close; `LifecycleStatus`: `b` emits `ReviewBlind`, `c` emits `ReviewContract`, `i` emits `ResumePhaseIssue`, `Up`/`Down` scroll, `Esc` close). Gate mutating actions with `block_edit_while_running()`.
+     - Wire mouse clicks in `handle_mouse_event` for footer buttons in all 3 lifecycle modals and card rows in `Modal::Gate2Triage` using geometry helpers from `widgets.rs`.
+  2. `crates/orrery-tui/src/widgets.rs` per `.phased/interfaces/phase-AK.md` §3.4:
+     - Render all 3 lifecycle modals inside `catalog_modal_rect(area)` (`68×18` at `80×24`) with `Wrap { trim: false }`, `sanitize_single_line`/`sanitize_multiline`, scroll clamping in `modal_scroll_max`, and `layout_button_row` geometry helpers for mouse hit-testing.
+     - Render explicit accessible text badges (`[next-phase]`, `[backlog]`, `[drop]`, `[VERIFIED]`, `[UNVERIFIED]`, `[NONE]`) so meaning is never conveyed by color alone.
+     - Document `g / t / p` in `help_paragraph` while keeping `"Esc             : Close modal"` as the last line.
+     - Add all 3 new `Modal` variants to `every_cell_has_black_or_panel_background`.
+
+Must still work:
+  - `direct_keys_match_their_controls`, `footer_nav_skips_hidden_buttons`, `hit_test_corners`, `every_cell_has_black_or_panel_background`, and all existing Help/Settings/Catalog modal tests pass.
+  - All 3 modals render cleanly without panics, overflow, or raw ANSI control bytes at `80×24` with long text.
+
+Drops: none
+
+Tests:
+  - `lifecycle_modals_keyboard_and_triage_cycle_flows` (`app.rs`): exercises `g` (`Gate1Approval` approve, inline reject, lint), `t` (`Gate2Triage` card selection, `Space`/`Right` cycling `NextPhase -> Backlog -> Drop`, `Enter` emitting `Gate2ApplyTriage`), `p` (`LifecycleStatus` `b`/`c`/`i` actions), and verifies `block_edit_while_running` blocks mutating actions when `RunStatus::Running`.
+  - `lifecycle_modals_mouse_hit_testing` (`app.rs`): clicks `[Approve]`/`[Lint]` in `Gate1Approval`, clicks a finding row and `[Apply]` in `Gate2Triage`, and clicks `[Phase-Issue]` in `LifecycleStatus` at `80×24` and asserts exact emitted `AppAction`s.
+  - `lifecycle_modals_render_at_80x24_with_long_text_and_ansi_sanitization` (`widgets.rs`): renders `Gate1Approval` (with long `Drops:` + ANSI ESC payload), `Gate2Triage` (with long titles + `[next-phase]`/`[backlog]`/`[drop]` badges), and `LifecycleStatus` (with `seal_sha256` + `[VERIFIED]`/`[UNVERIFIED]` + `last_issue_reason` containing ESC/C0 bytes) at `80×24`, asserting zero raw ESC/control characters in buffer cells and visible titles, badges, and footer buttons inside `catalog_modal_rect`.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'Modal::Gate1Approval' crates/orrery-tui/src/app.rs && grep -Fq 'Modal::Gate2Triage' crates/orrery-tui/src/app.rs && grep -Fq 'Modal::LifecycleStatus' crates/orrery-tui/src/app.rs && grep -Fq 'fn lifecycle_modals_keyboard_and_triage_cycle_flows' crates/orrery-tui/src/app.rs && grep -Fq 'fn lifecycle_modals_mouse_hit_testing' crates/orrery-tui/src/app.rs && grep -Fq 'fn lifecycle_modals_render_at_80x24_with_long_text_and_ansi_sanitization' crates/orrery-tui/src/widgets.rs
+
+[HALT_INVARIANT]
+Halt immediately after POST_GATE exits 0 and report verification status.
+```
+
+---
+
+### STEP 255: Document Disambiguated Exit Codes, `orrery lifecycle` Subcommands & Lifecycle TUI Modals (`FEAT-0008`, `FEAT-0010`)
+
+* **Recommended Command:** `/goal`
+* **Advances:** `FEAT-0008`, `FEAT-0010`
+
+```text
+[STEP_ID]
+STEP 255: Update `docs/cli-and-config.md` and `docs/tui.md` to document exit code `5` (`DeferLimitReached`), the `orrery lifecycle` subcommands, and the Gate 1 / Gate 2 / Lifecycle Status TUI modals and keys (`FEAT-0008`, `FEAT-0010`).
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - docs/cli-and-config.md
+  - docs/tui.md
+READ_ONLY_REFS:
+  - .phased/interfaces/phase-AK.md (§3.1, §3.2, §3.4)
+  - docs/cli-and-config.md:93-120 (Defer Workflow and Exit Codes)
+  - docs/tui.md:1-120 (current TUI keybindings and modal sections)
+  - crates/orrery-core/src/plan.rs:638-706 (docs_use_plain_technical_wording banned terms)
+FORBIDDEN_SCOPE:
+  - Any file not listed in ALLOWED_FILES. Do not introduce promotional wording, stylistic theme labels, host absolute paths, or sensitive data.
+
+[PRE_GATE]
+grep -Fq 'Lifecycle(LifecycleCmd)' crates/orrery-cli/src/args.rs && grep -Fq 'Modal::Gate2Triage' crates/orrery-tui/src/app.rs
+
+[MUTATION_SPEC]
+Goal: Repository guides accurately document Phase AK's disambiguated run exit codes (`0`, `3`, `4`, `5`, `130`), native `orrery lifecycle` CLI subcommands, and TUI Gate 1 / Gate 2 / Lifecycle Status modal controls while passing `docs_use_plain_technical_wording`.
+
+Contract & Behavior:
+  1. `docs/cli-and-config.md` per `.phased/interfaces/phase-AK.md` §3.1 and §3.2:
+     - Update the `Defer Workflow and Exit Codes` list so exit code `3` is strictly `AwaitingOperator`, exit code `4` is `Deferred` (Run mode deferral -> route to `phase-issue`), exit code `5` is `DeferLimitReached` (Loop mode deferral limit -> route to `phase-issue`), and exit code `130` is `Interrupted`.
+     - Add a concise `Phased Lifecycle Subcommands` section documenting `orrery lifecycle` (`lint`, `gate1-prepare`, `gate1-approve`, `gate1-reject`, `stage`, `status`, `review-blind`, `review-contract`, `triage`, `phase-issue`), role-tier enforcement (`gemini-4-neon-high` baseline, `--allow-weak-override`), and SHA-256 blind-seal + pre-Gate-2 `.tracker/` verification, using one execution unit per code block and placeholder paths only.
+  2. `docs/tui.md` per `.phased/interfaces/phase-AK.md` §3.4:
+     - Document global keys `g` (Gate 1 Plan Approval modal), `t` (Gate 2 Finding Triage modal with `[next-phase | backlog | drop]` card cycling), and `p` (Lifecycle Status modal with blind-seal SHA-256 status and `phase-issue` resume controls), plus their in-modal keys and edit-lock behavior while a run is active.
+  3. Keep both guides in plain technical prose so `docs_use_plain_technical_wording` passes with zero banned terms.
+
+Must still work:
+  - `docs_use_plain_technical_wording` and `acceptance_fixture_counts_plan_steps` pass.
+  - All existing links and sections in `docs/cli-and-config.md` and `docs/tui.md` remain intact.
+
+Drops: none
+
+Tests:
+  - `docs_use_plain_technical_wording` (`crates/orrery-core/src/plan.rs`, already in tree): verifies both updated `docs/*.md` files contain zero banned promotional or stylistic terms.
+
+[POST_GATE]
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && grep -Fq 'orrery lifecycle' docs/cli-and-config.md && grep -Fq 'DeferLimitReached' docs/cli-and-config.md && grep -Fq 'gate1-approve' docs/cli-and-config.md && grep -Fq 'review-blind' docs/cli-and-config.md && grep -Fq 'Gate 1' docs/tui.md && grep -Fq 'Gate 2' docs/tui.md && grep -Fq 'phase-issue' docs/tui.md
 
 [HALT_INVARIANT]
 Halt immediately after POST_GATE exits 0 and report verification status.
