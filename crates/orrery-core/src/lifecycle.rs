@@ -312,6 +312,24 @@ fn strip_wrapping_backticks(s: &str) -> &str {
         .unwrap_or(trimmed)
 }
 
+fn extract_header_value(s: &str) -> &str {
+    let trimmed = s.trim();
+    if let Some((_, after_open)) = trimmed.split_once('`')
+        && let Some((inner, _)) = after_open.split_once('`')
+    {
+        return inner.trim();
+    }
+    trimmed
+}
+
+fn normalize_relative_path(path: &str) -> String {
+    let mut normalized = path.trim().replace('\\', "/");
+    while let Some(stripped) = normalized.strip_prefix("./") {
+        normalized = stripped.to_string();
+    }
+    normalized
+}
+
 fn parse_completed_step_id(line: &str) -> Option<String> {
     let after_first = line.trim_start().strip_prefix('|')?;
     let (raw_cell, _) = after_first.split_once('|')?;
@@ -422,6 +440,7 @@ fn validate_step_block(
     repo_root: &Path,
     base_gate: Option<&str>,
     forbidden_paths: &[String],
+    created_paths: &mut BTreeSet<String>,
     diagnostics: &mut Vec<LintDiagnostic>,
 ) -> StepDrops {
     let content_lines = strip_outer_fences(body_lines);
@@ -501,6 +520,7 @@ fn validate_step_block(
         scope_lines,
         repo_root,
         forbidden_paths,
+        created_paths,
         diagnostics,
     );
 
@@ -564,6 +584,7 @@ fn validate_allowed_files(
     scope_lines: &[&str],
     repo_root: &Path,
     forbidden_paths: &[String],
+    created_paths: &mut BTreeSet<String>,
     diagnostics: &mut Vec<LintDiagnostic>,
 ) {
     let mut in_allowed = false;
@@ -597,6 +618,7 @@ fn validate_allowed_files(
         return;
     }
 
+    let mut step_created: Vec<String> = Vec::new();
     for entry in entries {
         let (path, is_new) = parse_allowed_file_entry(entry);
         if path.is_empty() {
@@ -617,7 +639,8 @@ fn validate_allowed_files(
             );
             continue;
         }
-        if matches_forbidden(path, forbidden_paths) {
+        let is_forbidden = matches_forbidden(path, forbidden_paths);
+        if is_forbidden {
             push_diag(
                 diagnostics,
                 Some(step_id),
@@ -625,7 +648,12 @@ fn validate_allowed_files(
                 format!("ALLOWED_FILES entry matches Forbidden paths: {path}"),
             );
         }
-        if !is_new && !is_glob_pattern(path) && !repo_root.join(path).exists() {
+        let normalized = normalize_relative_path(path);
+        if !is_new
+            && !is_glob_pattern(path)
+            && !repo_root.join(path).exists()
+            && !created_paths.contains(&normalized)
+        {
             push_diag(
                 diagnostics,
                 Some(step_id),
@@ -633,7 +661,11 @@ fn validate_allowed_files(
                 format!("ALLOWED_FILES entry does not exist and is not marked (NEW): {path}"),
             );
         }
+        if is_new && !is_glob_pattern(path) && !is_forbidden {
+            step_created.push(normalized);
+        }
     }
+    created_paths.extend(step_created);
 }
 
 fn validate_mutation_spec(
@@ -788,7 +820,7 @@ pub fn lint_plan_contract(repo_root: &Path, plan_path: &Path) -> Result<LintRepo
                 );
             }
         } else if let Some(rest) = trimmed.strip_prefix("**Base gate:**") {
-            let val = strip_wrapping_backticks(rest);
+            let val = extract_header_value(rest);
             if val.is_empty() || val.starts_with('<') {
                 push_diag(
                     &mut diagnostics,
@@ -800,13 +832,17 @@ pub fn lint_plan_contract(repo_root: &Path, plan_path: &Path) -> Result<LintRepo
                 base_gate = Some(val.to_string());
             }
         } else if let Some(rest) = trimmed.strip_prefix("**Forbidden paths:**") {
-            let val = strip_wrapping_backticks(rest);
-            forbidden_paths = val
-                .split(':')
-                .map(strip_wrapping_backticks)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .collect();
+            let val = extract_header_value(rest);
+            if val.eq_ignore_ascii_case("none") || val.starts_with('<') {
+                forbidden_paths.clear();
+            } else {
+                forbidden_paths = val
+                    .split(':')
+                    .map(strip_wrapping_backticks)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect();
+            }
         }
 
         match section {
@@ -915,7 +951,17 @@ pub fn lint_plan_contract(repo_root: &Path, plan_path: &Path) -> Result<LintRepo
         );
     }
 
+    if agent_steps + user_steps == 0 {
+        push_diag(
+            &mut diagnostics,
+            None,
+            "up_next.empty",
+            "Up Next table must contain at least one STEP or [USER] row",
+        );
+    }
+
     let mut drops: Vec<StepDrops> = Vec::new();
+    let mut created_paths: BTreeSet<String> = BTreeSet::new();
     for step_id in &up_next_steps {
         if completed_ids.contains(step_id) {
             push_diag(
@@ -954,6 +1000,7 @@ pub fn lint_plan_contract(repo_root: &Path, plan_path: &Path) -> Result<LintRepo
                         repo_root,
                         base_gate.as_deref(),
                         &forbidden_paths,
+                        &mut created_paths,
                         &mut diagnostics,
                     );
                     drops.push(step_drops);
@@ -1714,18 +1761,36 @@ pub fn snapshot_tracker_tree(repo_root: &Path) -> Result<String> {
 }
 
 fn parse_disposition_token(raw: &str) -> Option<FindingDisposition> {
-    let lower = raw.trim().to_ascii_lowercase();
-    if lower.contains("[next-phase]")
-        || lower.contains("next-phase")
-        || lower.contains("next_phase")
-    {
-        Some(FindingDisposition::NextPhase)
-    } else if lower.contains("[backlog]") || lower.contains("backlog") {
-        Some(FindingDisposition::Backlog)
-    } else if lower.contains("[drop]") || lower.contains("drop") {
-        Some(FindingDisposition::Drop)
+    let trimmed = raw.trim();
+    let candidate = if let Some(after_tick) = trimmed.strip_prefix('`') {
+        after_tick
+            .split_once('`')
+            .map(|(inside, _)| inside.trim())
+            .unwrap_or(trimmed)
     } else {
-        None
+        trimmed
+    };
+
+    if candidate.starts_with('[') {
+        let close_idx = candidate.find(']')?;
+        let token = candidate[..=close_idx].to_ascii_lowercase();
+        return match token.as_str() {
+            "[next-phase]" | "[next_phase]" => Some(FindingDisposition::NextPhase),
+            "[backlog]" => Some(FindingDisposition::Backlog),
+            "[drop]" => Some(FindingDisposition::Drop),
+            _ => None,
+        };
+    }
+
+    let before_em_dash = candidate.split('—').next().unwrap_or(candidate);
+    let before_hyphen = before_em_dash.split(" - ").next().unwrap_or(before_em_dash);
+    let leading = before_hyphen.split_ascii_whitespace().next().unwrap_or("");
+    let token = strip_wrapping_backticks(leading).to_ascii_lowercase();
+    match token.as_str() {
+        "next-phase" | "next_phase" => Some(FindingDisposition::NextPhase),
+        "backlog" => Some(FindingDisposition::Backlog),
+        "drop" => Some(FindingDisposition::Drop),
+        _ => None,
     }
 }
 
@@ -1751,8 +1816,20 @@ pub fn parse_finding_triage_cards(review_markdown: &str) -> Vec<TriageFinding> {
     let mut in_triage_section = false;
     let mut findings: Vec<TriageFinding> = Vec::new();
     let mut current: Option<TriageFinding> = None;
+    let mut active_fence: Option<(u8, usize)> = None;
 
     for line in normalized.split('\n') {
+        if let Some((fc, len)) = active_fence {
+            if is_fence_close(line, fc, len) {
+                active_fence = None;
+            }
+            continue;
+        }
+        if let Some((fc, len)) = parse_fence_open(line) {
+            active_fence = Some((fc, len));
+            continue;
+        }
+
         let trimmed = line.trim();
         if trimmed.starts_with("## ") && !trimmed.starts_with("### ") {
             if let Some(card) = current.take() {
@@ -1828,42 +1905,53 @@ pub fn execute_review_blind(
 
     let tracker_before = snapshot_tracker_tree(repo_root)?;
     let mut state = load_lifecycle_state(orrery_dir)?;
+    let prior_stage = state.stage;
     state.stage = LifecycleStage::ReviewBlindRunning;
     state.updated_at = now_rfc3339();
     save_lifecycle_state(orrery_dir, &state)?;
 
-    let out = runner.run(review_cmd.0, review_cmd.1, repo_root)?;
-    if out.status_code != 0 {
-        return Err(Error::Engine {
-            step_number: 0,
-            message: format!(
-                "blind review command `{}` failed with exit code {}: {}",
-                format_command(review_cmd.0, review_cmd.1),
-                out.status_code,
-                command_error_detail(&out)
-            ),
-        });
-    }
+    let record = match (|| -> Result<BlindSealRecord> {
+        let out = runner.run(review_cmd.0, review_cmd.1, repo_root)?;
+        if out.status_code != 0 {
+            return Err(Error::Engine {
+                step_number: 0,
+                message: format!(
+                    "blind review command `{}` failed with exit code {}: {}",
+                    format_command(review_cmd.0, review_cmd.1),
+                    out.status_code,
+                    command_error_detail(&out)
+                ),
+            });
+        }
 
-    let tracker_after = snapshot_tracker_tree(repo_root)?;
-    if tracker_after != tracker_before {
-        return Err(Error::Security {
-            message: "pre-Gate-2 .tracker/ mutation detected during ReviewBlind".into(),
-        });
-    }
+        let tracker_after = snapshot_tracker_tree(repo_root)?;
+        if tracker_after != tracker_before {
+            return Err(Error::Security {
+                message: "pre-Gate-2 .tracker/ mutation detected during ReviewBlind".into(),
+            });
+        }
 
-    let raw = fs::read_to_string(review_path).map_err(|source| Error::Io {
-        path: review_path.to_path_buf(),
-        source,
-    })?;
-    let seal_sha256 = compute_blind_seal(&raw)?;
+        let raw = fs::read_to_string(review_path).map_err(|source| Error::Io {
+            path: review_path.to_path_buf(),
+            source,
+        })?;
+        let seal_sha256 = compute_blind_seal(&raw)?;
 
-    let record = BlindSealRecord {
-        review_path: review_path.to_path_buf(),
-        seal_sha256,
-        tracker_sha256: tracker_before,
-        sealed_at: now_rfc3339(),
-        verified: true,
+        Ok(BlindSealRecord {
+            review_path: review_path.to_path_buf(),
+            seal_sha256,
+            tracker_sha256: tracker_before,
+            sealed_at: now_rfc3339(),
+            verified: true,
+        })
+    })() {
+        Ok(record) => record,
+        Err(err) => {
+            state.stage = prior_stage;
+            state.updated_at = now_rfc3339();
+            let _ = save_lifecycle_state(orrery_dir, &state);
+            return Err(err);
+        }
     };
 
     state.blind_seal = Some(record.clone());
@@ -1939,46 +2027,57 @@ pub fn execute_review_contract(
     state.updated_at = now_rfc3339();
     save_lifecycle_state(orrery_dir, &state)?;
 
-    let out = runner.run(contract_cmd.0, contract_cmd.1, repo_root)?;
-    if out.status_code != 0 {
-        return Err(Error::Engine {
-            step_number: 0,
-            message: format!(
-                "contract review command `{}` failed with exit code {}: {}",
-                format_command(contract_cmd.0, contract_cmd.1),
-                out.status_code,
-                command_error_detail(&out)
-            ),
-        });
-    }
-
-    let after_md = fs::read_to_string(&seal.review_path).map_err(|source| Error::Io {
-        path: seal.review_path.clone(),
-        source,
-    })?;
-    let after_seal = compute_blind_seal(&after_md)?;
-    if after_seal != seal.seal_sha256 {
-        if let Some(ref mut s) = state.blind_seal {
-            s.verified = false;
+    let after_md = match (|| -> Result<String> {
+        let out = runner.run(contract_cmd.0, contract_cmd.1, repo_root)?;
+        if out.status_code != 0 {
+            return Err(Error::Engine {
+                step_number: 0,
+                message: format!(
+                    "contract review command `{}` failed with exit code {}: {}",
+                    format_command(contract_cmd.0, contract_cmd.1),
+                    out.status_code,
+                    command_error_detail(&out)
+                ),
+            });
         }
-        state.updated_at = now_rfc3339();
-        save_lifecycle_state(orrery_dir, &state)?;
-        return Err(Error::Security {
-            message: "blind seal SHA-256 mismatch after ReviewContract".into(),
-        });
-    }
 
-    let tracker_after = snapshot_tracker_tree(repo_root)?;
-    if tracker_after != seal.tracker_sha256 {
-        if let Some(ref mut s) = state.blind_seal {
-            s.verified = false;
+        let after_md = fs::read_to_string(&seal.review_path).map_err(|source| Error::Io {
+            path: seal.review_path.clone(),
+            source,
+        })?;
+        let after_seal = compute_blind_seal(&after_md)?;
+        if after_seal != seal.seal_sha256 {
+            return Err(Error::Security {
+                message: "blind seal SHA-256 mismatch after ReviewContract".into(),
+            });
         }
-        state.updated_at = now_rfc3339();
-        save_lifecycle_state(orrery_dir, &state)?;
-        return Err(Error::Security {
-            message: "pre-Gate-2 .tracker/ mutation detected during ReviewContract".into(),
-        });
-    }
+
+        let tracker_after = snapshot_tracker_tree(repo_root)?;
+        if tracker_after != seal.tracker_sha256 {
+            return Err(Error::Security {
+                message: "pre-Gate-2 .tracker/ mutation detected during ReviewContract".into(),
+            });
+        }
+
+        Ok(after_md)
+    })() {
+        Ok(md) => md,
+        Err(err) => {
+            if matches!(err, Error::Security { .. }) {
+                if let Some(ref mut s) = state.blind_seal {
+                    s.verified = false;
+                }
+                state.stage = LifecycleStage::ReviewBlindSealed;
+                state.updated_at = now_rfc3339();
+                save_lifecycle_state(orrery_dir, &state)?;
+            } else {
+                state.stage = LifecycleStage::ReviewBlindSealed;
+                state.updated_at = now_rfc3339();
+                let _ = save_lifecycle_state(orrery_dir, &state);
+            }
+            return Err(err);
+        }
+    };
 
     state.triage_findings = parse_finding_triage_cards(&after_md);
     if let Some(ref mut s) = state.blind_seal {
@@ -3203,6 +3302,312 @@ Halt immediately after POST_GATE exits 0.
         assert_eq!(
             final_state.triage_findings[2].decision,
             Some(FindingDisposition::Drop)
+        );
+    }
+
+    #[test]
+    fn lint_allows_cumulative_new_files_parses_first_backtick_and_rejects_empty_up_next() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+
+        // (a) Two-step plan: STEP 1 declares src/new_mod.rs (NEW), STEP 2 edits src/new_mod.rs,
+        // Base gate has trailing prose after backticks, Forbidden paths is `none`.
+        let cumulative_plan = r#"# Plan
+
+**Workflow:** phased
+**Phase goal (Phase AK2):** Test cumulative NEW tracking and header parsing.
+**Base gate:** `cargo test` (sandbox)
+**Forbidden paths:** `none`
+
+### Up Next
+
+| # | Step | Command | Scope | Target Files | Waits on |
+| :---: | :--- | :---: | :--- | :--- | :--- |
+| 1 | **STEP 1** | `/goal` | Create module | `src/new_mod.rs` | — |
+| 2 | **STEP 2** | `/goal` | Edit module | `src/new_mod.rs` | STEP 1 |
+
+### STEP 1: Create module
+```text
+[STEP_ID]
+STEP 1: Create module
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - src/new_mod.rs (NEW)
+
+[PRE_GATE]
+true
+
+[MUTATION_SPEC]
+Goal: Create new module.
+Contract & Behavior:
+  1. Add src/new_mod.rs.
+Must still work: existing code.
+Drops: none
+Tests: unit test.
+
+[POST_GATE]
+cargo test
+
+[HALT_INVARIANT]
+Halt.
+```
+
+### STEP 2: Edit module
+```text
+[STEP_ID]
+STEP 2: Edit module
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - ./src/new_mod.rs
+
+[PRE_GATE]
+true
+
+[MUTATION_SPEC]
+Goal: Edit newly created module.
+Contract & Behavior:
+  1. Update src/new_mod.rs.
+Must still work: STEP 1.
+Drops: none
+Tests: unit test.
+
+[POST_GATE]
+cargo test
+
+[HALT_INVARIANT]
+Halt.
+```
+"#;
+        let p_ok = root.join("plan_ok.md");
+        std::fs::write(&p_ok, cumulative_plan).unwrap();
+        let r_ok = lint_plan_contract(root, &p_ok).unwrap();
+        assert!(
+            r_ok.is_ok(),
+            "expected zero diagnostics, got: {:?}",
+            r_ok.diagnostics
+        );
+        assert_eq!(r_ok.base_gate.as_deref(), Some("cargo test"));
+        assert_eq!(r_ok.agent_steps, 2);
+
+        // (b) Plan missing ### Up Next (and plan with 0 rows) -> fails with up_next.empty.
+        let missing_up_next = r#"# Plan
+
+**Workflow:** phased
+**Phase goal (Phase AK2):** Missing Up Next.
+**Base gate:** `cargo test`
+**Forbidden paths:** `<none>`
+"#;
+        let p_missing = root.join("plan_missing_up_next.md");
+        std::fs::write(&p_missing, missing_up_next).unwrap();
+        let r_missing = lint_plan_contract(root, &p_missing).unwrap();
+        assert!(!r_missing.is_ok());
+        assert!(
+            r_missing
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "up_next.empty" && d.step_id.is_none()),
+            "expected up_next.empty, got: {:?}",
+            r_missing.diagnostics
+        );
+
+        let empty_up_next = r#"# Plan
+
+**Workflow:** phased
+**Phase goal (Phase AK2):** Empty Up Next table.
+**Base gate:** `cargo test`
+**Forbidden paths:** `none`
+
+### Up Next
+
+| # | Step | Command | Scope | Target Files | Waits on |
+| :---: | :--- | :---: | :--- | :--- | :--- |
+"#;
+        let p_empty = root.join("plan_empty_up_next.md");
+        std::fs::write(&p_empty, empty_up_next).unwrap();
+        let r_empty = lint_plan_contract(root, &p_empty).unwrap();
+        assert!(!r_empty.is_ok());
+        assert!(
+            r_empty
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "up_next.empty" && d.step_id.is_none()),
+            "expected up_next.empty, got: {:?}",
+            r_empty.diagnostics
+        );
+
+        // (c) STEP 1 edits src/new_mod.rs before STEP 2 declares (NEW) -> step.allowed_file_missing.
+        let reversed_order = cumulative_plan
+            .replace("  - src/new_mod.rs (NEW)", "  - src/new_mod.rs")
+            .replace("  - ./src/new_mod.rs", "  - src/new_mod.rs (NEW)");
+        let p_rev = root.join("plan_reversed.md");
+        std::fs::write(&p_rev, reversed_order).unwrap();
+        let r_rev = lint_plan_contract(root, &p_rev).unwrap();
+        assert!(!r_rev.is_ok());
+        assert!(
+            r_rev
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "step.allowed_file_missing"
+                    && d.step_id.as_deref() == Some("1")),
+            "expected step.allowed_file_missing on STEP 1, got: {:?}",
+            r_rev.diagnostics
+        );
+    }
+
+    #[test]
+    fn parse_triage_cards_uses_leading_disposition_token_and_respects_code_fences() {
+        let md = r#"# Phase AK2 Review
+
+## Finding Triage Cards
+
+### Card 1 — Defer minor cleanup
+- **Class:** style
+- **Location:** `crates/orrery-core/src/lifecycle.rs:10`
+- **Recommended disposition:** [backlog] — defer instead of next-phase
+
+### Card 2 — False positive
+- **Class:** nit
+- **Location:** `crates/orrery-core/src/lifecycle.rs:20`
+- **Recommended disposition:** [drop] — skip backlog and next-phase
+
+```markdown
+## Fake Heading
+### Card 99 — Fake
+- **Class:** bug
+- **Location:** `fake.rs:1`
+- **Recommended disposition:** [next-phase]
+```
+
+### Card 3 — After fence
+- **Class:** bug
+- **Location:** `crates/orrery-core/src/lifecycle.rs:30`
+- **Recommended disposition:** next-phase — fix before release, not backlog
+"#;
+        let cards = parse_finding_triage_cards(md);
+        assert_eq!(cards.len(), 3, "expected 3 real cards, got: {cards:?}");
+        assert_eq!(cards[0].card_id, "card-1");
+        assert_eq!(cards[0].recommended, FindingDisposition::Backlog);
+        assert_eq!(cards[1].card_id, "card-2");
+        assert_eq!(cards[1].recommended, FindingDisposition::Drop);
+        assert_eq!(cards[2].card_id, "card-3");
+        assert_eq!(cards[2].title, "After fence");
+        assert_eq!(cards[2].recommended, FindingDisposition::NextPhase);
+    }
+
+    #[test]
+    fn review_blind_and_contract_rollback_stage_on_transient_errors() {
+        let dir = TempDir::new().unwrap();
+        let repo_root = dir.path();
+        let orrery_dir = repo_root.join(".orrery");
+        let review_path = default_review_path(repo_root, "AK2");
+        write_file(repo_root, ".tracker/item.toml", "id = \"TASK-1\"\n");
+
+        // Seed persisted stage = Staged.
+        let initial = LifecycleState {
+            phase_id: "AK2".into(),
+            stage: LifecycleStage::Staged,
+            ..LifecycleState::default()
+        };
+        save_lifecycle_state(&orrery_dir, &initial).unwrap();
+
+        // 1. Failing blind review command rolls back to Staged (not ReviewBlindRunning).
+        let failing_runner = MockRunner::new(1, "", "network timeout");
+        let blind_err = execute_review_blind(
+            repo_root,
+            &orrery_dir,
+            &review_path,
+            DEFAULT_PLAN_REVIEW_MODEL,
+            RoleTierPolicy::default(),
+            ("agy-blind", &[]),
+            &failing_runner,
+        )
+        .unwrap_err();
+        assert!(matches!(blind_err, Error::Engine { .. }));
+        let after_failed_blind = load_lifecycle_state(&orrery_dir).unwrap();
+        assert_eq!(after_failed_blind.stage, LifecycleStage::Staged);
+        assert!(after_failed_blind.blind_seal.is_none());
+
+        // 2. Seal blind review successfully -> ReviewBlindSealed.
+        let blind_markdown = format!(
+            "# Phase AK2 Review\n\n## Independent Findings\n- Finding 1\n\n{BLIND_SEAL_MARKER}\n"
+        );
+        let review_path_for_blind = review_path.clone();
+        let blind_md_for_runner = blind_markdown.clone();
+        let ok_blind_runner = FnRunner::new(move |_prog, _args, _cwd| {
+            if let Some(parent) = review_path_for_blind.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(&review_path_for_blind, &blind_md_for_runner).unwrap();
+            Ok(CommandOutput {
+                status_code: 0,
+                stdout: "ok".into(),
+                stderr: String::new(),
+            })
+        });
+        let seal = execute_review_blind(
+            repo_root,
+            &orrery_dir,
+            &review_path,
+            DEFAULT_PLAN_REVIEW_MODEL,
+            RoleTierPolicy::default(),
+            ("agy-blind", &[]),
+            &ok_blind_runner,
+        )
+        .unwrap();
+        assert!(seal.verified);
+        assert_eq!(
+            load_lifecycle_state(&orrery_dir).unwrap().stage,
+            LifecycleStage::ReviewBlindSealed
+        );
+
+        // 3. Failing contract review command rolls back to ReviewBlindSealed.
+        let contract_err = execute_review_contract(
+            repo_root,
+            &orrery_dir,
+            DEFAULT_PLAN_REVIEW_MODEL,
+            RoleTierPolicy::default(),
+            ("agy-contract", &[]),
+            &failing_runner,
+        )
+        .unwrap_err();
+        assert!(matches!(contract_err, Error::Engine { .. }));
+        let after_failed_contract = load_lifecycle_state(&orrery_dir).unwrap();
+        assert_eq!(
+            after_failed_contract.stage,
+            LifecycleStage::ReviewBlindSealed
+        );
+        assert!(after_failed_contract.blind_seal.as_ref().unwrap().verified);
+
+        // 4. Retrying contract review with a succeeding command transitions to Gate2AwaitingTriage.
+        let review_path_for_contract = review_path.clone();
+        let ok_contract_runner = FnRunner::new(move |_prog, _args, _cwd| {
+            let mut content = std::fs::read_to_string(&review_path_for_contract).unwrap();
+            content.push_str(
+                "\n## Finding Triage Cards\n\n### Card 1 — Retry succeeded\n- **Class:** bug\n- **Location:** `src/lib.rs:1`\n- **Recommended disposition:** [next-phase] — fix\n",
+            );
+            std::fs::write(&review_path_for_contract, content).unwrap();
+            Ok(CommandOutput {
+                status_code: 0,
+                stdout: "ok".into(),
+                stderr: String::new(),
+            })
+        });
+        let final_state = execute_review_contract(
+            repo_root,
+            &orrery_dir,
+            DEFAULT_PLAN_REVIEW_MODEL,
+            RoleTierPolicy::default(),
+            ("agy-contract", &[]),
+            &ok_contract_runner,
+        )
+        .unwrap();
+        assert_eq!(final_state.stage, LifecycleStage::Gate2AwaitingTriage);
+        assert_eq!(final_state.triage_findings.len(), 1);
+        assert_eq!(
+            final_state.triage_findings[0].recommended,
+            FindingDisposition::NextPhase
         );
     }
 }
