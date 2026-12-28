@@ -2,11 +2,11 @@
 id = "FEAT-0008"
 type = "feature"
 title = "[Phase AK] Native phased lifecycle CLI subcommands for plan contract linting, staged phase launch, blind-sealed review, and HITL Gate 1/Gate 2 triage"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_cli"
 created_at = "2026-12-03T03:14:40Z"
-updated_at = "2026-12-28T05:16:16Z"
+updated_at = "2026-12-28T22:48:37Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-28"
+commit = "2a4552b"
+summary = "Phase AK + AK2 native phased lifecycle CLI complete (Phase AK2 review PASS)"

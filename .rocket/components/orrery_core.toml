@@ -58,7 +58,7 @@ external_id = "FEAT-0009"
 
 [[external_tasks]]
 external_id = "STEPS-orrery_core"
-title = "Completed 81 implementation steps"
+title = "Completed 82 implementation steps"
 status = "complete"
 
 [[external_tasks]]
@@ -69,37 +69,22 @@ status = "complete"
 [[external_tasks]]
 external_id = "FEAT-0009"
 title = "[Phase AK] Native phased lifecycle engine: Argon contract linter, AGY role-tier validation, rktb audit pre-staging gate, exit-code disambiguation, and SHA-256 blind-seal verification"
-status = "pending"
+status = "complete"
 
 [[external_tasks]]
-external_id = "BUG-0105"
-title = 'stage_phase passes absolute plan_path to orrery ingest, omits --plan on phased-step.sh, and defaults marker to "## Step "'
-status = "pending"
+external_id = "BUG-0098"
+title = "Prevent symlink escape in cargo_cache_dir validation and mount"
+status = "complete"
 
 [[external_tasks]]
-external_id = "BUG-0106"
-title = "apply_gate2_triage invokes nonexistent neb bug --status pending flag, duplicates on partial failure, and omits -- before titles"
-status = "pending"
+external_id = "BUG-0099"
+title = "Reject /run, /home, /home/<user>, and bare /tmp in validate_cargo_cache_dir"
+status = "complete"
 
 [[external_tasks]]
-external_id = "BUG-0107"
-title = "execute_review_contract permanently wedges LifecycleState in ReviewContractRunning on error"
-status = "pending"
-
-[[external_tasks]]
-external_id = "BUG-0108"
-title = "stage_phase allows Gate 1 approval bypass across post-approval plan edits and subsequent phases"
-status = "pending"
-
-[[external_tasks]]
-external_id = "BUG-0109"
-title = "lint_plan_contract rejects multi-step (NEW) files, misparses trailing backtick prose or Forbidden paths none, and accepts empty Up Next"
-status = "pending"
-
-[[external_tasks]]
-external_id = "BUG-0110"
-title = "parse_disposition_token misclassifies [backlog]/[drop] cards mentioning next-phase/backlog in rationale and ignores code fences"
-status = "pending"
+external_id = "BUG-0100"
+title = "Reject colons and control characters in validate_cargo_cache_dir"
+status = "complete"
 
 [[external_tasks]]
 external_id = "TASK-0100"

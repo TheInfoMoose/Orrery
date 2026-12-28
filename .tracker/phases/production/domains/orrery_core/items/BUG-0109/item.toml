@@ -2,11 +2,11 @@
 id = "BUG-0109"
 type = "bug"
 title = "lint_plan_contract rejects multi-step (NEW) files, misparses trailing backtick prose or Forbidden paths none, and accepts empty Up Next"
-status = "pending"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-28T20:36:29Z"
-updated_at = "2026-12-28T20:36:43Z"
+updated_at = "2026-12-28T22:48:20Z"
 
 [effort]
 logged_time_minutes = 0
@@ -14,4 +14,8 @@ iteration_count = 1
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-28"
+commit = "f32f456"
+summary = "Fixed in STEP 256 (Phase AK2 review PASS)"

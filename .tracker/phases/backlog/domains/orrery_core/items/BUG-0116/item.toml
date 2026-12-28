@@ -1,0 +1,17 @@
+[item]
+id = "BUG-0116"
+type = "bug"
+title = "apply_gate2_triage creates duplicate tracker item on retry if neb status fails after neb bug succeeds"
+status = "pending"
+severity = "low"
+scope_ref = "orrery_core"
+created_at = "2026-12-28T22:47:18Z"
+updated_at = "2026-12-28T22:47:53Z"
+
+[effort]
+logged_time_minutes = 0
+iteration_count = 1
+
+[history]
+recurrence_count = 0
+previous_fixes = []

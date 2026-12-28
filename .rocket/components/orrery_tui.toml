@@ -50,7 +50,7 @@ external_id = "FEAT-0010"
 
 [[external_tasks]]
 external_id = "STEPS-orrery_tui"
-title = "Completed 36 implementation steps"
+title = "Completed 38 implementation steps"
 status = "complete"
 
 [[external_tasks]]
@@ -66,17 +66,7 @@ status = "complete"
 [[external_tasks]]
 external_id = "FEAT-0010"
 title = "[Phase AK] Native phased lifecycle TUI views: HITL Gate 1 plan approval, Gate 2 Finding Triage Cards, blind-seal status, and phase-issue resume controls"
-status = "pending"
-
-[[external_tasks]]
-external_id = "BUG-0111"
-title = "TUI Gate1Approval reject prompt is off-screen on long Drops and Gate2Triage clips Title when Location wraps at 80x24"
-status = "pending"
-
-[[external_tasks]]
-external_id = "BUG-0112"
-title = "TUI lifecycle actions block the Tokio event loop with synchronous subprocesses and skip symlink containment on default_review_path"
-status = "pending"
+status = "complete"
 
 [[external_tasks]]
 external_id = "TASK-0180"

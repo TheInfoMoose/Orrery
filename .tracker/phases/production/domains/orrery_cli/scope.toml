@@ -18,7 +18,7 @@ bugs = []
 [[items.features]]
 id = "FEAT-0008"
 title = "[Phase AK] Native phased lifecycle CLI subcommands for plan contract linting, staged phase launch, blind-sealed review, and HITL Gate 1/Gate 2 triage"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-03T03:14:40Z"
 
@@ -32,7 +32,7 @@ created_at = "2026-12-28T19:37:53Z"
 [[items.tasks]]
 id = "TASK-0193"
 title = "Add non-mock integration tests exercising real orrery ingest/config set and neb bug+status arg contracts in lifecycle staging and triage"
-status = "pending"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-28T20:36:29Z"
 

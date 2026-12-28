@@ -49,7 +49,7 @@ external_id = "FEAT-0008"
 
 [[external_tasks]]
 external_id = "STEPS-orrery_cli"
-title = "Completed 17 implementation steps"
+title = "Completed 18 implementation steps"
 status = "complete"
 
 [[external_tasks]]
@@ -65,9 +65,4 @@ status = "complete"
 [[external_tasks]]
 external_id = "FEAT-0008"
 title = "[Phase AK] Native phased lifecycle CLI subcommands for plan contract linting, staged phase launch, blind-sealed review, and HITL Gate 1/Gate 2 triage"
-status = "pending"
-
-[[external_tasks]]
-external_id = "TASK-0193"
-title = "Add non-mock integration tests exercising real orrery ingest/config set and neb bug+status arg contracts in lifecycle staging and triage"
-status = "pending"
+status = "complete"
