@@ -1299,6 +1299,24 @@ fn validate_cargo_cache_dir(path: &Path) -> Result<()> {
             message: "cargo_cache_dir must not be empty".to_string(),
         });
     }
+    let Some(path_str) = path.to_str() else {
+        return Err(Error::Validation {
+            field: "backend.cargo_cache_dir".to_string(),
+            message: "cargo_cache_dir must be valid UTF-8".to_string(),
+        });
+    };
+    if path_str.contains(':') {
+        return Err(Error::Validation {
+            field: "backend.cargo_cache_dir".to_string(),
+            message: "cargo_cache_dir must not contain ':'".to_string(),
+        });
+    }
+    if path_str.chars().any(char::is_control) {
+        return Err(Error::Validation {
+            field: "backend.cargo_cache_dir".to_string(),
+            message: "cargo_cache_dir must not contain control characters".to_string(),
+        });
+    }
     if !path.is_absolute() {
         return Err(Error::Validation {
             field: "backend.cargo_cache_dir".to_string(),
@@ -1324,16 +1342,31 @@ fn validate_cargo_cache_dir(path: &Path) -> Result<()> {
             message: "cargo_cache_dir must not be the filesystem root".to_string(),
         });
     };
-    const FORBIDDEN_TOP_LEVEL: [&str; 12] = [
+    const FORBIDDEN_TOP_LEVEL: [&str; 13] = [
         "etc", "usr", "var", "boot", "proc", "sys", "dev", "root", "bin", "sbin", "lib", "lib64",
+        "run",
     ];
-    if let Some(first_str) = first.to_str()
-        && FORBIDDEN_TOP_LEVEL.contains(&first_str)
-    {
-        return Err(Error::Validation {
-            field: "backend.cargo_cache_dir".to_string(),
-            message: format!("cargo_cache_dir must not point under '/{first_str}'"),
-        });
+    if let Some(first_str) = first.to_str() {
+        if FORBIDDEN_TOP_LEVEL.contains(&first_str) {
+            return Err(Error::Validation {
+                field: "backend.cargo_cache_dir".to_string(),
+                message: format!("cargo_cache_dir must not point under '/{first_str}'"),
+            });
+        }
+        if first_str == "tmp" && normal_components.len() < 2 {
+            return Err(Error::Validation {
+                field: "backend.cargo_cache_dir".to_string(),
+                message: "cargo_cache_dir must not be bare '/tmp'; use a subdirectory".to_string(),
+            });
+        }
+        if first_str == "home" && normal_components.len() < 3 {
+            return Err(Error::Validation {
+                field: "backend.cargo_cache_dir".to_string(),
+                message:
+                    "cargo_cache_dir must not be '/home' or a user home root; use a subdirectory"
+                        .to_string(),
+            });
+        }
     }
     if normal_components
         .iter()
@@ -1345,6 +1378,99 @@ fn validate_cargo_cache_dir(path: &Path) -> Result<()> {
         });
     }
     Ok(())
+}
+
+pub(crate) fn resolve_and_prepare_cargo_cache_dir(path: &Path) -> Result<PathBuf> {
+    validate_cargo_cache_dir(path)?;
+
+    let mut current = PathBuf::new();
+    let mut missing_suffix: Vec<&OsStr> = Vec::new();
+    let mut hit_missing = false;
+
+    for component in path.components() {
+        match component {
+            Component::RootDir => current.push(component.as_os_str()),
+            Component::Prefix(prefix) => current.push(prefix.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                return Err(Error::Validation {
+                    field: "backend.cargo_cache_dir".to_string(),
+                    message: "cargo_cache_dir must not contain '..'".to_string(),
+                });
+            }
+            Component::Normal(part) => {
+                if hit_missing {
+                    missing_suffix.push(part);
+                    continue;
+                }
+                let candidate = current.join(part);
+                match fs::symlink_metadata(&candidate) {
+                    Ok(meta) => {
+                        if meta.file_type().is_symlink() {
+                            let target = fs::canonicalize(&candidate).map_err(|_| {
+                                Error::Validation {
+                                    field: "backend.cargo_cache_dir".to_string(),
+                                    message: "cargo_cache_dir contains a dangling or unresolvable symlink".to_string(),
+                                }
+                            })?;
+                            let target_meta =
+                                fs::metadata(&target).map_err(|source| Error::Io {
+                                    path: target.clone(),
+                                    source,
+                                })?;
+                            if !target_meta.is_dir() {
+                                return Err(Error::Validation {
+                                    field: "backend.cargo_cache_dir".to_string(),
+                                    message: "cargo_cache_dir symlink target is not a directory"
+                                        .to_string(),
+                                });
+                            }
+                            current = candidate;
+                        } else if meta.file_type().is_dir() {
+                            current = candidate;
+                        } else {
+                            return Err(Error::Validation {
+                                field: "backend.cargo_cache_dir".to_string(),
+                                message: "cargo_cache_dir ancestor is not a directory".to_string(),
+                            });
+                        }
+                    }
+                    Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                        hit_missing = true;
+                        missing_suffix.push(part);
+                    }
+                    Err(source) => {
+                        return Err(Error::Io {
+                            path: candidate,
+                            source,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    let mut resolved_target = fs::canonicalize(&current).map_err(|source| Error::Io {
+        path: current,
+        source,
+    })?;
+    for part in missing_suffix {
+        resolved_target.push(part);
+    }
+
+    validate_cargo_cache_dir(&resolved_target)?;
+
+    fs::create_dir_all(&resolved_target).map_err(|source| Error::Io {
+        path: resolved_target.clone(),
+        source,
+    })?;
+
+    let canonical = fs::canonicalize(&resolved_target).map_err(|source| Error::Io {
+        path: resolved_target,
+        source,
+    })?;
+    validate_cargo_cache_dir(&canonical)?;
+    Ok(canonical)
 }
 
 fn default_true() -> bool {
@@ -7588,5 +7714,114 @@ timeout_secs = 600
             secret_cache.validate_no_embedded_secrets(),
             Err(Error::Security { .. })
         ));
+    }
+
+    #[test]
+    fn cargo_cache_dir_rejects_unsafe_paths_and_chars() {
+        let make_agent = |dir: PathBuf| AgentConfig {
+            agent_id: "cli-cache".to_string(),
+            display_name: "CLI Cache".to_string(),
+            backend: AgentBackend::AgentCli {
+                image: "ghcr.io/example/agent:1.0".to_string(),
+                command: vec!["agent".to_string()],
+                workspace_mount: WorkspaceMount::ReadWrite,
+                memory_limit_mb: 2048,
+                timeout_secs: 600,
+                keychain_service: None,
+                keychain_account: None,
+                secret_env: None,
+                cargo_cache_dir: Some(dir),
+            },
+        };
+
+        for bad in [
+            "",
+            "/tmp/cache:v1",
+            "/tmp/foo:/etc:rw",
+            "/tmp/cache\n1",
+            "/tmp/cache\x1b",
+            "/tmp/cache\r1",
+            "/tmp/cache\x7f",
+            "/run",
+            "/run/user/1000",
+            "/home",
+            "/home/testuser",
+            "/tmp",
+        ] {
+            let agent = make_agent(PathBuf::from(bad));
+            assert!(
+                matches!(
+                    agent.validate(),
+                    Err(Error::Validation { ref field, .. }) if field == "backend.cargo_cache_dir"
+                ),
+                "expected Validation error on backend.cargo_cache_dir for {bad:?}"
+            );
+        }
+
+        #[cfg(unix)]
+        {
+            use std::ffi::OsString;
+            use std::os::unix::ffi::OsStringExt;
+            let non_utf8 = PathBuf::from(OsString::from_vec(b"/tmp/orrery-\xff-cache".to_vec()));
+            let agent = make_agent(non_utf8);
+            assert!(matches!(
+                agent.validate(),
+                Err(Error::Validation { ref field, .. }) if field == "backend.cargo_cache_dir"
+            ));
+        }
+
+        for good in [
+            "/tmp/orrery-cache",
+            "/home/testuser/.cache/cargo-build/orrery",
+        ] {
+            let agent = make_agent(PathBuf::from(good));
+            agent
+                .validate()
+                .unwrap_or_else(|e| panic!("expected {good:?} to be accepted, got {e:?}"));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_and_prepare_cargo_cache_dir_rejects_symlink_escapes() {
+        let tmp = tempfile::TempDir::new().unwrap();
+
+        // (a) symlink -> /etc
+        let link_etc = tmp.path().join("link-etc");
+        std::os::unix::fs::symlink("/etc", &link_etc).unwrap();
+        assert!(matches!(
+            resolve_and_prepare_cargo_cache_dir(&link_etc),
+            Err(Error::Validation { ref field, .. }) if field == "backend.cargo_cache_dir"
+        ));
+
+        // (b) symlinked ancestor -> /etc with missing child <link>/sub/cache
+        let link_etc_child = link_etc.join("sub").join("cache");
+        assert!(matches!(
+            resolve_and_prepare_cargo_cache_dir(&link_etc_child),
+            Err(Error::Validation { ref field, .. }) if field == "backend.cargo_cache_dir"
+        ));
+
+        // (c) dangling symlink -> /etc/nonexistent
+        let link_dangling = tmp.path().join("link-dangling");
+        std::os::unix::fs::symlink("/etc/nonexistent", &link_dangling).unwrap();
+        assert!(matches!(
+            resolve_and_prepare_cargo_cache_dir(&link_dangling),
+            Err(Error::Validation { ref field, .. }) if field == "backend.cargo_cache_dir"
+        ));
+
+        // (d) symlink -> /tmp (resolves to bare /tmp)
+        let link_tmp = tmp.path().join("link-tmp");
+        std::os::unix::fs::symlink("/tmp", &link_tmp).unwrap();
+        assert!(matches!(
+            resolve_and_prepare_cargo_cache_dir(&link_tmp),
+            Err(Error::Validation { ref field, .. }) if field == "backend.cargo_cache_dir"
+        ));
+
+        // Valid subdirectory inside TempDir succeeds and returns canonical path.
+        let real_subdir = tmp.path().join("nested").join("cargo-cache");
+        assert!(!real_subdir.exists());
+        let resolved = resolve_and_prepare_cargo_cache_dir(&real_subdir).unwrap();
+        assert!(real_subdir.is_dir());
+        assert_eq!(resolved, fs::canonicalize(&real_subdir).unwrap());
     }
 }

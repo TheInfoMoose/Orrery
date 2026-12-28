@@ -17,10 +17,10 @@ use crate::checkpoint::{
 use crate::cli_stream::{CliStreamDecoder, DecodedLine};
 use crate::config::{
     AgentBackend, AgentConfig, InferenceConfig, RoleConfig, RoleKind, ValidationMode,
-    WorkspaceMount, atomic_write, format_mapped_tool_name,
+    WorkspaceMount, atomic_write, format_mapped_tool_name, resolve_and_prepare_cargo_cache_dir,
 };
 use crate::docker::{
-    ContainerBackend, ContainerHardening, ContainerSpec, EnvValue, agent_io_dir,
+    ContainerBackend, ContainerHardening, ContainerSpec, EnvValue, MountSpec, agent_io_dir,
     cli_container_name, mounts_for,
 };
 use crate::mcp::{
@@ -1359,14 +1359,13 @@ impl AgentDriver for CliContainerDriver {
             })?;
         }
 
-        if *workspace_mount == WorkspaceMount::ReadWrite
+        let resolved_cache_dir = if *workspace_mount == WorkspaceMount::ReadWrite
             && let Some(cache_dir) = cargo_cache_dir
         {
-            std::fs::create_dir_all(cache_dir).map_err(|source| Error::Io {
-                path: cache_dir.clone(),
-                source,
-            })?;
-        }
+            Some(resolve_and_prepare_cargo_cache_dir(cache_dir)?)
+        } else {
+            None
+        };
 
         let base_prompt = format!("{}\n\n{}", inv.system_prompt, inv.user_prompt);
         let mut current_prompt = base_prompt.clone();
@@ -1374,7 +1373,17 @@ impl AgentDriver for CliContainerDriver {
         let report_path = out_dir.join("report.toml");
         let name = cli_container_name(&inv.run_id, &inv.agent.agent_id);
         self.backend.remove(&name).await?;
-        let mounts = mounts_for(&inv.agent, &self.project_root, &dir);
+        let mut mounts = mounts_for(&inv.agent, &self.project_root, &dir);
+        if let Some(resolved_cache) = resolved_cache_dir {
+            for mount in &mut mounts {
+                let MountSpec::Bind {
+                    host, container, ..
+                } = mount;
+                if container == "/orrery/cargo-cache" {
+                    *host = resolved_cache.clone();
+                }
+            }
+        }
 
         let mut last_error = Error::Report {
             message: "report not produced".to_string(),
@@ -4687,6 +4696,155 @@ mod tests {
         assert_eq!(
             backend.inspect(&container_name).await.unwrap(),
             crate::docker::ContainerState::Missing
+        );
+    }
+
+    #[tokio::test]
+    async fn cli_driver_mounts_canonical_cargo_cache_dir_only_for_readwrite() {
+        let tmp = TempDir::new().unwrap();
+        let hub = LiveStreamHub::new(
+            tmp.path().join("logs"),
+            LiveStreamConfig::default(),
+            Arc::new(SecretRedactor::new()),
+        )
+        .unwrap();
+        let mcp = McpGatekeeper::new();
+        let secrets = Arc::new(crate::security::InMemorySecretStore::new());
+
+        let write_complete_report = |out_host: &Path| {
+            let report = AgentReport {
+                status: ReportStatus::Complete,
+                summary: "Cache mount verified.".to_string(),
+                feedback: None,
+                artifacts: Vec::new(),
+                target_stage: None,
+                allocations: Vec::new(),
+            };
+            std::fs::write(
+                out_host.join("report.toml"),
+                toml::to_string(&report).unwrap(),
+            )
+            .unwrap();
+        };
+
+        // ReadWrite: creates missing cache dir and mounts its canonical path at /orrery/cargo-cache (rw).
+        let cache_rw = tmp.path().join("cache-rw").join("nested");
+        assert!(!cache_rw.exists());
+        let observed_rw_mounts: Arc<Mutex<Vec<MountSpec>>> = Arc::new(Mutex::new(Vec::new()));
+        let observed_rw_clone = observed_rw_mounts.clone();
+        let backend_rw = Arc::new(crate::docker::MockContainerBackend::new());
+        backend_rw.set_run_script(Box::new(move |spec, _stdin| {
+            *observed_rw_clone.lock().unwrap() = spec.mounts.clone();
+            let out_host = find_mount_host(spec, "/orrery/out");
+            write_complete_report(out_host);
+            (Vec::new(), 0)
+        }));
+        let driver_rw =
+            CliContainerDriver::new(backend_rw, secrets.clone(), tmp.path().to_path_buf());
+        let mut inv_rw = sample_cli_invocation("cli-rw", WorkspaceMount::ReadWrite, 30, None);
+        if let AgentBackend::AgentCli {
+            ref mut cargo_cache_dir,
+            ..
+        } = inv_rw.agent.backend
+        {
+            *cargo_cache_dir = Some(cache_rw.clone());
+        }
+        let report_rw = driver_rw.run_turn(&inv_rw, &mcp, &hub).await.unwrap();
+        assert_eq!(report_rw.status, ReportStatus::Complete);
+        assert!(cache_rw.is_dir());
+        let expected_canonical = std::fs::canonicalize(&cache_rw).unwrap();
+        let rw_mounts = observed_rw_mounts.lock().unwrap().clone();
+        assert!(rw_mounts.contains(&MountSpec::Bind {
+            host: expected_canonical,
+            container: "/orrery/cargo-cache".to_string(),
+            read_only: false,
+        }));
+
+        // ReadOnly & None: neither create cache dir nor mount /orrery/cargo-cache.
+        for (agent_id, mode, subdir) in [
+            ("cli-ro", WorkspaceMount::ReadOnly, "cache-ro"),
+            ("cli-none", WorkspaceMount::None, "cache-none"),
+        ] {
+            let cache_dir = tmp.path().join(subdir);
+            assert!(!cache_dir.exists());
+            let observed_mounts: Arc<Mutex<Vec<MountSpec>>> = Arc::new(Mutex::new(Vec::new()));
+            let observed_clone = observed_mounts.clone();
+            let backend = Arc::new(crate::docker::MockContainerBackend::new());
+            backend.set_run_script(Box::new(move |spec, _stdin| {
+                *observed_clone.lock().unwrap() = spec.mounts.clone();
+                let out_host = find_mount_host(spec, "/orrery/out");
+                write_complete_report(out_host);
+                (Vec::new(), 0)
+            }));
+            let driver =
+                CliContainerDriver::new(backend, secrets.clone(), tmp.path().to_path_buf());
+            let mut inv = sample_cli_invocation(agent_id, mode, 30, None);
+            if let AgentBackend::AgentCli {
+                ref mut cargo_cache_dir,
+                ..
+            } = inv.agent.backend
+            {
+                *cargo_cache_dir = Some(cache_dir.clone());
+            }
+            let report = driver.run_turn(&inv, &mcp, &hub).await.unwrap();
+            assert_eq!(report.status, ReportStatus::Complete);
+            assert!(
+                !cache_dir.exists(),
+                "{mode:?} must not create cargo_cache_dir"
+            );
+            let mounts = observed_mounts.lock().unwrap().clone();
+            assert!(
+                !mounts.iter().any(|m| matches!(
+                    m,
+                    MountSpec::Bind { container, .. } if container == "/orrery/cargo-cache"
+                )),
+                "{mode:?} must not mount /orrery/cargo-cache"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn cli_driver_rejects_symlink_cargo_cache_dir_before_container_run() {
+        let tmp = TempDir::new().unwrap();
+        let hub = LiveStreamHub::new(
+            tmp.path().join("logs"),
+            LiveStreamConfig::default(),
+            Arc::new(SecretRedactor::new()),
+        )
+        .unwrap();
+        let mcp = McpGatekeeper::new();
+        let secrets = Arc::new(crate::security::InMemorySecretStore::new());
+        let backend = Arc::new(crate::docker::MockContainerBackend::new());
+
+        let symlink_cache = tmp.path().join("etc-link");
+        std::os::unix::fs::symlink("/etc", &symlink_cache).unwrap();
+
+        let driver = CliContainerDriver::new(backend.clone(), secrets, tmp.path().to_path_buf());
+        let mut inv = sample_cli_invocation("cli-symlink", WorkspaceMount::ReadWrite, 30, None);
+        if let AgentBackend::AgentCli {
+            ref mut cargo_cache_dir,
+            ..
+        } = inv.agent.backend
+        {
+            *cargo_cache_dir = Some(symlink_cache);
+        }
+
+        let err = driver.run_turn(&inv, &mcp, &hub).await.unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Error::Validation { ref field, .. } if field == "backend.cargo_cache_dir"
+            ),
+            "expected Validation error on backend.cargo_cache_dir, got {err:?}"
+        );
+        assert!(
+            !backend
+                .calls()
+                .iter()
+                .any(|call| matches!(call, crate::docker::MockCall::RunToCompletion { .. })),
+            "expected zero container runs, got {:?}",
+            backend.calls()
         );
     }
 }
