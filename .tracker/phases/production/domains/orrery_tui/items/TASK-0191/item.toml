@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0191"
 type = "task"
 title = "Add HITL Gate 1 plan approval, Gate 2 Finding Triage Card ([next-phase | backlog | drop]), and blind-seal/phase-issue Lifecycle Status modals, mouse hit-testing, Help keys, and 80×24/ANSI tests (FEAT-0010)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-12-28T19:37:53Z"
-updated_at = "2026-12-28T19:37:53Z"
+updated_at = "2026-12-28T20:16:03Z"
 source_ref = "STEP 254"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 6
 iteration_count = 1
+last_timer_session = "TASK-0191@2026-12-28T20:10:03Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-28"
+commit = "4f19a26"
+summary = "STEP 254: Add Gate 1 Approval, Gate 2 Finding Triage Cards & Blind-Seal/`phase-issue` Lifecycle Status TUI Modals (`FEAT-0010`) (phased check PASS)"

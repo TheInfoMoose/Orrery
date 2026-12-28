@@ -34,6 +34,6 @@ created_at = "2026-12-28T19:37:53Z"
 [[items.tasks]]
 id = "TASK-0191"
 title = "Add HITL Gate 1 plan approval, Gate 2 Finding Triage Card ([next-phase | backlog | drop]), and blind-seal/phase-issue Lifecycle Status modals, mouse hit-testing, Help keys, and 80×24/ANSI tests (FEAT-0010)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-28T19:37:53Z"
