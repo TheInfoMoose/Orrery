@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0183"
 type = "task"
 title = "Update Rust toolchain/MSRV (1.101.0), workspace dependencies (rmcp 3.17.0, bollard 0.22.0, serde 1.0.230, serde_json 1.0.157, latest stable), Cargo.lock, driver compatibility, and remove RUSTSEC-2026-0543 ignore (FEAT-0007)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-28T05:16:16Z"
-updated_at = "2026-12-28T05:43:58Z"
+updated_at = "2026-12-28T05:51:04Z"
 source_ref = "STEP 246"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 4
 iteration_count = 1
+last_timer_session = "TASK-0183@2026-12-28T05:46:17Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-28"
+commit = "bc20382"
+summary = "STEP 246: Update Rust Toolchain/MSRV, Workspace Dependencies & Remove `RUSTSEC-2026-0543` Ignore (phased check PASS)"
