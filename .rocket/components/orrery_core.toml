@@ -356,6 +356,21 @@ title = "Reconcile list_themes skipping project *.ron directories with load_them
 status = "complete"
 
 [[external_tasks]]
+external_id = "BUG-0098"
+title = "Prevent symlink escape in cargo_cache_dir validation and mount"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0099"
+title = "Reject /run, /home, /home/<user>, and bare /tmp in validate_cargo_cache_dir"
+status = "pending"
+
+[[external_tasks]]
+external_id = "BUG-0100"
+title = "Reject colons and control characters in validate_cargo_cache_dir"
+status = "pending"
+
+[[external_tasks]]
 external_id = "TASK-0100"
 title = "Add non-loopback proxy routing and no_proxy test coverage for build_http_client_with_env"
 status = "pending"
@@ -378,4 +393,9 @@ status = "pending"
 [[external_tasks]]
 external_id = "TASK-0177"
 title = "Exercise word-boundary guard in docs_use_plain_technical_wording unit assertion"
+status = "pending"
+
+[[external_tasks]]
+external_id = "TASK-0179"
+title = "Add unit tests for cargo_cache_dir across llm.rs, app.rs, commands.rs, and config.rs"
 status = "pending"

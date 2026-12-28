@@ -192,3 +192,8 @@ status = "complete"
 external_id = "BUG-0094"
 title = "Keep CatalogForm open with form.error when bridge Save* or resolve_compose_file fails"
 status = "complete"
+
+[[external_tasks]]
+external_id = "TASK-0180"
+title = "Display and edit cargo_cache_dir in TUI Agent form and Settings summary"
+status = "pending"
