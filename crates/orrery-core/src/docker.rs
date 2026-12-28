@@ -732,7 +732,9 @@ pub fn effective_concurrency(
 
 pub fn mounts_for(agent: &AgentConfig, project_root: &Path, agent_io_dir: &Path) -> Vec<MountSpec> {
     let AgentBackend::AgentCli {
-        workspace_mount, ..
+        workspace_mount,
+        cargo_cache_dir,
+        ..
     } = &agent.backend
     else {
         return Vec::new();
@@ -763,6 +765,13 @@ pub fn mounts_for(agent: &AgentConfig, project_root: &Path, agent_io_dir: &Path)
                 container: "/workspace/.orrery".to_string(),
                 read_only: true,
             });
+            if let Some(cache_dir) = cargo_cache_dir {
+                mounts.push(MountSpec::Bind {
+                    host: cache_dir.clone(),
+                    container: "/orrery/cargo-cache".to_string(),
+                    read_only: false,
+                });
+            }
         }
         WorkspaceMount::None => {}
     }
@@ -1479,6 +1488,7 @@ mod tests {
                 keychain_service: None,
                 keychain_account: None,
                 secret_env: None,
+                cargo_cache_dir: None,
             },
         }
     }
@@ -1708,6 +1718,45 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn mounts_cli_readwrite_with_cargo_cache_dir() {
+        let root = Path::new("project");
+        let io_dir = Path::new("project/.orrery/agent_io/run-1/cli1");
+        let mut agent = cli_agent("cli1", WorkspaceMount::ReadWrite);
+        if let AgentBackend::AgentCli {
+            ref mut cargo_cache_dir,
+            ..
+        } = agent.backend
+        {
+            *cargo_cache_dir = Some(PathBuf::from("/home/testuser/.cache/cargo-build/orrery"));
+        }
+        let mounts = mounts_for(&agent, root, io_dir);
+        assert!(mounts.contains(&MountSpec::Bind {
+            host: PathBuf::from("/home/testuser/.cache/cargo-build/orrery"),
+            container: "/orrery/cargo-cache".to_string(),
+            read_only: false,
+        }));
+
+        for mode in [WorkspaceMount::ReadOnly, WorkspaceMount::None] {
+            let mut non_rw = cli_agent("cli1", mode);
+            if let AgentBackend::AgentCli {
+                ref mut cargo_cache_dir,
+                ..
+            } = non_rw.backend
+            {
+                *cargo_cache_dir = Some(PathBuf::from("/home/testuser/.cache/cargo-build/orrery"));
+            }
+            let non_rw_mounts = mounts_for(&non_rw, root, io_dir);
+            assert!(
+                !non_rw_mounts.iter().any(|m| {
+                    let MountSpec::Bind { container, .. } = m;
+                    container == "/orrery/cargo-cache"
+                }),
+                "non-ReadWrite agent must not mount /orrery/cargo-cache"
+            );
+        }
     }
 
     #[test]

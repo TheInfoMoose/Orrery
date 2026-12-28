@@ -3677,6 +3677,7 @@ mod tests {
             keychain_service: None,
             keychain_account: None,
             secret_env: None,
+            cargo_cache_dir: None,
         };
 
         let chat_mock = Arc::new(MockAgentDriver::new());
@@ -6154,6 +6155,7 @@ mod tests {
             secret_env: None,
             keychain_service: None,
             keychain_account: None,
+            cargo_cache_dir: None,
         };
 
         let container_backend = Arc::new(MockContainerBackend::new());
@@ -7428,6 +7430,7 @@ mod tests {
             keychain_service: None,
             keychain_account: None,
             secret_env: None,
+            cargo_cache_dir: None,
         };
 
         let container_backend = Arc::new(MockContainerBackend::new());

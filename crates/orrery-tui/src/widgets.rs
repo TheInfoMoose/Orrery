@@ -2140,6 +2140,7 @@ mod tests {
                     keychain_service: None,
                     keychain_account: None,
                     secret_env: None,
+                    cargo_cache_dir: None,
                 },
             },
             AgentConfig {
@@ -2651,6 +2652,7 @@ mod tests {
                     keychain_service: None,
                     keychain_account: None,
                     secret_env: None,
+                    cargo_cache_dir: None,
                 },
             },
             AgentConfig {

@@ -6,4 +6,6 @@ allowed_mcp_tools = []
 skills = [
     "phased-validator",
     "repo-rules",
+    "rocket-bench",
+    "nebulous",
 ]

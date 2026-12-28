@@ -1037,6 +1037,8 @@ pub enum AgentBackend {
         keychain_account: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         secret_env: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cargo_cache_dir: Option<PathBuf>,
     },
     CloudApi {
         endpoint_url: String,
@@ -1076,6 +1078,7 @@ impl AgentConfig {
                 keychain_service,
                 keychain_account,
                 secret_env,
+                cargo_cache_dir,
                 ..
             } => {
                 check_no_embedded_secret("backend.image", image)?;
@@ -1090,6 +1093,9 @@ impl AgentConfig {
                 }
                 if let Some(val) = secret_env {
                     check_no_embedded_secret("backend.secret_env", val)?;
+                }
+                if let Some(path) = cargo_cache_dir {
+                    check_no_embedded_secret("backend.cargo_cache_dir", &path.to_string_lossy())?;
                 }
             }
             AgentBackend::CloudApi {
@@ -1166,6 +1172,7 @@ impl AgentConfig {
                 keychain_service,
                 keychain_account,
                 secret_env,
+                cargo_cache_dir,
                 ..
             } => {
                 validate_container_image(image, "backend.image")?;
@@ -1220,6 +1227,9 @@ impl AgentConfig {
                         field: "backend.secret_env".to_string(),
                         message: "secret_env must not contain '=', NUL, or whitespace".to_string(),
                     });
+                }
+                if let Some(cache_dir) = cargo_cache_dir {
+                    validate_cargo_cache_dir(cache_dir)?;
                 }
             }
             AgentBackend::CloudApi {
@@ -1280,6 +1290,61 @@ impl AgentConfig {
 
         Ok(())
     }
+}
+
+fn validate_cargo_cache_dir(path: &Path) -> Result<()> {
+    if path.as_os_str().is_empty() {
+        return Err(Error::Validation {
+            field: "backend.cargo_cache_dir".to_string(),
+            message: "cargo_cache_dir must not be empty".to_string(),
+        });
+    }
+    if !path.is_absolute() {
+        return Err(Error::Validation {
+            field: "backend.cargo_cache_dir".to_string(),
+            message: "cargo_cache_dir must be an absolute path".to_string(),
+        });
+    }
+    let mut normal_components = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::ParentDir => {
+                return Err(Error::Validation {
+                    field: "backend.cargo_cache_dir".to_string(),
+                    message: "cargo_cache_dir must not contain '..'".to_string(),
+                });
+            }
+            Component::Normal(part) => normal_components.push(part),
+            Component::RootDir | Component::CurDir | Component::Prefix(_) => {}
+        }
+    }
+    let Some(first) = normal_components.first() else {
+        return Err(Error::Validation {
+            field: "backend.cargo_cache_dir".to_string(),
+            message: "cargo_cache_dir must not be the filesystem root".to_string(),
+        });
+    };
+    const FORBIDDEN_TOP_LEVEL: [&str; 12] = [
+        "etc", "usr", "var", "boot", "proc", "sys", "dev", "root", "bin", "sbin", "lib", "lib64",
+    ];
+    if let Some(first_str) = first.to_str()
+        && FORBIDDEN_TOP_LEVEL.contains(&first_str)
+    {
+        return Err(Error::Validation {
+            field: "backend.cargo_cache_dir".to_string(),
+            message: format!("cargo_cache_dir must not point under '/{first_str}'"),
+        });
+    }
+    if normal_components
+        .iter()
+        .any(|part| *part == OsStr::new(".ssh") || *part == OsStr::new(".gnupg"))
+    {
+        return Err(Error::Validation {
+            field: "backend.cargo_cache_dir".to_string(),
+            message: "cargo_cache_dir must not target '.ssh' or '.gnupg'".to_string(),
+        });
+    }
+    Ok(())
 }
 
 fn default_true() -> bool {
@@ -3979,6 +4044,7 @@ transport = { type = "StreamableHttp", endpoint_url = "https://mcp.example.com/m
                 keychain_service: None,
                 keychain_account: None,
                 secret_env: None,
+                cargo_cache_dir: None,
             };
             assert!(matches!(
                 bad_cloud.validate_no_embedded_secrets(),
@@ -4171,6 +4237,7 @@ unknown = 123
                 keychain_service: None,
                 keychain_account: None,
                 secret_env: None,
+                cargo_cache_dir: None,
             },
         };
         assert!(read_only_role.is_writer(&servers, &[rw_cli_agent]));
@@ -6740,6 +6807,7 @@ max_context_tokens = 1024
                     keychain_service: Some("orrery-test".to_string()),
                     keychain_account: Some("testuser".to_string()),
                     secret_env: Some(bad_env.to_string()),
+                    cargo_cache_dir: None,
                 },
             };
             assert!(
@@ -7440,5 +7508,85 @@ max_context_tokens = 1024
                 service: Some("llm".to_string()),
             }
         );
+    }
+
+    #[test]
+    fn agent_cli_cargo_cache_dir_serde_and_validation() {
+        let base_toml = r#"
+agent_id = "cli-cache"
+display_name = "CLI Cache"
+
+[backend]
+type = "AgentCli"
+image = "ghcr.io/example/agent:1.0"
+command = ["agent"]
+workspace_mount = "ReadWrite"
+memory_limit_mb = 2048
+timeout_secs = 600
+"#;
+        let parsed: AgentConfig = toml::from_str(base_toml).unwrap();
+        parsed.validate().unwrap();
+        assert!(matches!(
+            parsed.backend,
+            AgentBackend::AgentCli {
+                cargo_cache_dir: None,
+                ..
+            }
+        ));
+        let reserialized = toml::to_string(&parsed).unwrap();
+        assert!(!reserialized.contains("cargo_cache_dir"));
+
+        let mut with_cache = parsed.clone();
+        if let AgentBackend::AgentCli {
+            ref mut cargo_cache_dir,
+            ..
+        } = with_cache.backend
+        {
+            *cargo_cache_dir = Some(PathBuf::from("/home/testuser/.cache/cargo-build/orrery"));
+        }
+        with_cache.validate().unwrap();
+        let toml_out = toml::to_string(&with_cache).unwrap();
+        assert!(toml_out.contains("cargo_cache_dir"));
+        let roundtrip: AgentConfig = toml::from_str(&toml_out).unwrap();
+        assert_eq!(roundtrip, with_cache);
+
+        for bad in [
+            "relative/cache",
+            "/",
+            "/etc/cargo-cache",
+            "/var/lib/cache",
+            "/home/testuser/../escape",
+            "/home/testuser/.ssh/cache",
+            "/home/testuser/.gnupg/cache",
+        ] {
+            let mut bad_agent = parsed.clone();
+            if let AgentBackend::AgentCli {
+                ref mut cargo_cache_dir,
+                ..
+            } = bad_agent.backend
+            {
+                *cargo_cache_dir = Some(PathBuf::from(bad));
+            }
+            assert!(
+                matches!(
+                    bad_agent.validate(),
+                    Err(Error::Validation { ref field, .. }) if field == "backend.cargo_cache_dir"
+                ),
+                "expected Validation error on backend.cargo_cache_dir for {bad:?}"
+            );
+        }
+
+        let mut secret_cache = parsed;
+        if let AgentBackend::AgentCli {
+            ref mut cargo_cache_dir,
+            ..
+        } = secret_cache.backend
+        {
+            *cargo_cache_dir = Some(PathBuf::from("/tmp/sk-ABCDEFGH12345678"));
+        }
+        assert!(matches!(
+            secret_cache.validate_no_embedded_secrets(),
+            Err(Error::Security { .. })
+        ));
     }
 }

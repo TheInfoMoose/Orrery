@@ -1962,6 +1962,7 @@ impl App {
                                 keychain_service,
                                 keychain_account,
                                 secret_env,
+                                ..
                             } => CatalogFormKind::Agent {
                                 agent_id: agent.agent_id.clone(),
                                 display_name: agent.display_name.clone(),
@@ -2635,6 +2636,20 @@ impl App {
                                 "timeout_secs must be a positive integer".to_string(),
                             );
                         };
+                        let existing_cargo_cache_dir = editing_id.as_ref().and_then(|eid| {
+                            self.agents.iter().find_map(|a| {
+                                if &a.agent_id == eid {
+                                    match &a.backend {
+                                        AgentBackend::AgentCli {
+                                            cargo_cache_dir, ..
+                                        } => cargo_cache_dir.clone(),
+                                        _ => None,
+                                    }
+                                } else {
+                                    None
+                                }
+                            })
+                        });
                         AgentBackend::AgentCli {
                             image: image.trim().to_string(),
                             command,
@@ -2644,6 +2659,7 @@ impl App {
                             keychain_service: non_empty_trimmed(keychain_service),
                             keychain_account: non_empty_trimmed(keychain_account),
                             secret_env: non_empty_trimmed(secret_env),
+                            cargo_cache_dir: existing_cargo_cache_dir,
                         }
                     }
                     AgentBackendKind::CloudApi => {
@@ -5553,6 +5569,7 @@ mod tests {
                 keychain_service: Some("orrery".into()),
                 keychain_account: Some("cli-worker".into()),
                 secret_env: Some("WORKER_TOKEN".into()),
+                cargo_cache_dir: None,
             },
         };
         assert_eq!(actions, vec![AppAction::SaveAgent(expected_cli.clone())]);

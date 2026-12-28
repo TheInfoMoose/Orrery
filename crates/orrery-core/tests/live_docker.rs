@@ -149,6 +149,7 @@ async fn live_cli_driver_reads_report() {
             keychain_service: None,
             keychain_account: None,
             secret_env: None,
+            cargo_cache_dir: None,
         },
     };
     let step = PlanStep {
@@ -262,6 +263,7 @@ async fn live_cli_driver_reads_workspace_readonly() {
             keychain_service: None,
             keychain_account: None,
             secret_env: None,
+            cargo_cache_dir: None,
         },
     };
     let step = PlanStep {

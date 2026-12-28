@@ -1322,6 +1322,7 @@ impl AgentDriver for CliContainerDriver {
             keychain_service,
             keychain_account,
             secret_env,
+            cargo_cache_dir,
         } = &inv.agent.backend
         else {
             return Err(Error::Validation {
@@ -1354,6 +1355,15 @@ impl AgentDriver for CliContainerDriver {
             }
             std::fs::create_dir_all(&mask_dir).map_err(|source| Error::Io {
                 path: mask_dir,
+                source,
+            })?;
+        }
+
+        if *workspace_mount == WorkspaceMount::ReadWrite
+            && let Some(cache_dir) = cargo_cache_dir
+        {
+            std::fs::create_dir_all(cache_dir).map_err(|source| Error::Io {
+                path: cache_dir.clone(),
                 source,
             })?;
         }
@@ -1798,6 +1808,7 @@ mod tests {
                 keychain_service: None,
                 keychain_account: None,
                 secret_env: None,
+                cargo_cache_dir: None,
             },
         );
         let user_p = build_user_prompt(&step, Some(&alloc), &prior, &notes);
@@ -1841,6 +1852,7 @@ mod tests {
             keychain_service: None,
             keychain_account: None,
             secret_env: None,
+            cargo_cache_dir: None,
         };
 
         let prompt = build_system_prompt(&role, "Verify all invariants.", &cli_backend);
@@ -2089,6 +2101,7 @@ mod tests {
                 keychain_service: None,
                 keychain_account: None,
                 secret_env: None,
+                cargo_cache_dir: None,
             },
         };
 
@@ -3224,6 +3237,7 @@ mod tests {
             keychain_service,
             keychain_account,
             secret_env,
+            cargo_cache_dir: None,
         };
         let agent = AgentConfig {
             agent_id: agent_id.to_string(),

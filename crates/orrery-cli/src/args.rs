@@ -278,6 +278,8 @@ pub enum AgentCmd {
         keychain_service: Option<String>,
         #[arg(long)]
         keychain_account: Option<String>,
+        #[arg(long)]
+        cargo_cache_dir: Option<PathBuf>,
     },
     AddCloud {
         #[arg(long)]
@@ -928,6 +930,7 @@ mod tests {
                         secret_env: None,
                         keychain_service: None,
                         keychain_account: None,
+                        cargo_cache_dir: None,
                     }
                 }
             );
@@ -1085,6 +1088,7 @@ mod tests {
                     secret_env: None,
                     keychain_service: None,
                     keychain_account: None,
+                    cargo_cache_dir: None,
                 }
             }
         );

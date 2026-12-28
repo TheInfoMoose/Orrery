@@ -134,11 +134,19 @@ fn format_agent_backend(backend: &AgentBackend) -> String {
         AgentBackend::AgentCli {
             image,
             workspace_mount,
+            cargo_cache_dir,
             ..
-        } => format!(
-            "agent-cli (image={image}, mount={})",
-            format_workspace_mount(*workspace_mount)
-        ),
+        } => match cargo_cache_dir {
+            Some(dir) => format!(
+                "agent-cli (image={image}, mount={}, cargo_cache_dir={})",
+                format_workspace_mount(*workspace_mount),
+                dir.display()
+            ),
+            None => format!(
+                "agent-cli (image={image}, mount={})",
+                format_workspace_mount(*workspace_mount)
+            ),
+        },
     }
 }
 
@@ -705,6 +713,7 @@ fn dispatch_agent(command: AgentCmd, project: &Path, ctx: &mut CliContext) -> Re
             secret_env,
             keychain_service,
             keychain_account,
+            cargo_cache_dir,
         } => {
             let agent = AgentConfig {
                 agent_id: id,
@@ -718,6 +727,7 @@ fn dispatch_agent(command: AgentCmd, project: &Path, ctx: &mut CliContext) -> Re
                     keychain_service,
                     keychain_account,
                     secret_env,
+                    cargo_cache_dir,
                 },
             };
             store.save_agent(&agent)?;
@@ -2607,6 +2617,7 @@ mod tests {
                     secret_env: Some("AGENT_TOKEN".to_string()),
                     keychain_service: Some("orrery.agent".to_string()),
                     keychain_account: Some("testuser".to_string()),
+                    cargo_cache_dir: None,
                 },
             },
             dir.path(),
@@ -2710,6 +2721,7 @@ mod tests {
                     secret_env: None,
                     keychain_service: None,
                     keychain_account: None,
+                    cargo_cache_dir: None,
                 },
             },
             dir.path(),
@@ -2799,6 +2811,7 @@ mod tests {
                     secret_env: None,
                     keychain_service: None,
                     keychain_account: None,
+                    cargo_cache_dir: None,
                 },
             },
             dir.path(),
@@ -4557,6 +4570,7 @@ mod tests {
                         keychain_service,
                         keychain_account,
                         secret_env,
+                        cargo_cache_dir,
                     } => {
                         let mount_str = match workspace_mount {
                             WorkspaceMount::None => "none",
@@ -4586,6 +4600,12 @@ mod tests {
                         }
                         if let Some(acct) = keychain_account {
                             argv.extend(["--keychain-account".into(), acct.clone()]);
+                        }
+                        if let Some(dir) = cargo_cache_dir {
+                            argv.extend([
+                                "--cargo-cache-dir".into(),
+                                dir.to_string_lossy().into_owned(),
+                            ]);
                         }
                         argv.push("--command".into());
                         argv.extend(command.iter().cloned());
@@ -4790,6 +4810,7 @@ mod tests {
                     keychain_service: Some("orrery".to_string()),
                     keychain_account: Some("cli-token".to_string()),
                     secret_env: Some("CLI_TOKEN".to_string()),
+                    cargo_cache_dir: Some(PathBuf::from("/tmp/orrery-cargo-cache")),
                 },
             }),
             AppAction::SaveAgent(AgentConfig {
@@ -6979,6 +7000,7 @@ mod tests {
                     keychain_service: None,
                     keychain_account: None,
                     secret_env: None,
+                    cargo_cache_dir: None,
                 },
             },
             dir.path(),
