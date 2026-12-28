@@ -14412,6 +14412,7 @@ Halt immediately after POST_GATE exits 0 and report verification status.
 
 * **Recommended Command:** `/boost`
 * **Advances:** `FEAT-0007`
+* **Restaged:** 1
 
 ```text
 [STEP_ID]
@@ -14475,6 +14476,7 @@ Halt immediately after POST_GATE exits 0 and report verification status.
 
 * **Recommended Command:** `/goal`
 * **Advances:** `FEAT-0007`
+* **Restaged:** 1
 
 ```text
 [STEP_ID]
@@ -14525,6 +14527,7 @@ Halt immediately after POST_GATE exits 0 and report verification status.
 
 * **Recommended Command:** `/goal`
 * **Advances:** `FEAT-0007`
+* **Restaged:** 1
 
 ```text
 [STEP_ID]
