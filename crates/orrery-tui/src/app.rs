@@ -12,7 +12,7 @@ use orrery_core::config::{
     parse_write_tool_spec, validate_role_rules,
 };
 use orrery_core::engine::{EngineEvent, RunOutcome};
-use orrery_core::lifecycle::{FindingDecision, LifecycleState};
+use orrery_core::lifecycle::{FindingDecision, FindingDisposition, LifecycleState};
 use orrery_core::plan::ImplementationPlan;
 use orrery_core::stream_log::StreamEvent;
 use orrery_core::theme::BUILTIN_THEME_NAME;
@@ -598,6 +598,19 @@ pub enum Modal {
     Selector(Selector),
     CatalogList(CatalogListState),
     CatalogForm(Box<CatalogFormState>),
+    Gate1Approval {
+        reject_input: String,
+        rejecting: bool,
+        scroll: u16,
+    },
+    Gate2Triage {
+        selected: usize,
+        decisions: Vec<FindingDecision>,
+        scroll: u16,
+    },
+    LifecycleStatus {
+        scroll: u16,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1163,6 +1176,15 @@ impl App {
             Modal::CatalogForm(_) => {
                 return self.handle_catalog_form_key(key.code);
             }
+            Modal::Gate1Approval { .. } => {
+                return self.handle_gate1_key(key.code);
+            }
+            Modal::Gate2Triage { .. } => {
+                return self.handle_gate2_key(key.code);
+            }
+            Modal::LifecycleStatus { .. } => {
+                return self.handle_lifecycle_status_key(key.code);
+            }
             Modal::None => {}
         }
 
@@ -1206,6 +1228,38 @@ impl App {
             }
             KeyCode::Char('s') => {
                 return self.activate_footer_item(4);
+            }
+            KeyCode::Char('g') => {
+                self.pending_catalog_form = None;
+                self.modal = Modal::Gate1Approval {
+                    reject_input: String::new(),
+                    rejecting: false,
+                    scroll: 0,
+                };
+                return Vec::new();
+            }
+            KeyCode::Char('t') => {
+                self.pending_catalog_form = None;
+                let decisions = self
+                    .lifecycle
+                    .triage_findings
+                    .iter()
+                    .map(|f| FindingDecision {
+                        card_id: f.card_id.clone(),
+                        disposition: f.decision.unwrap_or(f.recommended),
+                    })
+                    .collect();
+                self.modal = Modal::Gate2Triage {
+                    selected: 0,
+                    decisions,
+                    scroll: 0,
+                };
+                return Vec::new();
+            }
+            KeyCode::Char('p') => {
+                self.pending_catalog_form = None;
+                self.modal = Modal::LifecycleStatus { scroll: 0 };
+                return Vec::new();
             }
             KeyCode::Char('i') => {
                 return self.activate_top_item(0);
@@ -1736,6 +1790,45 @@ impl App {
                         list.scroll = list.selected + 1 - visible;
                     }
                     list.scroll = list.scroll.min(len.saturating_sub(visible));
+                }
+            }
+            Modal::Gate1Approval { .. } => {
+                let max = crate::widgets::modal_scroll_max(self, area);
+                if let Modal::Gate1Approval { scroll, .. } = &mut self.modal {
+                    *scroll = (*scroll).min(max);
+                }
+            }
+            Modal::Gate2Triage { .. } => {
+                let max = crate::widgets::modal_scroll_max(self, area);
+                let visible = crate::widgets::gate2_list_height(crate::layout::inner_rect(
+                    crate::widgets::catalog_modal_rect(area),
+                ));
+                if let Modal::Gate2Triage {
+                    selected,
+                    decisions,
+                    scroll,
+                } = &mut self.modal
+                {
+                    if decisions.is_empty() {
+                        *selected = 0;
+                        *scroll = 0;
+                    } else {
+                        *selected = (*selected).min(decisions.len() - 1);
+                        let visible = visible.max(1);
+                        let mut s = usize::from(*scroll);
+                        if *selected < s {
+                            s = *selected;
+                        } else if *selected >= s + visible {
+                            s = *selected + 1 - visible;
+                        }
+                        *scroll = u16::try_from(s).unwrap_or(u16::MAX).min(max);
+                    }
+                }
+            }
+            Modal::LifecycleStatus { .. } => {
+                let max = crate::widgets::modal_scroll_max(self, area);
+                if let Modal::LifecycleStatus { scroll } = &mut self.modal {
+                    *scroll = (*scroll).min(max);
                 }
             }
             _ => {}
@@ -3051,6 +3144,220 @@ impl App {
         }
     }
 
+    fn handle_gate1_key(&mut self, code: KeyCode) -> Vec<AppAction> {
+        let rejecting = match &self.modal {
+            Modal::Gate1Approval { rejecting, .. } => *rejecting,
+            _ => return Vec::new(),
+        };
+
+        if rejecting {
+            return match code {
+                KeyCode::Char(c) if !c.is_control() => {
+                    if let Modal::Gate1Approval { reject_input, .. } = &mut self.modal {
+                        reject_input.push(c);
+                    }
+                    Vec::new()
+                }
+                KeyCode::Backspace => {
+                    if let Modal::Gate1Approval { reject_input, .. } = &mut self.modal {
+                        reject_input.pop();
+                    }
+                    Vec::new()
+                }
+                KeyCode::Up => {
+                    if let Modal::Gate1Approval { scroll, .. } = &mut self.modal {
+                        *scroll = scroll.saturating_sub(1);
+                    }
+                    Vec::new()
+                }
+                KeyCode::Down => {
+                    if let Modal::Gate1Approval { scroll, .. } = &mut self.modal {
+                        *scroll = scroll.saturating_add(1).min(500);
+                    }
+                    Vec::new()
+                }
+                KeyCode::Enter => {
+                    if self.block_edit_while_running() {
+                        return Vec::new();
+                    }
+                    let reason = match &mut self.modal {
+                        Modal::Gate1Approval { reject_input, .. } => {
+                            if reject_input.trim().is_empty() {
+                                return Vec::new();
+                            }
+                            std::mem::take(reject_input)
+                        }
+                        _ => return Vec::new(),
+                    };
+                    self.pending_catalog_form = None;
+                    self.modal = Modal::None;
+                    vec![AppAction::Gate1Reject(reason)]
+                }
+                KeyCode::Esc => {
+                    self.pending_catalog_form = None;
+                    self.modal = Modal::None;
+                    Vec::new()
+                }
+                _ => Vec::new(),
+            };
+        }
+
+        match code {
+            KeyCode::Char('a') | KeyCode::Enter => {
+                if self.block_edit_while_running() {
+                    return Vec::new();
+                }
+                self.pending_catalog_form = None;
+                self.modal = Modal::None;
+                vec![AppAction::Gate1Approve]
+            }
+            KeyCode::Char('x') => {
+                if self.block_edit_while_running() {
+                    return Vec::new();
+                }
+                if let Modal::Gate1Approval { rejecting, .. } = &mut self.modal {
+                    *rejecting = true;
+                }
+                Vec::new()
+            }
+            KeyCode::Char('l') => {
+                if self.block_edit_while_running() {
+                    return Vec::new();
+                }
+                vec![AppAction::LifecycleLint]
+            }
+            KeyCode::Up => {
+                if let Modal::Gate1Approval { scroll, .. } = &mut self.modal {
+                    *scroll = scroll.saturating_sub(1);
+                }
+                Vec::new()
+            }
+            KeyCode::Down => {
+                if let Modal::Gate1Approval { scroll, .. } = &mut self.modal {
+                    *scroll = scroll.saturating_add(1).min(500);
+                }
+                Vec::new()
+            }
+            KeyCode::Esc => {
+                self.pending_catalog_form = None;
+                self.modal = Modal::None;
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn handle_gate2_key(&mut self, code: KeyCode) -> Vec<AppAction> {
+        match code {
+            KeyCode::Up => {
+                if let Modal::Gate2Triage { selected, .. } = &mut self.modal {
+                    *selected = selected.saturating_sub(1);
+                }
+                Vec::new()
+            }
+            KeyCode::Down => {
+                if let Modal::Gate2Triage {
+                    selected,
+                    decisions,
+                    ..
+                } = &mut self.modal
+                    && *selected + 1 < decisions.len()
+                {
+                    *selected += 1;
+                }
+                Vec::new()
+            }
+            KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') => {
+                if let Modal::Gate2Triage {
+                    selected,
+                    decisions,
+                    ..
+                } = &mut self.modal
+                {
+                    if decisions.is_empty() {
+                        return Vec::new();
+                    }
+                    let idx = (*selected).min(decisions.len() - 1);
+                    *selected = idx;
+                    let cur = decisions[idx].disposition;
+                    decisions[idx].disposition = if code == KeyCode::Left {
+                        match cur {
+                            FindingDisposition::NextPhase => FindingDisposition::Drop,
+                            FindingDisposition::Backlog => FindingDisposition::NextPhase,
+                            FindingDisposition::Drop => FindingDisposition::Backlog,
+                        }
+                    } else {
+                        match cur {
+                            FindingDisposition::NextPhase => FindingDisposition::Backlog,
+                            FindingDisposition::Backlog => FindingDisposition::Drop,
+                            FindingDisposition::Drop => FindingDisposition::NextPhase,
+                        }
+                    };
+                }
+                Vec::new()
+            }
+            KeyCode::Enter => {
+                if self.block_edit_while_running() {
+                    return Vec::new();
+                }
+                let decisions = match &mut self.modal {
+                    Modal::Gate2Triage { decisions, .. } => std::mem::take(decisions),
+                    _ => return Vec::new(),
+                };
+                self.pending_catalog_form = None;
+                self.modal = Modal::None;
+                vec![AppAction::Gate2ApplyTriage(decisions)]
+            }
+            KeyCode::Esc => {
+                self.pending_catalog_form = None;
+                self.modal = Modal::None;
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn handle_lifecycle_status_key(&mut self, code: KeyCode) -> Vec<AppAction> {
+        match code {
+            KeyCode::Char('b') => {
+                if self.block_edit_while_running() {
+                    return Vec::new();
+                }
+                vec![AppAction::ReviewBlind]
+            }
+            KeyCode::Char('c') => {
+                if self.block_edit_while_running() {
+                    return Vec::new();
+                }
+                vec![AppAction::ReviewContract]
+            }
+            KeyCode::Char('i') => {
+                if self.block_edit_while_running() {
+                    return Vec::new();
+                }
+                vec![AppAction::ResumePhaseIssue]
+            }
+            KeyCode::Up => {
+                if let Modal::LifecycleStatus { scroll } = &mut self.modal {
+                    *scroll = scroll.saturating_sub(1);
+                }
+                Vec::new()
+            }
+            KeyCode::Down => {
+                if let Modal::LifecycleStatus { scroll } = &mut self.modal {
+                    *scroll = scroll.saturating_add(1).min(500);
+                }
+                Vec::new()
+            }
+            KeyCode::Esc => {
+                self.pending_catalog_form = None;
+                self.modal = Modal::None;
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
+    }
+
     fn handle_modal_mouse_event(
         &mut self,
         mouse: MouseEvent,
@@ -3194,6 +3501,125 @@ impl App {
                                     crate::widgets::CatalogFormAction::Cancel => KeyCode::Esc,
                                 };
                                 return self.handle_catalog_form_key(code);
+                            }
+                        }
+                        Vec::new()
+                    }
+                    _ => Vec::new(),
+                }
+            }
+            Modal::Gate1Approval { rejecting, .. } => {
+                let rejecting = *rejecting;
+                let geom = crate::widgets::gate1_geometry(area);
+                if !crate::layout::contains(geom.modal_rect, col, row) {
+                    return Vec::new();
+                }
+                match mouse.kind {
+                    MouseEventKind::ScrollUp => self.handle_gate1_key(KeyCode::Up),
+                    MouseEventKind::ScrollDown => self.handle_gate1_key(KeyCode::Down),
+                    MouseEventKind::Down(MouseButton::Left) => {
+                        for (action, btn_rect) in geom.buttons {
+                            if crate::layout::contains(btn_rect, col, row) {
+                                return match action {
+                                    crate::widgets::Gate1Action::Approve => {
+                                        if self.block_edit_while_running() {
+                                            return Vec::new();
+                                        }
+                                        self.pending_catalog_form = None;
+                                        self.modal = Modal::None;
+                                        vec![AppAction::Gate1Approve]
+                                    }
+                                    crate::widgets::Gate1Action::Reject => {
+                                        if rejecting {
+                                            self.handle_gate1_key(KeyCode::Enter)
+                                        } else {
+                                            self.handle_gate1_key(KeyCode::Char('x'))
+                                        }
+                                    }
+                                    crate::widgets::Gate1Action::Lint => {
+                                        if self.block_edit_while_running() {
+                                            return Vec::new();
+                                        }
+                                        vec![AppAction::LifecycleLint]
+                                    }
+                                    crate::widgets::Gate1Action::Close => {
+                                        self.handle_gate1_key(KeyCode::Esc)
+                                    }
+                                };
+                            }
+                        }
+                        Vec::new()
+                    }
+                    _ => Vec::new(),
+                }
+            }
+            Modal::Gate2Triage {
+                selected,
+                decisions,
+                scroll,
+            } => {
+                let geom = crate::widgets::gate2_geometry(*selected, decisions, *scroll, area);
+                if !crate::layout::contains(geom.modal_rect, col, row) {
+                    return Vec::new();
+                }
+                match mouse.kind {
+                    MouseEventKind::ScrollUp => self.handle_gate2_key(KeyCode::Up),
+                    MouseEventKind::ScrollDown => self.handle_gate2_key(KeyCode::Down),
+                    MouseEventKind::Down(MouseButton::Left) => {
+                        for (card_idx, card_rect) in geom.cards {
+                            if crate::layout::contains(card_rect, col, row) {
+                                let already_selected = matches!(
+                                    &self.modal,
+                                    Modal::Gate2Triage { selected, .. } if *selected == card_idx
+                                );
+                                if already_selected {
+                                    return self.handle_gate2_key(KeyCode::Char(' '));
+                                }
+                                if let Modal::Gate2Triage { selected, .. } = &mut self.modal {
+                                    *selected = card_idx;
+                                }
+                                return Vec::new();
+                            }
+                        }
+                        for (action, btn_rect) in geom.buttons {
+                            if crate::layout::contains(btn_rect, col, row) {
+                                let code = match action {
+                                    crate::widgets::Gate2Action::Apply => KeyCode::Enter,
+                                    crate::widgets::Gate2Action::Cycle => KeyCode::Char(' '),
+                                    crate::widgets::Gate2Action::Close => KeyCode::Esc,
+                                };
+                                return self.handle_gate2_key(code);
+                            }
+                        }
+                        Vec::new()
+                    }
+                    _ => Vec::new(),
+                }
+            }
+            Modal::LifecycleStatus { .. } => {
+                let geom = crate::widgets::lifecycle_status_geometry(area);
+                if !crate::layout::contains(geom.modal_rect, col, row) {
+                    return Vec::new();
+                }
+                match mouse.kind {
+                    MouseEventKind::ScrollUp => self.handle_lifecycle_status_key(KeyCode::Up),
+                    MouseEventKind::ScrollDown => self.handle_lifecycle_status_key(KeyCode::Down),
+                    MouseEventKind::Down(MouseButton::Left) => {
+                        for (action, btn_rect) in geom.buttons {
+                            if crate::layout::contains(btn_rect, col, row) {
+                                let code = match action {
+                                    crate::widgets::LifecycleStatusAction::ReviewBlind => {
+                                        KeyCode::Char('b')
+                                    }
+                                    crate::widgets::LifecycleStatusAction::ReviewContract => {
+                                        KeyCode::Char('c')
+                                    }
+                                    crate::widgets::LifecycleStatusAction::PhaseIssue => {
+                                        KeyCode::Char('i')
+                                    }
+                                    crate::widgets::LifecycleStatusAction::Close => KeyCode::Esc,
+                                };
+                                return self.handle_lifecycle_status_key(code);
                             }
                         }
                         Vec::new()
@@ -6212,5 +6638,313 @@ mod tests {
                 ..
             }) if cargo_cache_dir == &Some(cache_dir)
         ));
+    }
+
+    #[test]
+    fn lifecycle_modals_keyboard_and_triage_cycle_flows() {
+        use orrery_core::lifecycle::{LifecycleStage, TriageFinding};
+
+        let mut app = App::new(
+            PathBuf::from("."),
+            ProjectConfig::default_template("demo"),
+            sample_roles(),
+            sample_agents(),
+        );
+        app.lifecycle.phase_id = "AK".into();
+        app.lifecycle.stage = LifecycleStage::Gate1AwaitingApproval;
+        app.lifecycle.triage_findings = vec![
+            TriageFinding {
+                card_id: "card-1".into(),
+                title: "First finding".into(),
+                class: "bug".into(),
+                location: "src/lib.rs:10".into(),
+                recommended: FindingDisposition::NextPhase,
+                decision: None,
+            },
+            TriageFinding {
+                card_id: "card-2".into(),
+                title: "Second finding".into(),
+                class: "cleanup".into(),
+                location: "src/app.rs:20".into(),
+                recommended: FindingDisposition::Backlog,
+                decision: Some(FindingDisposition::Drop),
+            },
+        ];
+
+        // 1. Gate 1 Approval: open via `g`, lint (`l`), approve (`a`), and inline reject (`x` + text + Enter)
+        assert!(app.handle_key_event(key(KeyCode::Char('g'))).is_empty());
+        assert!(matches!(
+            app.modal,
+            Modal::Gate1Approval {
+                rejecting: false,
+                scroll: 0,
+                ..
+            }
+        ));
+        assert_eq!(
+            app.handle_key_event(key(KeyCode::Char('l'))),
+            vec![AppAction::LifecycleLint]
+        );
+        assert_eq!(
+            app.handle_key_event(key(KeyCode::Char('a'))),
+            vec![AppAction::Gate1Approve]
+        );
+        assert_eq!(app.modal, Modal::None);
+
+        // Reopen Gate 1 and test inline rejection
+        assert!(app.handle_key_event(key(KeyCode::Char('g'))).is_empty());
+        assert!(app.handle_key_event(key(KeyCode::Char('x'))).is_empty());
+        // Empty reject reason must not emit Gate1Reject
+        assert!(app.handle_key_event(key(KeyCode::Enter)).is_empty());
+        for ch in "missing drops".chars() {
+            assert!(app.handle_key_event(key(KeyCode::Char(ch))).is_empty());
+        }
+        assert_eq!(
+            app.handle_key_event(key(KeyCode::Enter)),
+            vec![AppAction::Gate1Reject("missing drops".into())]
+        );
+        assert_eq!(app.modal, Modal::None);
+
+        // 2. Gate 2 Triage: open via `t`, pre-populates from decision/recommended, cycle Space/Right/Left, Enter applies
+        assert!(app.handle_key_event(key(KeyCode::Char('t'))).is_empty());
+        match &app.modal {
+            Modal::Gate2Triage {
+                selected,
+                decisions,
+                ..
+            } => {
+                assert_eq!(*selected, 0);
+                assert_eq!(decisions.len(), 2);
+                assert_eq!(decisions[0].disposition, FindingDisposition::NextPhase);
+                assert_eq!(decisions[1].disposition, FindingDisposition::Drop);
+            }
+            other => panic!("expected Gate2Triage, got {other:?}"),
+        }
+        // Space cycles card-1: NextPhase -> Backlog
+        assert!(app.handle_key_event(key(KeyCode::Char(' '))).is_empty());
+        // Right cycles card-1: Backlog -> Drop
+        assert!(app.handle_key_event(key(KeyCode::Right)).is_empty());
+        // Down selects card-2, Space cycles Drop -> NextPhase
+        assert!(app.handle_key_event(key(KeyCode::Down)).is_empty());
+        assert!(app.handle_key_event(key(KeyCode::Char(' '))).is_empty());
+        assert_eq!(
+            app.handle_key_event(key(KeyCode::Enter)),
+            vec![AppAction::Gate2ApplyTriage(vec![
+                FindingDecision {
+                    card_id: "card-1".into(),
+                    disposition: FindingDisposition::Drop,
+                },
+                FindingDecision {
+                    card_id: "card-2".into(),
+                    disposition: FindingDisposition::NextPhase,
+                },
+            ])]
+        );
+        assert_eq!(app.modal, Modal::None);
+
+        // Empty Gate 2 Triage: Space/Left/Right no-op safely and Enter emits empty Vec
+        app.lifecycle.triage_findings.clear();
+        assert!(app.handle_key_event(key(KeyCode::Char('t'))).is_empty());
+        assert!(app.handle_key_event(key(KeyCode::Char(' '))).is_empty());
+        assert!(app.handle_key_event(key(KeyCode::Left)).is_empty());
+        assert!(app.handle_key_event(key(KeyCode::Right)).is_empty());
+        assert_eq!(
+            app.handle_key_event(key(KeyCode::Enter)),
+            vec![AppAction::Gate2ApplyTriage(Vec::new())]
+        );
+        assert_eq!(app.modal, Modal::None);
+
+        // 3. Lifecycle Status: open via `p`, trigger `b`, `c`, `i`, scroll, close via `Esc`
+        assert!(app.handle_key_event(key(KeyCode::Char('p'))).is_empty());
+        assert_eq!(app.modal, Modal::LifecycleStatus { scroll: 0 });
+        assert_eq!(
+            app.handle_key_event(key(KeyCode::Char('b'))),
+            vec![AppAction::ReviewBlind]
+        );
+        assert_eq!(
+            app.handle_key_event(key(KeyCode::Char('c'))),
+            vec![AppAction::ReviewContract]
+        );
+        assert_eq!(
+            app.handle_key_event(key(KeyCode::Char('i'))),
+            vec![AppAction::ResumePhaseIssue]
+        );
+        assert!(app.handle_key_event(key(KeyCode::Down)).is_empty());
+        assert_eq!(app.modal, Modal::LifecycleStatus { scroll: 1 });
+        assert!(app.handle_key_event(key(KeyCode::Up)).is_empty());
+        assert_eq!(app.modal, Modal::LifecycleStatus { scroll: 0 });
+        assert!(app.handle_key_event(key(KeyCode::Esc)).is_empty());
+        assert_eq!(app.modal, Modal::None);
+
+        // 4. block_edit_while_running blocks mutating actions in all 3 modals when Running
+        app.status = RunStatus::Running;
+        assert!(app.handle_key_event(key(KeyCode::Char('g'))).is_empty());
+        assert!(app.handle_key_event(key(KeyCode::Char('a'))).is_empty());
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some(EDIT_BLOCKED_WHILE_RUNNING)
+        );
+        app.status_message = None;
+        assert!(app.handle_key_event(key(KeyCode::Char('l'))).is_empty());
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some(EDIT_BLOCKED_WHILE_RUNNING)
+        );
+        assert!(app.handle_key_event(key(KeyCode::Esc)).is_empty());
+
+        app.status_message = None;
+        assert!(app.handle_key_event(key(KeyCode::Char('t'))).is_empty());
+        assert!(app.handle_key_event(key(KeyCode::Enter)).is_empty());
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some(EDIT_BLOCKED_WHILE_RUNNING)
+        );
+        assert!(app.handle_key_event(key(KeyCode::Esc)).is_empty());
+
+        app.status_message = None;
+        assert!(app.handle_key_event(key(KeyCode::Char('p'))).is_empty());
+        assert!(app.handle_key_event(key(KeyCode::Char('b'))).is_empty());
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some(EDIT_BLOCKED_WHILE_RUNNING)
+        );
+        app.status_message = None;
+        assert!(app.handle_key_event(key(KeyCode::Char('c'))).is_empty());
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some(EDIT_BLOCKED_WHILE_RUNNING)
+        );
+        app.status_message = None;
+        assert!(app.handle_key_event(key(KeyCode::Char('i'))).is_empty());
+        assert_eq!(
+            app.status_message.as_deref(),
+            Some(EDIT_BLOCKED_WHILE_RUNNING)
+        );
+    }
+
+    #[test]
+    fn lifecycle_modals_mouse_hit_testing() {
+        use orrery_core::lifecycle::TriageFinding;
+
+        let mut app = App::new(
+            PathBuf::from("."),
+            ProjectConfig::default_template("demo"),
+            sample_roles(),
+            sample_agents(),
+        );
+        app.lifecycle.triage_findings = vec![
+            TriageFinding {
+                card_id: "card-1".into(),
+                title: "Card One".into(),
+                class: "bug".into(),
+                location: "src/a.rs:1".into(),
+                recommended: FindingDisposition::NextPhase,
+                decision: None,
+            },
+            TriageFinding {
+                card_id: "card-2".into(),
+                title: "Card Two".into(),
+                class: "debt".into(),
+                location: "src/b.rs:2".into(),
+                recommended: FindingDisposition::Backlog,
+                decision: None,
+            },
+        ];
+
+        let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+        let regions = UiLayoutRegions::compute(area, app.config.stages.len(), 0, 0);
+        let click_at = |app: &mut App, x: u16, y: u16| -> Vec<AppAction> {
+            app.handle_mouse_event(
+                MouseEvent {
+                    kind: MouseEventKind::Down(MouseButton::Left),
+                    column: x,
+                    row: y,
+                    modifiers: KeyModifiers::NONE,
+                },
+                &regions,
+            )
+        };
+
+        // 1. Gate 1 Approval: click [Lint], then click [Approve]
+        assert!(app.handle_key_event(key(KeyCode::Char('g'))).is_empty());
+        let g1_geom = crate::widgets::gate1_geometry(area);
+        let (_, lint_btn) = g1_geom
+            .buttons
+            .iter()
+            .find(|(a, _)| *a == crate::widgets::Gate1Action::Lint)
+            .copied()
+            .expect("[Lint] rect");
+        assert_eq!(
+            click_at(&mut app, lint_btn.x, lint_btn.y),
+            vec![AppAction::LifecycleLint]
+        );
+        let (_, approve_btn) = g1_geom
+            .buttons
+            .iter()
+            .find(|(a, _)| *a == crate::widgets::Gate1Action::Approve)
+            .copied()
+            .expect("[Approve] rect");
+        assert_eq!(
+            click_at(&mut app, approve_btn.x, approve_btn.y),
+            vec![AppAction::Gate1Approve]
+        );
+        assert_eq!(app.modal, Modal::None);
+
+        // 2. Gate 2 Triage: click finding row 1 to select it, click again to cycle Backlog -> Drop, then click [Apply]
+        assert!(app.handle_key_event(key(KeyCode::Char('t'))).is_empty());
+        let g2_geom = match &app.modal {
+            Modal::Gate2Triage {
+                selected,
+                decisions,
+                scroll,
+            } => crate::widgets::gate2_geometry(*selected, decisions, *scroll, area),
+            other => panic!("expected Gate2Triage, got {other:?}"),
+        };
+        let (_, row1_rect) = g2_geom
+            .cards
+            .iter()
+            .find(|(idx, _)| *idx == 1)
+            .copied()
+            .expect("card row 1 rect");
+        assert!(click_at(&mut app, row1_rect.x, row1_rect.y).is_empty());
+        match &app.modal {
+            Modal::Gate2Triage { selected, .. } => assert_eq!(*selected, 1),
+            other => panic!("expected Gate2Triage, got {other:?}"),
+        }
+        assert!(click_at(&mut app, row1_rect.x, row1_rect.y).is_empty());
+        let (_, apply_btn) = g2_geom
+            .buttons
+            .iter()
+            .find(|(a, _)| *a == crate::widgets::Gate2Action::Apply)
+            .copied()
+            .expect("[Apply] rect");
+        assert_eq!(
+            click_at(&mut app, apply_btn.x, apply_btn.y),
+            vec![AppAction::Gate2ApplyTriage(vec![
+                FindingDecision {
+                    card_id: "card-1".into(),
+                    disposition: FindingDisposition::NextPhase,
+                },
+                FindingDecision {
+                    card_id: "card-2".into(),
+                    disposition: FindingDisposition::Drop,
+                },
+            ])]
+        );
+        assert_eq!(app.modal, Modal::None);
+
+        // 3. Lifecycle Status: click [Phase-Issue]
+        assert!(app.handle_key_event(key(KeyCode::Char('p'))).is_empty());
+        let status_geom = crate::widgets::lifecycle_status_geometry(area);
+        let (_, issue_btn) = status_geom
+            .buttons
+            .iter()
+            .find(|(a, _)| *a == crate::widgets::LifecycleStatusAction::PhaseIssue)
+            .copied()
+            .expect("[Phase-Issue] rect");
+        assert_eq!(
+            click_at(&mut app, issue_btn.x, issue_btn.y),
+            vec![AppAction::ResumePhaseIssue]
+        );
     }
 }

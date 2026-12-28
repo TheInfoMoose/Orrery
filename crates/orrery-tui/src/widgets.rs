@@ -4,6 +4,7 @@ use orrery_core::checkpoint::StepStatus;
 use orrery_core::config::{
     AGENT_CLI_GUARDRAIL_NOTE, AgentBackend, CatalogKind, CatalogSource, ExecutionMode, HookEvent,
 };
+use orrery_core::lifecycle::{FindingDecision, FindingDisposition};
 use orrery_core::stream_log::{StreamEvent, StreamEventKind};
 use orrery_core::theme::BUILTIN_THEME_NAME;
 use ratatui::Frame;
@@ -841,6 +842,65 @@ pub(crate) struct CatalogFormGeometry {
     pub buttons: Vec<(CatalogFormAction, Rect)>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Gate1Action {
+    Approve,
+    Reject,
+    Lint,
+    Close,
+}
+
+const GATE1_BUTTONS_SPEC: &[(Gate1Action, &str)] = &[
+    (Gate1Action::Approve, "[Approve]"),
+    (Gate1Action::Reject, "[Reject]"),
+    (Gate1Action::Lint, "[Lint]"),
+    (Gate1Action::Close, "[Close]"),
+];
+
+pub(crate) struct Gate1Geometry {
+    pub modal_rect: Rect,
+    pub buttons: Vec<(Gate1Action, Rect)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Gate2Action {
+    Apply,
+    Cycle,
+    Close,
+}
+
+const GATE2_BUTTONS_SPEC: &[(Gate2Action, &str)] = &[
+    (Gate2Action::Apply, "[Apply]"),
+    (Gate2Action::Cycle, "[Cycle]"),
+    (Gate2Action::Close, "[Close]"),
+];
+
+pub(crate) struct Gate2Geometry {
+    pub modal_rect: Rect,
+    pub cards: Vec<(usize, Rect)>,
+    pub buttons: Vec<(Gate2Action, Rect)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LifecycleStatusAction {
+    ReviewBlind,
+    ReviewContract,
+    PhaseIssue,
+    Close,
+}
+
+const LIFECYCLE_STATUS_BUTTONS_SPEC: &[(LifecycleStatusAction, &str)] = &[
+    (LifecycleStatusAction::ReviewBlind, "[Blind Review]"),
+    (LifecycleStatusAction::ReviewContract, "[Contract]"),
+    (LifecycleStatusAction::PhaseIssue, "[Phase-Issue]"),
+    (LifecycleStatusAction::Close, "[Close]"),
+];
+
+pub(crate) struct LifecycleStatusGeometry {
+    pub modal_rect: Rect,
+    pub buttons: Vec<(LifecycleStatusAction, Rect)>,
+}
+
 fn layout_button_row<T: Copy>(row_rect: Rect, spec: &[(T, &str)]) -> Vec<(T, Rect)> {
     if row_rect.height == 0 || row_rect.width == 0 {
         return Vec::new();
@@ -872,7 +932,7 @@ fn join_button_labels<T>(spec: &[(T, &str)]) -> String {
 /// other modal.
 pub(crate) fn modal_scroll_max(app: &App, area: Rect) -> u16 {
     let modal_rect = centered_modal_rect(area);
-    match app.modal {
+    match &app.modal {
         Modal::Help => tail_scroll(&help_paragraph(&app.theme), modal_rect),
         Modal::Settings => {
             let inner = inner_rect(modal_rect);
@@ -881,6 +941,38 @@ pub(crate) fn modal_scroll_max(app: &App, area: Rect) -> u16 {
                 return 0;
             }
             let paragraph = settings_paragraph(app);
+            let rows = paragraph.line_count(inner.width);
+            u16::try_from(rows.saturating_sub(usize::from(body_h))).unwrap_or(u16::MAX)
+        }
+        Modal::Gate1Approval {
+            reject_input,
+            rejecting,
+            ..
+        } => {
+            let inner = inner_rect(catalog_modal_rect(area));
+            let body_h = inner.height.saturating_sub(1);
+            if inner.width == 0 || body_h == 0 {
+                return 0;
+            }
+            let paragraph = gate1_paragraph(app, reject_input, *rejecting);
+            let rows = paragraph.line_count(inner.width);
+            u16::try_from(rows.saturating_sub(usize::from(body_h))).unwrap_or(u16::MAX)
+        }
+        Modal::Gate2Triage { decisions, .. } => {
+            let inner = inner_rect(catalog_modal_rect(area));
+            let list_h = gate2_list_height(inner);
+            if list_h == 0 {
+                return 0;
+            }
+            u16::try_from(decisions.len().saturating_sub(list_h)).unwrap_or(u16::MAX)
+        }
+        Modal::LifecycleStatus { .. } => {
+            let inner = inner_rect(catalog_modal_rect(area));
+            let body_h = inner.height.saturating_sub(1);
+            if inner.width == 0 || body_h == 0 {
+                return 0;
+            }
+            let paragraph = lifecycle_status_paragraph(app);
             let rows = paragraph.line_count(inner.width);
             u16::try_from(rows.saturating_sub(usize::from(body_h))).unwrap_or(u16::MAX)
         }
@@ -924,7 +1016,11 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
 
     let theme = &app.theme;
     let modal_rect = match &app.modal {
-        Modal::CatalogList(_) | Modal::CatalogForm(_) => catalog_modal_rect(area),
+        Modal::CatalogList(_)
+        | Modal::CatalogForm(_)
+        | Modal::Gate1Approval { .. }
+        | Modal::Gate2Triage { .. }
+        | Modal::LifecycleStatus { .. } => catalog_modal_rect(area),
         _ => centered_modal_rect(area),
     };
     frame.render_widget(Clear, modal_rect);
@@ -1081,6 +1177,23 @@ fn render_modal(frame: &mut Frame, app: &App, area: Rect) {
         }
         Modal::CatalogForm(form) => {
             render_catalog_form_modal(frame, form, modal_rect, theme);
+        }
+        Modal::Gate1Approval {
+            reject_input,
+            rejecting,
+            scroll,
+        } => {
+            render_gate1_modal(frame, app, reject_input, *rejecting, *scroll, modal_rect);
+        }
+        Modal::Gate2Triage {
+            selected,
+            decisions,
+            scroll,
+        } => {
+            render_gate2_modal(frame, app, *selected, decisions, *scroll, modal_rect);
+        }
+        Modal::LifecycleStatus { scroll } => {
+            render_lifecycle_status_modal(frame, app, *scroll, modal_rect);
         }
     }
 }
@@ -1344,6 +1457,10 @@ fn help_paragraph(theme: &Theme) -> Paragraph<'static> {
         )),
         Line::from(Span::styled("Delete          : Unassign agent", primary)),
         Line::from(Span::styled("s               : Settings", primary)),
+        Line::from(Span::styled(
+            "g / t / p       : Gate 1 / Gate 2 triage / Lifecycle status",
+            primary,
+        )),
         Line::from(Span::styled("F5              : Refresh from disk", primary)),
         Line::from(Span::styled(
             "m               : Toggle mouse capture",
@@ -2070,6 +2187,556 @@ fn render_catalog_form_modal(
     }
 }
 
+fn disposition_badge(disposition: FindingDisposition) -> &'static str {
+    match disposition {
+        FindingDisposition::NextPhase => "[next-phase]",
+        FindingDisposition::Backlog => "[backlog]",
+        FindingDisposition::Drop => "[drop]",
+    }
+}
+
+fn disposition_style(theme: &Theme, disposition: FindingDisposition) -> Style {
+    match disposition {
+        FindingDisposition::NextPhase => Style::default()
+            .fg(theme.alert())
+            .bg(theme.panel_bg())
+            .add_modifier(Modifier::BOLD),
+        FindingDisposition::Backlog => Style::default()
+            .fg(theme.bright())
+            .bg(theme.panel_bg())
+            .add_modifier(Modifier::BOLD),
+        FindingDisposition::Drop => Style::default().fg(theme.dim()).bg(theme.panel_bg()),
+    }
+}
+
+pub(crate) fn gate1_geometry(area: Rect) -> Gate1Geometry {
+    let modal_rect = catalog_modal_rect(area);
+    let inner = inner_rect(modal_rect);
+    let buttons = if inner.width > 0 && inner.height > 0 {
+        let footer_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+        layout_button_row(footer_rect, GATE1_BUTTONS_SPEC)
+    } else {
+        Vec::new()
+    };
+    Gate1Geometry {
+        modal_rect,
+        buttons,
+    }
+}
+
+fn gate1_paragraph(app: &App, reject_input: &str, rejecting: bool) -> Paragraph<'static> {
+    let theme = &app.theme;
+    let primary = Style::default().fg(theme.primary()).bg(theme.panel_bg());
+    let bright = Style::default()
+        .fg(theme.bright())
+        .bg(theme.panel_bg())
+        .add_modifier(Modifier::BOLD);
+    let dim = Style::default().fg(theme.dim()).bg(theme.panel_bg());
+    let alert = Style::default()
+        .fg(theme.alert())
+        .bg(theme.panel_bg())
+        .add_modifier(Modifier::BOLD);
+
+    let phase_label = if app.lifecycle.phase_id.trim().is_empty() {
+        "(none)".to_string()
+    } else {
+        sanitize_single_line(&app.lifecycle.phase_id)
+    };
+    let approved_label = if app.lifecycle.gate1_approved {
+        "yes"
+    } else {
+        "no"
+    };
+
+    let mut lines = vec![
+        Line::from(vec![
+            Span::styled("Phase: ", dim),
+            Span::styled(phase_label, bright),
+            Span::styled("  Stage: ", dim),
+            Span::styled(format!("{:?}", app.lifecycle.stage), primary),
+        ]),
+        Line::from(vec![
+            Span::styled("Gate 1 Approved: ", dim),
+            Span::styled(
+                approved_label,
+                if app.lifecycle.gate1_approved {
+                    bright
+                } else {
+                    alert
+                },
+            ),
+        ]),
+    ];
+
+    if let Some(reason) = &app.lifecycle.gate1_rejection {
+        let clean = sanitize_multiline(reason);
+        lines.push(Line::from(Span::styled("Last Rejection:", alert)));
+        for line in clean.lines() {
+            lines.push(Line::from(Span::styled(format!("  {line}"), alert)));
+        }
+    }
+
+    lines.push(Line::from(Span::styled("Drops:", bright)));
+    if app.lifecycle.drops.is_empty() {
+        lines.push(Line::from(Span::styled("  (none)", dim)));
+    } else {
+        for step_drops in &app.lifecycle.drops {
+            lines.push(Line::from(Span::styled(
+                format!("  STEP {}:", sanitize_single_line(&step_drops.step_id)),
+                primary,
+            )));
+            if step_drops.drops.is_empty() {
+                lines.push(Line::from(Span::styled("    - none", dim)));
+            } else {
+                for drop_item in &step_drops.drops {
+                    let clean = sanitize_multiline(drop_item);
+                    for (idx, part) in clean.lines().enumerate() {
+                        let prefix = if idx == 0 { "    - " } else { "      " };
+                        lines.push(Line::from(Span::styled(format!("{prefix}{part}"), primary)));
+                    }
+                }
+            }
+        }
+    }
+
+    if rejecting {
+        lines.push(Line::from(Span::styled("", primary)));
+        lines.push(Line::from(Span::styled(
+            "Reject reason (Enter to submit, Esc to close):",
+            alert,
+        )));
+        lines.push(Line::from(Span::styled(
+            format!("> {}_", sanitize_single_line(reject_input)),
+            bright,
+        )));
+    }
+
+    lines.push(Line::from(Span::styled(
+        "a/Enter: approve | x: reject | l: lint | Up/Down: scroll | Esc: close",
+        dim,
+    )));
+
+    Paragraph::new(lines)
+        .style(primary)
+        .wrap(Wrap { trim: false })
+}
+
+fn render_gate1_modal(
+    frame: &mut Frame,
+    app: &App,
+    reject_input: &str,
+    rejecting: bool,
+    scroll: u16,
+    modal_rect: Rect,
+) {
+    let theme = &app.theme;
+    let block = theme.focused_block().title(" Gate 1 Plan Approval ");
+    let inner = block.inner(modal_rect);
+    frame.render_widget(block, modal_rect);
+
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
+
+    let dim = Style::default().fg(theme.dim()).bg(theme.panel_bg());
+    let body_h = inner.height.saturating_sub(1);
+    if body_h > 0 {
+        let body_rect = Rect::new(inner.x, inner.y, inner.width, body_h);
+        let widget = gate1_paragraph(app, reject_input, rejecting).scroll((scroll, 0));
+        frame.render_widget(widget, body_rect);
+    }
+
+    let footer_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            join_button_labels(GATE1_BUTTONS_SPEC),
+            dim,
+        )))
+        .style(dim),
+        footer_rect,
+    );
+}
+
+pub(crate) fn gate2_list_height(inner: Rect) -> usize {
+    if inner.width == 0 || inner.height < 3 {
+        return 0;
+    }
+    if inner.height >= 6 {
+        usize::from(inner.height - 5)
+    } else {
+        usize::from(inner.height - 2)
+    }
+}
+
+fn gate2_scroll_window(
+    selected: usize,
+    len: usize,
+    scroll: u16,
+    visible_h: usize,
+) -> (usize, usize) {
+    if len == 0 || visible_h == 0 {
+        return (0, 0);
+    }
+    let selected = selected.min(len - 1);
+    let mut scroll = usize::from(scroll).min(len.saturating_sub(visible_h));
+    if selected < scroll {
+        scroll = selected;
+    } else if selected >= scroll + visible_h {
+        scroll = selected + 1 - visible_h;
+    }
+    (selected, scroll)
+}
+
+pub(crate) fn gate2_geometry(
+    selected: usize,
+    decisions: &[FindingDecision],
+    scroll: u16,
+    area: Rect,
+) -> Gate2Geometry {
+    let modal_rect = catalog_modal_rect(area);
+    let inner = inner_rect(modal_rect);
+    if inner.width == 0 || inner.height == 0 {
+        return Gate2Geometry {
+            modal_rect,
+            cards: Vec::new(),
+            buttons: Vec::new(),
+        };
+    }
+
+    let footer_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+    let buttons = layout_button_row(footer_rect, GATE2_BUTTONS_SPEC);
+
+    let mut cards = Vec::new();
+    let list_h = gate2_list_height(inner);
+    if list_h > 0 && !decisions.is_empty() {
+        let (_, scroll_start) = gate2_scroll_window(selected, decisions.len(), scroll, list_h);
+        let list_y = inner.y + 1;
+        for row_offset in 0..list_h {
+            let idx = scroll_start + row_offset;
+            if idx >= decisions.len() {
+                break;
+            }
+            let row_y = list_y.saturating_add(u16::try_from(row_offset).unwrap_or(0));
+            cards.push((idx, Rect::new(inner.x, row_y, inner.width, 1)));
+        }
+    }
+
+    Gate2Geometry {
+        modal_rect,
+        cards,
+        buttons,
+    }
+}
+
+fn render_gate2_modal(
+    frame: &mut Frame,
+    app: &App,
+    selected: usize,
+    decisions: &[FindingDecision],
+    scroll: u16,
+    modal_rect: Rect,
+) {
+    let theme = &app.theme;
+    let block = theme.focused_block().title(" Gate 2 Finding Triage ");
+    let inner = block.inner(modal_rect);
+    frame.render_widget(block, modal_rect);
+
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
+
+    let primary = Style::default().fg(theme.primary()).bg(theme.panel_bg());
+    let bright = Style::default()
+        .fg(theme.bright())
+        .bg(theme.panel_bg())
+        .add_modifier(Modifier::BOLD);
+    let dim = Style::default().fg(theme.dim()).bg(theme.panel_bg());
+    let highlight = theme.highlight().bg(theme.panel_bg());
+
+    if inner.height >= 2 {
+        let phase_label = if app.lifecycle.phase_id.trim().is_empty() {
+            "(none)".to_string()
+        } else {
+            sanitize_single_line(&app.lifecycle.phase_id)
+        };
+        let header_text = format!(
+            "Phase: {phase_label} | Cards: {} | Space/Right: cycle | Enter: apply",
+            decisions.len()
+        );
+        let header_rect = Rect::new(inner.x, inner.y, inner.width, 1);
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                truncate_to_display_width(&header_text, usize::from(inner.width)).to_string(),
+                dim,
+            )))
+            .style(dim),
+            header_rect,
+        );
+    }
+
+    let list_h = gate2_list_height(inner);
+    if list_h > 0 {
+        let list_rect = Rect::new(
+            inner.x,
+            inner.y + 1,
+            inner.width,
+            u16::try_from(list_h).unwrap_or(0),
+        );
+        let (sel_idx, scroll_start) =
+            gate2_scroll_window(selected, decisions.len(), scroll, list_h);
+
+        let mut list_lines = Vec::new();
+        if decisions.is_empty() {
+            list_lines.push(Line::from(Span::styled("  (no triage findings)", dim)));
+        } else {
+            for row_offset in 0..list_h {
+                let idx = scroll_start + row_offset;
+                let Some(decision) = decisions.get(idx) else {
+                    break;
+                };
+                let finding = app
+                    .lifecycle
+                    .triage_findings
+                    .iter()
+                    .find(|f| f.card_id == decision.card_id);
+                let title = finding
+                    .map(|f| sanitize_single_line(&f.title))
+                    .unwrap_or_else(|| sanitize_single_line(&decision.card_id));
+                let card_id = sanitize_single_line(&decision.card_id);
+                let badge = disposition_badge(decision.disposition);
+                let is_sel = idx == sel_idx;
+                let prefix = if is_sel { "> " } else { "  " };
+                let row_style = if is_sel { highlight } else { primary };
+                let badge_style = disposition_style(theme, decision.disposition);
+
+                let prefix_width = display_width(prefix) + display_width(badge) + 1;
+                let rest_max = usize::from(inner.width).saturating_sub(prefix_width);
+                let rest = format!("{card_id}: {title}");
+                let rest_fit = truncate_to_display_width(&rest, rest_max).to_string();
+
+                list_lines.push(Line::from(vec![
+                    Span::styled(prefix, row_style),
+                    Span::styled(badge, badge_style),
+                    Span::styled(" ", row_style),
+                    Span::styled(rest_fit, row_style),
+                ]));
+            }
+        }
+        frame.render_widget(Paragraph::new(list_lines).style(primary), list_rect);
+
+        if inner.height >= 6 {
+            let detail_y = inner.y + 1 + u16::try_from(list_h).unwrap_or(0);
+            let detail_rect = Rect::new(inner.x, detail_y, inner.width, 3);
+            let detail_lines = if let Some(decision) = decisions.get(sel_idx) {
+                let finding = app
+                    .lifecycle
+                    .triage_findings
+                    .iter()
+                    .find(|f| f.card_id == decision.card_id);
+                let card_id = sanitize_single_line(&decision.card_id);
+                let badge = disposition_badge(decision.disposition);
+                let class = finding
+                    .map(|f| sanitize_single_line(&f.class))
+                    .unwrap_or_else(|| "-".to_string());
+                let location = finding
+                    .map(|f| sanitize_single_line(&f.location))
+                    .unwrap_or_else(|| "-".to_string());
+                let title = finding
+                    .map(|f| sanitize_single_line(&f.title))
+                    .unwrap_or_else(|| card_id.clone());
+                vec![
+                    Line::from(vec![
+                        Span::styled("Selected: ", dim),
+                        Span::styled(card_id, bright),
+                        Span::styled(" ", primary),
+                        Span::styled(badge, disposition_style(theme, decision.disposition)),
+                        Span::styled(format!(" ({class})"), dim),
+                    ]),
+                    Line::from(Span::styled(format!("Location: {location}"), dim)),
+                    Line::from(Span::styled(format!("Title: {title}"), primary)),
+                ]
+            } else {
+                vec![Line::from(Span::styled(
+                    "Press Enter to apply empty triage or Esc to close.",
+                    dim,
+                ))]
+            };
+            frame.render_widget(
+                Paragraph::new(detail_lines)
+                    .style(primary)
+                    .wrap(Wrap { trim: false }),
+                detail_rect,
+            );
+        }
+    }
+
+    let footer_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            join_button_labels(GATE2_BUTTONS_SPEC),
+            dim,
+        )))
+        .style(dim),
+        footer_rect,
+    );
+}
+
+pub(crate) fn lifecycle_status_geometry(area: Rect) -> LifecycleStatusGeometry {
+    let modal_rect = catalog_modal_rect(area);
+    let inner = inner_rect(modal_rect);
+    let buttons = if inner.width > 0 && inner.height > 0 {
+        let footer_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+        layout_button_row(footer_rect, LIFECYCLE_STATUS_BUTTONS_SPEC)
+    } else {
+        Vec::new()
+    };
+    LifecycleStatusGeometry {
+        modal_rect,
+        buttons,
+    }
+}
+
+fn lifecycle_status_paragraph(app: &App) -> Paragraph<'static> {
+    let theme = &app.theme;
+    let primary = Style::default().fg(theme.primary()).bg(theme.panel_bg());
+    let bright = Style::default()
+        .fg(theme.bright())
+        .bg(theme.panel_bg())
+        .add_modifier(Modifier::BOLD);
+    let dim = Style::default().fg(theme.dim()).bg(theme.panel_bg());
+    let alert = Style::default()
+        .fg(theme.alert())
+        .bg(theme.panel_bg())
+        .add_modifier(Modifier::BOLD);
+
+    let phase_label = if app.lifecycle.phase_id.trim().is_empty() {
+        "(none)".to_string()
+    } else {
+        sanitize_single_line(&app.lifecycle.phase_id)
+    };
+    let updated_label = if app.lifecycle.updated_at.trim().is_empty() {
+        "(never)".to_string()
+    } else {
+        sanitize_single_line(&app.lifecycle.updated_at)
+    };
+
+    let mut lines = vec![
+        Line::from(vec![
+            Span::styled("Phase: ", dim),
+            Span::styled(phase_label, bright),
+            Span::styled("  Stage: ", dim),
+            Span::styled(format!("{:?}", app.lifecycle.stage), primary),
+        ]),
+        Line::from(vec![
+            Span::styled("Gate 1 Approved: ", dim),
+            Span::styled(
+                if app.lifecycle.gate1_approved {
+                    "yes"
+                } else {
+                    "no"
+                },
+                primary,
+            ),
+            Span::styled("  Triage Cards: ", dim),
+            Span::styled(app.lifecycle.triage_findings.len().to_string(), primary),
+        ]),
+        Line::from(vec![
+            Span::styled("Updated: ", dim),
+            Span::styled(updated_label, dim),
+        ]),
+        Line::from(Span::styled("Blind Seal:", bright)),
+    ];
+
+    if let Some(seal) = &app.lifecycle.blind_seal {
+        let (badge, badge_style) = if seal.verified {
+            ("[VERIFIED]", bright)
+        } else {
+            ("[UNVERIFIED]", alert)
+        };
+        let tracker_digest = if seal.tracker_sha256.trim().is_empty() {
+            "(none)".to_string()
+        } else {
+            sanitize_single_line(&seal.tracker_sha256)
+        };
+        lines.push(Line::from(vec![
+            Span::styled("  Status: ", dim),
+            Span::styled(badge, badge_style),
+        ]));
+        lines.push(Line::from(Span::styled(
+            format!(
+                "  Review File: {}",
+                sanitize_single_line(&seal.review_path.display().to_string())
+            ),
+            primary,
+        )));
+        lines.push(Line::from(Span::styled(
+            format!(
+                "  Seal SHA-256: {}",
+                sanitize_single_line(&seal.seal_sha256)
+            ),
+            primary,
+        )));
+        lines.push(Line::from(Span::styled(
+            format!("  Tracker Digest: {tracker_digest}"),
+            primary,
+        )));
+    } else {
+        lines.push(Line::from(vec![
+            Span::styled("  Status: ", dim),
+            Span::styled("[NONE]", dim),
+        ]));
+        lines.push(Line::from(Span::styled("  Tracker Digest: (none)", dim)));
+    }
+
+    lines.push(Line::from(Span::styled("Last Issue Reason:", bright)));
+    if let Some(reason) = &app.lifecycle.last_issue_reason {
+        let clean = sanitize_multiline(reason);
+        for line in clean.lines() {
+            lines.push(Line::from(Span::styled(format!("  {line}"), alert)));
+        }
+    } else {
+        lines.push(Line::from(Span::styled("  (none)", dim)));
+    }
+
+    lines.push(Line::from(Span::styled(
+        "b: blind review | c: contract | i: phase-issue | Up/Down: scroll | Esc: close",
+        dim,
+    )));
+
+    Paragraph::new(lines)
+        .style(primary)
+        .wrap(Wrap { trim: false })
+}
+
+fn render_lifecycle_status_modal(frame: &mut Frame, app: &App, scroll: u16, modal_rect: Rect) {
+    let theme = &app.theme;
+    let block = theme.focused_block().title(" Lifecycle Status ");
+    let inner = block.inner(modal_rect);
+    frame.render_widget(block, modal_rect);
+
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
+
+    let dim = Style::default().fg(theme.dim()).bg(theme.panel_bg());
+    let body_h = inner.height.saturating_sub(1);
+    if body_h > 0 {
+        let body_rect = Rect::new(inner.x, inner.y, inner.width, body_h);
+        let widget = lifecycle_status_paragraph(app).scroll((scroll, 0));
+        frame.render_widget(widget, body_rect);
+    }
+
+    let footer_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            join_button_labels(LIFECYCLE_STATUS_BUTTONS_SPEC),
+            dim,
+        )))
+        .style(dim),
+        footer_rect,
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -2578,6 +3245,30 @@ mod tests {
                     write_tools: "write_file:path".into(),
                 },
             })),
+            Modal::Gate1Approval {
+                reject_input: "needs drops".into(),
+                rejecting: true,
+                scroll: 0,
+            },
+            Modal::Gate2Triage {
+                selected: 0,
+                decisions: vec![
+                    FindingDecision {
+                        card_id: "card-1".into(),
+                        disposition: FindingDisposition::NextPhase,
+                    },
+                    FindingDecision {
+                        card_id: "card-2".into(),
+                        disposition: FindingDisposition::Backlog,
+                    },
+                    FindingDecision {
+                        card_id: "card-3".into(),
+                        disposition: FindingDisposition::Drop,
+                    },
+                ],
+                scroll: 0,
+            },
+            Modal::LifecycleStatus { scroll: 0 },
         ];
 
         for focus in [
@@ -3868,5 +4559,170 @@ mod tests {
             Modal::CatalogForm(form) => assert_eq!(form.focused_field, 0),
             other => panic!("expected Modal::CatalogForm, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn lifecycle_modals_render_at_80x24_with_long_text_and_ansi_sanitization() {
+        use orrery_core::lifecycle::{BlindSealRecord, LifecycleStage, StepDrops, TriageFinding};
+
+        let assert_no_control_chars = |buf: &Buffer, label: &str| {
+            for y in 0..buf.area.height {
+                for x in 0..buf.area.width {
+                    for ch in buf[(x, y)].symbol().chars() {
+                        assert!(
+                            !ch.is_control(),
+                            "{label}: raw control char {ch:?} at ({x}, {y})"
+                        );
+                    }
+                }
+            }
+        };
+
+        let mut app = test_app();
+        app.lifecycle.phase_id = "AK\x1b[31m-phase".into();
+        app.lifecycle.stage = LifecycleStage::Gate1AwaitingApproval;
+        app.lifecycle.drops = vec![StepDrops {
+            step_id: "254".into(),
+            drops: vec![format!(
+                "\x1b[31mDROP_START\x1b[0m {} DROP_END\x07",
+                "x".repeat(80)
+            )],
+        }];
+        app.lifecycle.triage_findings = vec![
+            TriageFinding {
+                card_id: "card-1".into(),
+                title: format!("\x1b[32mLong finding alpha {}\x1b[0m", "a".repeat(90)),
+                class: "bug".into(),
+                location: "crates/orrery-tui/src/app.rs:10".into(),
+                recommended: FindingDisposition::NextPhase,
+                decision: None,
+            },
+            TriageFinding {
+                card_id: "card-2".into(),
+                title: format!("Long finding beta {}", "b".repeat(90)),
+                class: "debt".into(),
+                location: "crates/orrery-tui/src/widgets.rs:20".into(),
+                recommended: FindingDisposition::Backlog,
+                decision: None,
+            },
+            TriageFinding {
+                card_id: "card-3".into(),
+                title: format!("Long finding gamma {}", "c".repeat(90)),
+                class: "note".into(),
+                location: "docs/tui.md:30".into(),
+                recommended: FindingDisposition::Drop,
+                decision: None,
+            },
+        ];
+        app.lifecycle.blind_seal = Some(BlindSealRecord {
+            review_path: PathBuf::from(".phased/reviews/phase-AK.md"),
+            seal_sha256: "deadbeef0123456789abcdef0123456789abcdef0123456789abcdef01234567".into(),
+            tracker_sha256: "cafebabe0123456789abcdef".into(),
+            sealed_at: "2026-12-28T20:00:00Z".into(),
+            verified: true,
+        });
+        app.lifecycle.last_issue_reason = Some("step 2 deferred: \x1b[31mboom\x07\x1b[0m".into());
+
+        let area = Rect::new(0, 0, 80, 24);
+        let modal_rect = catalog_modal_rect(area);
+        assert_eq!((modal_rect.width, modal_rect.height), (68, 18));
+
+        // 1. Gate 1 Approval modal
+        app.modal = Modal::Gate1Approval {
+            reject_input: String::new(),
+            rejecting: false,
+            scroll: 0,
+        };
+        let (buf1, _) = draw_app(&app, area.width, area.height);
+        assert_no_control_chars(&buf1, "Gate1Approval");
+        let text1 = rect_text(&buf1, modal_rect);
+        assert!(
+            text1.contains("Gate 1 Plan Approval"),
+            "missing title:\n{text1}"
+        );
+        assert!(
+            text1.contains("DROP_START"),
+            "missing sanitized drop:\n{text1}"
+        );
+        assert!(text1.contains("[Approve]"), "missing [Approve]:\n{text1}");
+        assert!(text1.contains("[Lint]"), "missing [Lint]:\n{text1}");
+        assert!(text1.contains("[Close]"), "missing [Close]:\n{text1}");
+
+        // 2. Gate 2 Triage modal
+        app.modal = Modal::Gate2Triage {
+            selected: 0,
+            decisions: vec![
+                FindingDecision {
+                    card_id: "card-1".into(),
+                    disposition: FindingDisposition::NextPhase,
+                },
+                FindingDecision {
+                    card_id: "card-2".into(),
+                    disposition: FindingDisposition::Backlog,
+                },
+                FindingDecision {
+                    card_id: "card-3".into(),
+                    disposition: FindingDisposition::Drop,
+                },
+            ],
+            scroll: 0,
+        };
+        let (buf2, _) = draw_app(&app, area.width, area.height);
+        assert_no_control_chars(&buf2, "Gate2Triage");
+        let text2 = rect_text(&buf2, modal_rect);
+        assert!(
+            text2.contains("Gate 2 Finding Triage"),
+            "missing title:\n{text2}"
+        );
+        assert!(
+            text2.contains("[next-phase]"),
+            "missing [next-phase]:\n{text2}"
+        );
+        assert!(text2.contains("[backlog]"), "missing [backlog]:\n{text2}");
+        assert!(text2.contains("[drop]"), "missing [drop]:\n{text2}");
+        assert!(text2.contains("[Apply]"), "missing [Apply]:\n{text2}");
+        assert!(text2.contains("[Cycle]"), "missing [Cycle]:\n{text2}");
+        assert!(text2.contains("[Close]"), "missing [Close]:\n{text2}");
+
+        // 3. Lifecycle Status modal (VERIFIED)
+        app.modal = Modal::LifecycleStatus { scroll: 0 };
+        let (buf3, _) = draw_app(&app, area.width, area.height);
+        assert_no_control_chars(&buf3, "LifecycleStatus(verified)");
+        let text3 = rect_text(&buf3, modal_rect);
+        assert!(
+            text3.contains("Lifecycle Status"),
+            "missing title:\n{text3}"
+        );
+        assert!(text3.contains("[VERIFIED]"), "missing [VERIFIED]:\n{text3}");
+        assert!(
+            text3.contains("deadbeef01234567"),
+            "missing seal_sha256:\n{text3}"
+        );
+        assert!(
+            text3.contains("boom"),
+            "missing sanitized issue reason:\n{text3}"
+        );
+        assert!(
+            text3.contains("[Blind Review]"),
+            "missing [Blind Review]:\n{text3}"
+        );
+        assert!(text3.contains("[Contract]"), "missing [Contract]:\n{text3}");
+        assert!(
+            text3.contains("[Phase-Issue]"),
+            "missing [Phase-Issue]:\n{text3}"
+        );
+        assert!(text3.contains("[Close]"), "missing [Close]:\n{text3}");
+
+        // 4. Lifecycle Status modal (UNVERIFIED)
+        if let Some(seal) = &mut app.lifecycle.blind_seal {
+            seal.verified = false;
+        }
+        let (buf4, _) = draw_app(&app, area.width, area.height);
+        assert_no_control_chars(&buf4, "LifecycleStatus(unverified)");
+        let text4 = rect_text(&buf4, modal_rect);
+        assert!(
+            text4.contains("[UNVERIFIED]"),
+            "missing [UNVERIFIED]:\n{text4}"
+        );
     }
 }
