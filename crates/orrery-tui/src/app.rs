@@ -6154,4 +6154,53 @@ mod tests {
             Some(EDIT_BLOCKED_WHILE_RUNNING)
         );
     }
+
+    #[test]
+    fn agent_form_edit_preserves_existing_cargo_cache_dir() {
+        let cache_dir = PathBuf::from("/tmp/orrery-test-cache");
+        let cached_agent = AgentConfig {
+            agent_id: "cli-cached".into(),
+            display_name: "CLI Cached".into(),
+            backend: AgentBackend::AgentCli {
+                image: "registry.example.com/worker:1.0".into(),
+                command: vec!["runner".into(), "--prompt".into(), "step".into()],
+                workspace_mount: WorkspaceMount::ReadWrite,
+                memory_limit_mb: 4096,
+                timeout_secs: 1800,
+                keychain_service: Some("orrery".into()),
+                keychain_account: Some("cli-cached".into()),
+                secret_env: Some("WORKER_TOKEN".into()),
+                cargo_cache_dir: Some(cache_dir.clone()),
+            },
+        };
+        let mut app = App::new(
+            PathBuf::from("."),
+            ProjectConfig::default_template("demo"),
+            sample_roles(),
+            vec![cached_agent.clone()],
+        );
+
+        app.modal = Modal::Settings;
+        assert!(app.handle_key_event(key(KeyCode::Char('a'))).is_empty());
+        assert!(app.handle_key_event(key(KeyCode::Char('e'))).is_empty());
+        assert!(matches!(
+            &app.modal,
+            Modal::CatalogForm(form)
+                if form.editing_id.as_deref() == Some("cli-cached")
+                    && matches!(form.kind, CatalogFormKind::Agent { .. })
+        ));
+
+        let actions = app.handle_key_event(key(KeyCode::Enter));
+        assert_eq!(actions, vec![AppAction::SaveAgent(cached_agent)]);
+        assert!(matches!(
+            &actions[0],
+            AppAction::SaveAgent(AgentConfig {
+                backend: AgentBackend::AgentCli {
+                    cargo_cache_dir,
+                    ..
+                },
+                ..
+            }) if cargo_cache_dir == &Some(cache_dir)
+        ));
+    }
 }

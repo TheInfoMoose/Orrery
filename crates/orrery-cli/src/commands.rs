@@ -7574,4 +7574,157 @@ mod tests {
         assert_eq!(code, 0);
         assert_eq!(store.load_project().expect("load project").theme, None);
     }
+
+    #[tokio::test]
+    async fn agent_add_cli_persists_and_formats_cargo_cache_dir() {
+        let dir = TempDir::new().expect("tempdir");
+        let (mut ctx, out, _err) = test_ctx();
+        ctx.config_home = Some(dir.path().join("xdg-config"));
+
+        dispatch(
+            Command::Init {
+                path: None,
+                name: Some("cargo-cache-proj".to_string()),
+                profile: None,
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .await
+        .expect("init");
+        out.clear();
+
+        let cache_dir = dir.path().join("cargo-cache");
+        let expected_field = format!("cargo_cache_dir={}", cache_dir.display());
+
+        let code = dispatch_agent(
+            AgentCmd::AddCli {
+                id: "cli-cached".to_string(),
+                name: "CLI Cached".to_string(),
+                image: "registry.example.com/agents/cli:1.0.0".to_string(),
+                command: vec!["agent-cli".to_string()],
+                mount: MountArg::Rw,
+                memory_mb: 2048,
+                timeout: 600,
+                secret_env: None,
+                keychain_service: None,
+                keychain_account: None,
+                cargo_cache_dir: Some(cache_dir.clone()),
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .expect("add-cli with cargo_cache_dir");
+        assert_eq!(code, 0);
+
+        let store = ConfigStore::new(dir.path(), ctx.config_home.clone()).expect("store");
+        let agents = store.load_agents().expect("load_agents");
+        let cached_agent = agents
+            .iter()
+            .find(|a| a.agent_id == "cli-cached")
+            .expect("saved cli-cached agent");
+        match &cached_agent.backend {
+            AgentBackend::AgentCli {
+                cargo_cache_dir, ..
+            } => assert_eq!(cargo_cache_dir.as_ref(), Some(&cache_dir)),
+            other => panic!("expected AgentCli backend, got {other:?}"),
+        }
+
+        out.clear();
+        let code = dispatch_agent(AgentCmd::List { json: false }, dir.path(), &mut ctx)
+            .expect("agent list");
+        assert_eq!(code, 0);
+        let listed = out.as_string();
+        assert!(
+            listed.contains(&expected_field),
+            "list output missing {expected_field}: {listed}"
+        );
+
+        out.clear();
+        let code = dispatch_agent(
+            AgentCmd::Show {
+                id: "cli-cached".to_string(),
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .expect("agent show cli-cached");
+        assert_eq!(code, 0);
+        let shown = out.as_string();
+        assert!(
+            shown.contains(&expected_field),
+            "show output missing {expected_field}: {shown}"
+        );
+
+        out.clear();
+        let code = dispatch_agent(
+            AgentCmd::AddCli {
+                id: "cli-plain".to_string(),
+                name: "CLI Plain".to_string(),
+                image: "registry.example.com/agents/cli:1.0.0".to_string(),
+                command: vec!["agent-cli".to_string()],
+                mount: MountArg::Ro,
+                memory_mb: 2048,
+                timeout: 600,
+                secret_env: None,
+                keychain_service: None,
+                keychain_account: None,
+                cargo_cache_dir: None,
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .expect("add-cli without cargo_cache_dir");
+        assert_eq!(code, 0);
+
+        let agents = store.load_agents().expect("load_agents");
+        let plain_agent = agents
+            .iter()
+            .find(|a| a.agent_id == "cli-plain")
+            .expect("saved cli-plain agent");
+        match &plain_agent.backend {
+            AgentBackend::AgentCli {
+                cargo_cache_dir, ..
+            } => assert_eq!(*cargo_cache_dir, None),
+            other => panic!("expected AgentCli backend, got {other:?}"),
+        }
+
+        out.clear();
+        let code = dispatch_agent(AgentCmd::List { json: false }, dir.path(), &mut ctx)
+            .expect("agent list both");
+        assert_eq!(code, 0);
+        let listed = out.as_string();
+        let cached_line = listed
+            .lines()
+            .find(|line| line.starts_with("cli-cached:"))
+            .expect("cli-cached line in list output");
+        assert!(
+            cached_line.contains(&expected_field),
+            "cli-cached list line missing {expected_field}: {cached_line}"
+        );
+        let plain_line = listed
+            .lines()
+            .find(|line| line.starts_with("cli-plain:"))
+            .expect("cli-plain line in list output");
+        assert!(
+            !plain_line.contains("cargo_cache_dir="),
+            "cli-plain list line should omit cargo_cache_dir=: {plain_line}"
+        );
+
+        out.clear();
+        let code = dispatch_agent(
+            AgentCmd::Show {
+                id: "cli-plain".to_string(),
+            },
+            dir.path(),
+            &mut ctx,
+        )
+        .expect("agent show cli-plain");
+        assert_eq!(code, 0);
+        let shown = out.as_string();
+        assert!(
+            !shown.contains("cargo_cache_dir="),
+            "cli-plain show output should omit cargo_cache_dir=: {shown}"
+        );
+    }
 }
