@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0181"
 type = "task"
 title = "Harden cargo_cache_dir path validation (reject /run, /home, /home/<user>, bare /tmp, :, control chars) and symlink-safe runtime preparation/mount in CliContainerDriver::run_turn + core unit tests (BUG-0098, BUG-0099, BUG-0100, TASK-0179)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_core"
 created_at = "2026-12-28T05:16:16Z"
-updated_at = "2026-12-28T05:16:16Z"
+updated_at = "2026-12-28T05:21:54Z"
 source_ref = "STEP 244"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 4
 iteration_count = 1
+last_timer_session = "TASK-0181@2026-12-28T05:17:53Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-28"
+commit = "bda6d93"
+summary = "STEP 244: Harden `cargo_cache_dir` Path Validation & Symlink-Safe Runtime Mount Preparation (phased check PASS)"
