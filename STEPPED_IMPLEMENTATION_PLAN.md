@@ -10,9 +10,11 @@ Restructured 2026-11-13 to the Nebulous plan format (roadmap tables, one-line ga
 
 **Workflow:** phased
 
+**Nebulous stage:** `post_production` (pending operator-approved transition from `pre_production` at Phase AJ3 staging; `v0.1.0` tagged at `e5f035e`)
+
 **Base gate:** `cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked`
 
-**Regression catches:** Every phase's `phase-plan` must include named regression tests for each fixed defect and explicit `Must still work` invariants. Starting at the end of Phase Z (`BUG-0030` + `TASK-0087`), CI and phase-end checks enforce `cargo deny --locked check`, `cargo check -p orrery-core --all-targets --features live-backends --locked`, `cargo llvm-cov --workspace --locked --fail-under-lines 80`, and `cargo build --release --workspace --locked`. Permanent invariants: `tui_action_parity` (CLI/TUI parity), `acceptance_fixture_counts_plan_steps`, §9.20.5 `User`-step continuation, and (from Phase AJ) an automated documentation check blocking promotional phrasing and stylistic theme labels.
+**Regression catches:** Every phase's `phase-plan` must include named regression tests for each fixed defect and explicit `Must still work` invariants. Starting at the end of Phase Z (`BUG-0030` + `TASK-0087`), CI and phase-end checks enforce `cargo deny --locked check`, `cargo check -p orrery-core --all-targets --features live-backends --locked`, `cargo llvm-cov --workspace --locked --fail-under-lines 80`, and `cargo build --release --workspace --locked` (with weekly scheduled `cargo deny` audits starting in Phase AJ3). Permanent invariants: `tui_action_parity` (CLI/TUI parity), `acceptance_fixture_counts_plan_steps`, §9.20.5 `User`-step continuation, and (from Phase AJ, expanded to `docs/*.md` in Phase AJ3) an automated documentation check blocking promotional phrasing and stylistic theme labels.
 
 **Forbidden paths:** `ORRERY_TECHNICAL_SPECIFICATION.md:STEPPED_IMPLEMENTATION_PLAN.pre-2026-11-13.md:Orrery_Initial.md`
 
@@ -302,6 +304,12 @@ Outlines only (goal, done criteria, and step titles). Full contract step blocks 
 - Add user-customizable RON theme files (color palette, border style, and header chrome; global `~/.config/orrery/themes/` + project `.orrery/themes/` layering with built-in amber fallback; CLI + TUI Settings selection) in Phase AH, and TUI catalog editing (`FEAT-0001`) in Phase AI.
 - Remove promotional phrasing and stylistic theme labels across `Orrery_Initial.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`, and `README.md` (`Orrery_Initial.md` cleaned at project-plan; `README.md`, spec drift, phased-run amendment path `TASK-0084`, and an automated doc-wording regression catch completed in Phase AJ).
 
+**Roadmap decisions (2026-12-27, pending approval):**
+- Insert a focused maintenance phase (**Phase AJ3**) before Phase AK to add weekly scheduled CI security audits, reconcile Rust toolchain/MSRV and dependency/RustSec compliance (`dependency-policy.md`, `rust-development.md`), and restructure documentation into a concise `README.md` + categorized `docs/` guides (`documentation-policy.md`).
+- Transition Nebulous lifecycle stage `pre_production -> post_production` at Phase AJ3 staging (reconciling tagged `v0.1.0` maturity), then transition `post_production -> production` when opening Phase AK (`v0.2.0` feature cycle).
+- Re-evaluate `rmcp` (currently `3.9.0` vs latest `3.17.x`) and all direct dependencies against latest stable releases and verify whether `RUSTSEC-2026-0543` (`chrono`) can be eliminated or requires renewed operator approval.
+- Keep `Phase AK` label unchanged so existing `.rocket/` and `FEAT-0008..0010` references remain intact.
+
 #### Phase Z — P0 Release Blockers, Packaging & CI Regression Gates
 - **Goal:** Resolve every P0 release blocker from `docs/codebase-audit-report.md` and immediately activate full CI regression gates (`TASK-0087`) so Phases AA–AJ run under continuous advisory, coverage, `live-backends`, and release-build protection.
 - **Advances:** `BUG-0030`, `BUG-0031`, `BUG-0032`, `BUG-0033`, `TASK-0085`, `TASK-0086`, `TASK-0087`.
@@ -432,8 +440,28 @@ Outlines only (goal, done criteria, and step titles). Full contract step blocks 
   - Clean `README.md` wording, document RON themes / TUI catalog editing / §9.20.5 / CI / phased amendments, and add automated doc-wording regression check (`TASK-0090`)
   - Reconcile `ORRERY_TECHNICAL_SPECIFICATION.md` drift and `.tracker/project.toml` metadata (Hydrogen/Claude planning pass at Phase AJ, `TASK-0090`)
 
+#### Phase AJ3 — Weekly CI Security Audits, RustSec/Toolchain Hygiene & Documentation Restructuring
+- **Goal:** Add weekly scheduled security audits and manual dispatch to GitHub Actions CI, align Rust toolchain/MSRV and workspace dependencies with current RustSec/dependency policies, and restructure `README.md` + `docs/` to meet all `documentation-policy.md` criteria.
+- **Target Nebulous stage:** `post_production` (**Stage transition:** `pre_production -> post_production` at Phase AJ3 staging, reconciling tagged `v0.1.0` release maturity and clearing stale completed `pre_production` items).
+- **Model tier:** Routine (`Neon High` for planning/review; `Neon Medium` for `/goal` execution steps).
+- **Advances:** `TASK-0177` (plus new Phase AJ3 CI/RustSec/docs items staged at `phase-plan`).
+- **Done when:**
+  - `.github/workflows/ci.yml` includes a weekly `schedule:` trigger (`0 6 * * 1` UTC) and `workflow_dispatch:` so `cargo deny --locked check` runs weekly against the live RustSec advisory DB even without pushes, while preserving all existing push/PR gates (`fmt`, `clippy`, `test`, `deny`, `live-backends`, `llvm-cov` 80%, `--release`).
+  - `Cargo.toml` (`rust-version`), `rust-toolchain.toml`, `.github/workflows/ci.yml`, and `README.md` are reconciled to the operator-approved Rust toolchain/MSRV target (`1.101.0` recommended; no stale `1.99.1` drift).
+  - All direct workspace dependencies in `Cargo.toml` are audited and updated to latest stable releases (`dependency-policy.md` §1); `rmcp` is upgraded and `cargo tree -i chrono` verifies whether `RUSTSEC-2026-0543` is removed from `deny.toml` or re-documented for explicit operator approval (`dependency-policy.md` §3–4).
+  - `README.md` is refactored into a concise entry point with a relative-link navigation index to single-scope `docs/` guides (`docs/cli-and-config.md`, `docs/tui.md`, `docs/themes.md`, `docs/security-and-testing.md`), with explicit starting points, step transitions and expected end states, separate validation steps, one execution unit per code block, and `$PATH` installation instructions for `orrery`.
+  - `docs_use_plain_technical_wording` in `crates/orrery-core/src/plan.rs` covers all `docs/*.md` files and tests the word-boundary guard (`TASK-0177`); `.rocket/components/docs.toml` (and `CLAUDE.md` workflow notes) are synchronized.
+- **Regression catches:** `docs_use_plain_technical_wording` scans `README.md`, `docs/*.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`, and `Orrery_Initial.md` with word-boundary guard assertions; full CI gate (`fmt`, `clippy`, `test`, `cargo deny --locked check`, `live-backends`, `llvm-cov >= 80%`, `--release`), `acceptance_fixture_counts_plan_steps`, and `tui_action_parity` remain green.
+- **Step titles:**
+  - Audit and update workspace dependencies (`rmcp`, direct crates) and Rust toolchain/MSRV (`Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `deny.toml`) for RustSec and latest-stable compliance
+  - Add weekly `schedule:` and `workflow_dispatch:` security audit triggers and toolchain alignment in `.github/workflows/ci.yml`
+  - Refactor `README.md` into a concise entry point with navigation index and categorized `docs/` guides (`docs/cli-and-config.md`, `docs/tui.md`, `docs/themes.md`, `docs/security-and-testing.md`) per `documentation-policy.md`
+  - Expand `docs_use_plain_technical_wording` in `crates/orrery-core/src/plan.rs` to cover `docs/*.md` + word-boundary guard (`TASK-0177`), and sync `.rocket/components/docs.toml` and `CLAUDE.md`
+
 #### Phase AK — Native Phased Lifecycle Orchestration
 - **Goal:** Integrate the end-to-end phased development lifecycle (`project-plan`, `phase-plan`, HITL Gate 1, step execution, `phase-issue`, segregated blind/contract `phase-review`, and HITL Gate 2 triage) natively into `orrery-core`, `orrery-tui`, and `orrery-cli`, replacing external wrapper orchestration while preserving `.orrery/phase.toml`, `.tracker/`, and `.rocket/` compatibility.
+- **Target Nebulous stage:** `production` (**Stage transitions:** `post_production -> production` at Phase AK staging to open the `v0.2.0` minor feature cycle; `production -> post_production` after Phase AK review and `v0.2.0` release tag).
+- **Model tier:** Complex / cross-subsystem (`Neon High` baseline; candidate for `Carbon` escalation on lifecycle state-machine and blind-seal steps).
 - **Done when:** `orrery-core` implements the Argon 6-tag contract linter (`STEP_ID`, `SCOPE_LOCK`, `PRE_GATE`, `MUTATION_SPEC`, `POST_GATE`, `HALT_INVARIANT`, non-empty `Drops:`), `rktb audit --strict` pre-staging checks, AGY role-tier validation (`gemini-4-neon-high` baseline for planning, review, and issue roles; `gemini-4-carbon-medium`/`gemini-4-carbon-high` for complex steps or escalations; rejecting weaker models on plan/review roles unless overridden), deterministic staging (`neb plan import --write` -> `scripts/phased-step.sh new-phase` -> `orrery ingest`), exit-code disambiguation (`AwaitingOperator` vs `DeferLimitReached` vs `Deferred`), two-process `ReviewBlind` + `ReviewContract` execution with `seal_sha256` verification above `<!-- SEALED: Independent pass locked -->`, and pre-Gate-2 `.tracker/` mutation checks; `orrery-tui` adds interactive Gate 1 plan approval, Gate 2 Finding Triage Cards (`[next-phase | backlog | drop]`), blind-seal status, and `phase-issue` resume controls; `orrery-cli` exposes parity subcommands for linting, staging, blind-sealed review, and HITL triage.
 - **Regression catches:** Automated tests verify malformed Argon contracts fail before staging, weak models on plan/review roles are rejected unless explicitly overridden, blind-seal hash tampering or pre-Gate-2 `.tracker/` mutations abort `ReviewContract`, exit `3`/`4` status disambiguation routes deferred stops to a fresh `gemini-4-neon-high` `phase-issue` session, `tui_action_parity` covers all new Gate 1/Gate 2 TUI actions, and `acceptance_fixture_counts_plan_steps` plus the Phase AJ doc-wording check remain green.
 - **Step titles:**
