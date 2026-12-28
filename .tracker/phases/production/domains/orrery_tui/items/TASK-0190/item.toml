@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0190"
 type = "task"
 title = "Add App lifecycle state, 7 lifecycle AppAction variants, EngineController bridge wiring/edit-lock/disk_stamp/phase-issue routing, and CLI tui_action_parity (FEAT-0010, FEAT-0008)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_tui"
 created_at = "2026-12-28T19:37:53Z"
-updated_at = "2026-12-28T19:37:53Z"
+updated_at = "2026-12-28T20:10:03Z"
 source_ref = "STEP 253"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 4
 iteration_count = 1
+last_timer_session = "TASK-0190@2026-12-28T20:05:49Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-28"
+commit = "cdcb2a2"
+summary = "STEP 253: Add TUI Lifecycle State, `AppAction` Variants, Bridge Wiring & CLI `tui_action_parity` (`FEAT-0010`, `FEAT-0008`) (phased check PASS)"
