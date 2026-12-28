@@ -5268,9 +5268,14 @@ max_context_tokens = 4096
                 .lock()
                 .expect("lock calls")
                 .push((program.to_string(), args.to_vec()));
+            let stdout = if program == "neb" && args.iter().any(|a| a == "bug") {
+                r#"{"id":"BUG-0001"}"#.to_string()
+            } else {
+                String::new()
+            };
             Ok(orrery_core::lifecycle::CommandOutput {
                 status_code: 0,
-                stdout: String::new(),
+                stdout,
                 stderr: String::new(),
             })
         }
@@ -5581,6 +5586,7 @@ max_context_tokens = 4096
             phase_id: "AK".to_string(),
             stage: LifecycleStage::Gate1AwaitingApproval,
             gate1_approved: false,
+            gate1_plan_sha256: None,
             gate1_rejection: None,
             drops: Vec::new(),
             blind_seal: None,

@@ -221,6 +221,8 @@ pub struct LifecycleState {
     #[serde(default)]
     pub gate1_approved: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate1_plan_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate1_rejection: Option<String>,
     #[serde(default)]
     pub drops: Vec<StepDrops>,
@@ -1438,13 +1440,79 @@ fn validate_lint_and_audit(lint: &LintReport, audit: &RktbAuditReport) -> Result
     Ok(())
 }
 
+fn relativize_plan_path(repo_root: &Path, plan_path: &Path) -> Result<String> {
+    let canonical_root = fs::canonicalize(repo_root).map_err(|source| Error::Io {
+        path: repo_root.to_path_buf(),
+        source,
+    })?;
+
+    let rel_path: PathBuf = if plan_path.is_relative() {
+        crate::config::validate_safe_relative_path(plan_path, "lifecycle.plan_path")?;
+        let joined = repo_root.join(plan_path);
+        let canonical_plan = fs::canonicalize(&joined).map_err(|source| Error::Io {
+            path: joined,
+            source,
+        })?;
+        if !canonical_plan.starts_with(&canonical_root) {
+            return Err(Error::PathTraversal {
+                path: plan_path.to_path_buf(),
+            });
+        }
+        plan_path.to_path_buf()
+    } else {
+        let canonical_plan = fs::canonicalize(plan_path).map_err(|source| Error::Io {
+            path: plan_path.to_path_buf(),
+            source,
+        })?;
+        if !canonical_plan.starts_with(&canonical_root) {
+            return Err(Error::PathTraversal {
+                path: plan_path.to_path_buf(),
+            });
+        }
+        let stripped = canonical_plan
+            .strip_prefix(&canonical_root)
+            .or_else(|_| plan_path.strip_prefix(repo_root))
+            .map_err(|_| Error::PathTraversal {
+                path: plan_path.to_path_buf(),
+            })?;
+        crate::config::validate_safe_relative_path(stripped, "lifecycle.plan_path")?;
+        stripped.to_path_buf()
+    };
+
+    let parts: Vec<String> = rel_path
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    if parts.is_empty() {
+        return Err(Error::Validation {
+            field: "lifecycle.plan_path".into(),
+            message: "lifecycle.plan_path must name a file inside the project".into(),
+        });
+    }
+    Ok(parts.join("/"))
+}
+
 pub fn prepare_gate1(
     repo_root: &Path,
     orrery_dir: &Path,
     plan_path: &Path,
     runner: &dyn CommandRunner,
 ) -> Result<(LintReport, RktbAuditReport, LifecycleState)> {
-    let lint = lint_plan_contract(repo_root, plan_path)?;
+    let resolved_plan = if plan_path.is_relative() {
+        repo_root.join(plan_path)
+    } else {
+        plan_path.to_path_buf()
+    };
+    let plan_bytes = fs::read(&resolved_plan).map_err(|source| Error::Io {
+        path: resolved_plan.clone(),
+        source,
+    })?;
+    let plan_sha256 = sha256_hex(&plan_bytes);
+
+    let lint = lint_plan_contract(repo_root, &resolved_plan)?;
     let audit = run_rktb_audit(repo_root, runner)?;
     validate_lint_and_audit(&lint, &audit)?;
 
@@ -1453,6 +1521,7 @@ pub fn prepare_gate1(
     state.drops = lint.drops.clone();
     state.stage = LifecycleStage::Gate1AwaitingApproval;
     state.gate1_approved = false;
+    state.gate1_plan_sha256 = Some(plan_sha256);
     state.gate1_rejection = None;
     state.updated_at = now_rfc3339();
     save_lifecycle_state(orrery_dir, &state)?;
@@ -1487,6 +1556,7 @@ pub fn reject_gate1(orrery_dir: &Path, reason: &str) -> Result<LifecycleState> {
     }
     let mut state = load_lifecycle_state(orrery_dir)?;
     state.gate1_approved = false;
+    state.gate1_plan_sha256 = None;
     state.gate1_rejection = Some(trimmed.to_string());
     state.stage = LifecycleStage::PlanDrafted;
     state.updated_at = now_rfc3339();
@@ -1502,6 +1572,15 @@ pub fn stage_phase(
     runner: &dyn CommandRunner,
 ) -> Result<StageReport> {
     let mut state = load_lifecycle_state(orrery_dir)?;
+    if state.stage != LifecycleStage::Gate1AwaitingApproval {
+        return Err(Error::Validation {
+            field: "lifecycle.stage".into(),
+            message: format!(
+                "cannot stage phase in stage {:?}; expected Gate1AwaitingApproval",
+                state.stage
+            ),
+        });
+    }
     if !state.gate1_approved {
         return Err(Error::Validation {
             field: "lifecycle.gate1_approved".into(),
@@ -1509,13 +1588,30 @@ pub fn stage_phase(
         });
     }
 
-    let lint = lint_plan_contract(repo_root, plan_path)?;
+    let resolved_plan = if plan_path.is_relative() {
+        repo_root.join(plan_path)
+    } else {
+        plan_path.to_path_buf()
+    };
+    let plan_bytes = fs::read(&resolved_plan).map_err(|source| Error::Io {
+        path: resolved_plan.clone(),
+        source,
+    })?;
+    let current_sha = sha256_hex(&plan_bytes);
+    if state.gate1_plan_sha256.as_deref() != Some(current_sha.as_str()) {
+        return Err(Error::Validation {
+            field: "lifecycle.gate1_plan_sha256".into(),
+            message: "plan file changed or is unbound since Gate 1 approval; re-run gate1-prepare and gate1-approve".into(),
+        });
+    }
+
+    let lint = lint_plan_contract(repo_root, &resolved_plan)?;
     let audit = run_rktb_audit(repo_root, runner)?;
     validate_lint_and_audit(&lint, &audit)?;
 
+    let rel_plan_str = relativize_plan_path(repo_root, plan_path)?;
     let max_deferred_steps = lint.max_deferred_limit();
     let repo_root_str = repo_root.to_string_lossy().into_owned();
-    let plan_path_str = plan_path.to_string_lossy().into_owned();
 
     let staging_commands: [(&str, Vec<String>); 4] = [
         (
@@ -1525,16 +1621,23 @@ pub fn stage_phase(
                 repo_root_str,
                 "plan".to_string(),
                 "import".to_string(),
-                plan_path_str.clone(),
+                rel_plan_str.clone(),
                 "--write".to_string(),
             ],
         ),
-        ("scripts/phased-step.sh", vec!["new-phase".to_string()]),
+        (
+            "scripts/phased-step.sh",
+            vec![
+                "new-phase".to_string(),
+                "--plan".to_string(),
+                rel_plan_str.clone(),
+            ],
+        ),
         (
             "orrery",
             vec![
                 "ingest".to_string(),
-                plan_path_str,
+                rel_plan_str,
                 "--marker".to_string(),
                 step_marker.to_string(),
             ],
@@ -1570,6 +1673,8 @@ pub fn stage_phase(
     let phase_id = lint.phase_id.unwrap_or_else(|| state.phase_id.clone());
     state.phase_id = phase_id.clone();
     state.stage = LifecycleStage::Staged;
+    state.gate1_approved = false;
+    state.gate1_plan_sha256 = None;
     state.updated_at = now_rfc3339();
     save_lifecycle_state(orrery_dir, &state)?;
 
@@ -2090,6 +2195,92 @@ pub fn execute_review_contract(
     Ok(state)
 }
 
+fn parse_neb_created_id(stdout: &str, cmd_str: &str) -> Result<String> {
+    let value: serde_json::Value = serde_json::from_str(stdout).map_err(|err| Error::Engine {
+        step_number: 0,
+        message: format!("triage command `{cmd_str}` returned invalid JSON stdout: {err}"),
+    })?;
+    let id = value
+        .get("id")
+        .and_then(serde_json::Value::as_str)
+        .or_else(|| {
+            value
+                .get("item")
+                .and_then(|item| item.get("id"))
+                .and_then(serde_json::Value::as_str)
+        })
+        .ok_or_else(|| Error::Engine {
+            step_number: 0,
+            message: format!("triage command `{cmd_str}` JSON stdout missing string `id` field"),
+        })?;
+    if id.is_empty() || id.chars().any(char::is_whitespace) || id.starts_with('-') {
+        return Err(Error::Engine {
+            step_number: 0,
+            message: format!("triage command `{cmd_str}` returned invalid item id '{id}'"),
+        });
+    }
+    Ok(id.to_string())
+}
+
+fn run_neb_triage_bug(
+    runner: &dyn CommandRunner,
+    repo_root: &Path,
+    repo_root_str: &str,
+    title: &str,
+    backlog: bool,
+    commands_run: &mut Vec<String>,
+) -> Result<()> {
+    let mut bug_args = vec![
+        "--root".to_string(),
+        repo_root_str.to_string(),
+        "bug".to_string(),
+    ];
+    if backlog {
+        bug_args.push("--phase".to_string());
+        bug_args.push("backlog".to_string());
+    }
+    bug_args.push("--json".to_string());
+    bug_args.push("--".to_string());
+    bug_args.push(title.to_string());
+
+    let bug_cmd_str = format_command("neb", &bug_args);
+    let bug_out = runner.run("neb", &bug_args, repo_root)?;
+    if bug_out.status_code != 0 {
+        return Err(Error::Engine {
+            step_number: 0,
+            message: format!(
+                "triage command `{bug_cmd_str}` failed with exit code {}: {}",
+                bug_out.status_code,
+                command_error_detail(&bug_out)
+            ),
+        });
+    }
+    let created_id = parse_neb_created_id(&bug_out.stdout, &bug_cmd_str)?;
+    commands_run.push(bug_cmd_str);
+
+    let status_args = vec![
+        "--root".to_string(),
+        repo_root_str.to_string(),
+        "status".to_string(),
+        created_id,
+        "pending".to_string(),
+    ];
+    let status_cmd_str = format_command("neb", &status_args);
+    let status_out = runner.run("neb", &status_args, repo_root)?;
+    if status_out.status_code != 0 {
+        return Err(Error::Engine {
+            step_number: 0,
+            message: format!(
+                "triage command `{status_cmd_str}` failed with exit code {}: {}",
+                status_out.status_code,
+                command_error_detail(&status_out)
+            ),
+        });
+    }
+    commands_run.push(status_cmd_str);
+    Ok(())
+}
+
 pub fn apply_gate2_triage(
     repo_root: &Path,
     orrery_dir: &Path,
@@ -2133,10 +2324,21 @@ pub fn apply_gate2_triage(
     }
 
     for finding in &state.triage_findings {
-        if !decision_map.contains_key(finding.card_id.as_str()) {
+        let Some(&requested) = decision_map.get(finding.card_id.as_str()) else {
             return Err(Error::Validation {
                 field: "lifecycle.triage_decisions".into(),
                 message: format!("missing triage decision for '{}'", finding.card_id),
+            });
+        };
+        if let Some(prev) = finding.decision
+            && prev != requested
+        {
+            return Err(Error::Validation {
+                field: "lifecycle.triage_decisions".into(),
+                message: format!(
+                    "conflicting triage decision for '{}': already applied {:?}, cannot change to {:?}",
+                    finding.card_id, prev, requested
+                ),
             });
         }
     }
@@ -2147,63 +2349,42 @@ pub fn apply_gate2_triage(
     let mut dropped_count = 0usize;
     let mut commands_run = Vec::new();
 
-    for finding in &mut state.triage_findings {
-        let Some(&disposition) = decision_map.get(finding.card_id.as_str()) else {
-            return Err(Error::Validation {
-                field: "lifecycle.triage_decisions".into(),
-                message: format!("missing triage decision for '{}'", finding.card_id),
-            });
-        };
+    for idx in 0..state.triage_findings.len() {
+        let card_id = state.triage_findings[idx].card_id.clone();
+        let title = state.triage_findings[idx].title.clone();
+        let existing_decision = state.triage_findings[idx].decision;
+        let disposition = decision_map[card_id.as_str()];
+
+        if existing_decision == Some(disposition) {
+            match disposition {
+                FindingDisposition::NextPhase => next_phase_count += 1,
+                FindingDisposition::Backlog => backlog_count += 1,
+                FindingDisposition::Drop => dropped_count += 1,
+            }
+            continue;
+        }
 
         match disposition {
             FindingDisposition::NextPhase => {
-                let args = vec![
-                    "--root".to_string(),
-                    repo_root_str.clone(),
-                    "bug".to_string(),
-                    finding.title.clone(),
-                    "--status".to_string(),
-                    "pending".to_string(),
-                ];
-                let cmd_str = format_command("neb", &args);
-                let out = runner.run("neb", &args, repo_root)?;
-                if out.status_code != 0 {
-                    return Err(Error::Engine {
-                        step_number: 0,
-                        message: format!(
-                            "triage command `{cmd_str}` failed with exit code {}: {}",
-                            out.status_code,
-                            command_error_detail(&out)
-                        ),
-                    });
-                }
-                commands_run.push(cmd_str);
+                run_neb_triage_bug(
+                    runner,
+                    repo_root,
+                    &repo_root_str,
+                    &title,
+                    false,
+                    &mut commands_run,
+                )?;
                 next_phase_count += 1;
             }
             FindingDisposition::Backlog => {
-                let args = vec![
-                    "--root".to_string(),
-                    repo_root_str.clone(),
-                    "bug".to_string(),
-                    finding.title.clone(),
-                    "--phase".to_string(),
-                    "backlog".to_string(),
-                    "--status".to_string(),
-                    "pending".to_string(),
-                ];
-                let cmd_str = format_command("neb", &args);
-                let out = runner.run("neb", &args, repo_root)?;
-                if out.status_code != 0 {
-                    return Err(Error::Engine {
-                        step_number: 0,
-                        message: format!(
-                            "triage command `{cmd_str}` failed with exit code {}: {}",
-                            out.status_code,
-                            command_error_detail(&out)
-                        ),
-                    });
-                }
-                commands_run.push(cmd_str);
+                run_neb_triage_bug(
+                    runner,
+                    repo_root,
+                    &repo_root_str,
+                    &title,
+                    true,
+                    &mut commands_run,
+                )?;
                 backlog_count += 1;
             }
             FindingDisposition::Drop => {
@@ -2211,7 +2392,9 @@ pub fn apply_gate2_triage(
             }
         }
 
-        finding.decision = Some(disposition);
+        state.triage_findings[idx].decision = Some(disposition);
+        state.updated_at = now_rfc3339();
+        save_lifecycle_state(orrery_dir, &state)?;
     }
 
     if repo_root.join(".rocket").is_dir() {
@@ -2232,6 +2415,8 @@ pub fn apply_gate2_triage(
     }
 
     state.stage = LifecycleStage::Complete;
+    state.gate1_approved = false;
+    state.gate1_plan_sha256 = None;
     state.updated_at = now_rfc3339();
     save_lifecycle_state(orrery_dir, &state)?;
 
@@ -2752,24 +2937,34 @@ Halt immediately after POST_GATE exits 0.
 
         let runner = MockRunner::new(0, "ok", "");
 
-        // 1. stage_phase rejects unapproved Gate 1 with zero commands run.
+        // 1. stage_phase rejects Idle stage with zero commands run.
         let err =
             stage_phase(repo_root, &orrery_dir, &plan_path, "### STEP ", &runner).unwrap_err();
         assert!(matches!(
             err,
-            Error::Validation { ref field, .. } if field == "lifecycle.gate1_approved"
+            Error::Validation { ref field, .. } if field == "lifecycle.stage"
         ));
         assert!(runner.recorded_calls().is_empty());
 
-        // 2. prepare_gate1 transitions to Gate1AwaitingApproval and records drops.
+        // 2. prepare_gate1 transitions to Gate1AwaitingApproval and records drops + plan hash.
         let (lint, audit, state) =
             prepare_gate1(repo_root, &orrery_dir, &plan_path, &runner).unwrap();
         assert!(lint.is_ok());
         assert!(audit.skipped && audit.passed);
         assert_eq!(state.stage, LifecycleStage::Gate1AwaitingApproval);
         assert!(!state.gate1_approved);
+        assert!(state.gate1_plan_sha256.is_some());
         assert_eq!(state.phase_id, "AK");
         assert_eq!(state.drops.len(), 2);
+
+        // 2b. stage_phase rejects unapproved Gate 1 in Gate1AwaitingApproval with zero commands run.
+        let err_unapproved =
+            stage_phase(repo_root, &orrery_dir, &plan_path, "### STEP ", &runner).unwrap_err();
+        assert!(matches!(
+            err_unapproved,
+            Error::Validation { ref field, .. } if field == "lifecycle.gate1_approved"
+        ));
+        assert!(runner.recorded_calls().is_empty());
 
         // 3. reject_gate1 requires non-empty reason and returns to PlanDrafted.
         assert!(matches!(
@@ -2779,9 +2974,10 @@ Halt immediately after POST_GATE exits 0.
         let rejected = reject_gate1(&orrery_dir, "fix drops list").unwrap();
         assert_eq!(rejected.stage, LifecycleStage::PlanDrafted);
         assert!(!rejected.gate1_approved);
+        assert!(rejected.gate1_plan_sha256.is_none());
         assert_eq!(rejected.gate1_rejection.as_deref(), Some("fix drops list"));
 
-        // 4. Re-prepare -> approve_gate1 -> stage_phase runs exact 4-command sequence.
+        // 4. Re-prepare -> approve_gate1 -> stage_phase runs exact 4-command sequence with relative plan path.
         prepare_gate1(repo_root, &orrery_dir, &plan_path, &runner).unwrap();
         let approved = approve_gate1(&orrery_dir).unwrap();
         assert!(approved.gate1_approved);
@@ -2810,18 +3006,25 @@ Halt immediately after POST_GATE exits 0.
                 repo_root.to_string_lossy().into_owned(),
                 "plan".to_string(),
                 "import".to_string(),
-                plan_path.to_string_lossy().into_owned(),
+                "STEPPED_IMPLEMENTATION_PLAN.md".to_string(),
                 "--write".to_string(),
             ]
         );
         assert_eq!(calls[1].0, "scripts/phased-step.sh");
-        assert_eq!(calls[1].1, vec!["new-phase".to_string()]);
+        assert_eq!(
+            calls[1].1,
+            vec![
+                "new-phase".to_string(),
+                "--plan".to_string(),
+                "STEPPED_IMPLEMENTATION_PLAN.md".to_string(),
+            ]
+        );
         assert_eq!(calls[2].0, "orrery");
         assert_eq!(
             calls[2].1,
             vec![
                 "ingest".to_string(),
-                plan_path.to_string_lossy().into_owned(),
+                "STEPPED_IMPLEMENTATION_PLAN.md".to_string(),
                 "--marker".to_string(),
                 "### STEP ".to_string(),
             ]
@@ -2839,6 +3042,8 @@ Halt immediately after POST_GATE exits 0.
 
         let persisted = load_lifecycle_state(&orrery_dir).unwrap();
         assert_eq!(persisted.stage, LifecycleStage::Staged);
+        assert!(!persisted.gate1_approved);
+        assert!(persisted.gate1_plan_sha256.is_none());
         assert_eq!(persisted.phase_id, "AK");
     }
 
@@ -3233,7 +3438,23 @@ Halt immediately after POST_GATE exits 0.
         ));
         assert!(runner.recorded_calls().is_empty());
 
-        // 3. Complete decisions execute neb for NextPhase & Backlog (--phase backlog), omit Drop, run rktb pull, and reach Complete.
+        // 3. Complete decisions execute neb bug --json -- <title> + neb status <ID> pending for NextPhase & Backlog (--phase backlog), omit Drop, run rktb pull, and reach Complete.
+        let bug_counter = std::sync::atomic::AtomicUsize::new(0);
+        let triage_runner = FnRunner::new(move |prog, args, _cwd| {
+            if prog == "neb" && args.iter().any(|a| a == "bug") {
+                let n = bug_counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                return Ok(CommandOutput {
+                    status_code: 0,
+                    stdout: format!("{{\"id\":\"BUG-000{n}\"}}\n"),
+                    stderr: String::new(),
+                });
+            }
+            Ok(CommandOutput {
+                status_code: 0,
+                stdout: "ok".into(),
+                stderr: String::new(),
+            })
+        });
         let complete = vec![
             FindingDecision {
                 card_id: "card-1".into(),
@@ -3248,14 +3469,14 @@ Halt immediately after POST_GATE exits 0.
                 disposition: FindingDisposition::Drop,
             },
         ];
-        let report = apply_gate2_triage(repo_root, &orrery_dir, &complete, &runner).unwrap();
+        let report = apply_gate2_triage(repo_root, &orrery_dir, &complete, &triage_runner).unwrap();
         assert_eq!(report.next_phase_count, 1);
         assert_eq!(report.backlog_count, 1);
         assert_eq!(report.dropped_count, 1);
-        assert_eq!(report.commands_run.len(), 3);
+        assert_eq!(report.commands_run.len(), 5);
 
-        let calls = runner.recorded_calls();
-        assert_eq!(calls.len(), 3);
+        let calls = triage_runner.recorded_calls();
+        assert_eq!(calls.len(), 5);
         let root_str = repo_root.to_string_lossy().into_owned();
         assert_eq!(calls[0].0, "neb");
         assert_eq!(
@@ -3264,9 +3485,9 @@ Halt immediately after POST_GATE exits 0.
                 "--root".to_string(),
                 root_str.clone(),
                 "bug".to_string(),
+                "--json".to_string(),
+                "--".to_string(),
                 "Fix critical leak".to_string(),
-                "--status".to_string(),
-                "pending".to_string(),
             ]
         );
         assert_eq!(calls[1].0, "neb");
@@ -3275,22 +3496,46 @@ Halt immediately after POST_GATE exits 0.
             vec![
                 "--root".to_string(),
                 root_str.clone(),
-                "bug".to_string(),
-                "Tidy helper".to_string(),
-                "--phase".to_string(),
-                "backlog".to_string(),
-                "--status".to_string(),
+                "status".to_string(),
+                "BUG-0001".to_string(),
                 "pending".to_string(),
             ]
         );
-        assert_eq!(calls[2].0, "rktb");
+        assert_eq!(calls[2].0, "neb");
         assert_eq!(
             calls[2].1,
+            vec![
+                "--root".to_string(),
+                root_str.clone(),
+                "bug".to_string(),
+                "--phase".to_string(),
+                "backlog".to_string(),
+                "--json".to_string(),
+                "--".to_string(),
+                "Tidy helper".to_string(),
+            ]
+        );
+        assert_eq!(calls[3].0, "neb");
+        assert_eq!(
+            calls[3].1,
+            vec![
+                "--root".to_string(),
+                root_str.clone(),
+                "status".to_string(),
+                "BUG-0002".to_string(),
+                "pending".to_string(),
+            ]
+        );
+        assert_eq!(calls[4].0, "rktb");
+        assert_eq!(
+            calls[4].1,
             vec!["--path".to_string(), root_str, "pull".to_string()]
         );
 
         let final_state = load_lifecycle_state(&orrery_dir).unwrap();
         assert_eq!(final_state.stage, LifecycleStage::Complete);
+        assert!(!final_state.gate1_approved);
+        assert!(final_state.gate1_plan_sha256.is_none());
         assert_eq!(
             final_state.triage_findings[0].decision,
             Some(FindingDisposition::NextPhase)
@@ -3608,6 +3853,340 @@ Halt.
         assert_eq!(
             final_state.triage_findings[0].recommended,
             FindingDisposition::NextPhase
+        );
+    }
+
+    #[test]
+    fn stage_phase_enforces_gate1_sha256_and_passes_relative_plan_paths() {
+        let dir = TempDir::new().unwrap();
+        let repo_root = dir.path();
+        let orrery_dir = repo_root.join(".orrery");
+        write_file(repo_root, "src/lib.rs", "// existing\n");
+        let custom_plan = repo_root.join("docs/custom.md");
+        write_file(repo_root, "docs/custom.md", &valid_plan_markdown());
+
+        let noop = MockRunner::new(0, "ok", "");
+        let (_, _, prepared) = prepare_gate1(repo_root, &orrery_dir, &custom_plan, &noop).unwrap();
+        assert_eq!(prepared.stage, LifecycleStage::Gate1AwaitingApproval);
+        assert!(prepared.gate1_plan_sha256.is_some());
+        approve_gate1(&orrery_dir).unwrap();
+
+        // (a) Editing the plan after approve_gate1 fails with lifecycle.gate1_plan_sha256 and zero commands.
+        let mut edited = valid_plan_markdown();
+        edited.push_str("\n<!-- post-approval edit -->\n");
+        std::fs::write(&custom_plan, edited).unwrap();
+
+        let tampered_runner = MockRunner::new(0, "ok", "");
+        let sha_err = stage_phase(
+            repo_root,
+            &orrery_dir,
+            &custom_plan,
+            "### STEP ",
+            &tampered_runner,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            sha_err,
+            Error::Validation { ref field, .. } if field == "lifecycle.gate1_plan_sha256"
+        ));
+        assert!(tampered_runner.recorded_calls().is_empty());
+
+        // (b) Re-prepare + approve -> valid stage_phase passes relative docs/custom.md and resets gate1 flags.
+        prepare_gate1(repo_root, &orrery_dir, &custom_plan, &noop).unwrap();
+        approve_gate1(&orrery_dir).unwrap();
+
+        let stage_runner = MockRunner::new(0, "ok", "");
+        let report = stage_phase(
+            repo_root,
+            &orrery_dir,
+            &custom_plan,
+            "### STEP ",
+            &stage_runner,
+        )
+        .unwrap();
+        assert_eq!(report.phase_id, "AK");
+        assert_eq!(report.commands_run.len(), 4);
+
+        let calls = stage_runner.recorded_calls();
+        assert_eq!(calls.len(), 4);
+        assert_eq!(calls[0].0, "neb");
+        assert_eq!(calls[0].1[4], "docs/custom.md");
+        assert_eq!(calls[1].0, "scripts/phased-step.sh");
+        assert_eq!(
+            calls[1].1,
+            vec![
+                "new-phase".to_string(),
+                "--plan".to_string(),
+                "docs/custom.md".to_string(),
+            ]
+        );
+        assert_eq!(calls[2].0, "orrery");
+        assert_eq!(
+            calls[2].1,
+            vec![
+                "ingest".to_string(),
+                "docs/custom.md".to_string(),
+                "--marker".to_string(),
+                "### STEP ".to_string(),
+            ]
+        );
+        assert_eq!(calls[3].0, "orrery");
+        for (_, args) in &calls[0..3] {
+            assert!(
+                !args
+                    .iter()
+                    .any(|a| a == &custom_plan.to_string_lossy().into_owned()),
+                "staging commands must pass relative plan path, not absolute: {args:?}"
+            );
+        }
+
+        let staged_state = load_lifecycle_state(&orrery_dir).unwrap();
+        assert_eq!(staged_state.stage, LifecycleStage::Staged);
+        assert!(!staged_state.gate1_approved);
+        assert!(staged_state.gate1_plan_sha256.is_none());
+
+        // (c) Calling stage_phase again from Staged or Complete fails with Error::Validation and zero commands.
+        let restage_runner = MockRunner::new(0, "ok", "");
+        let staged_err = stage_phase(
+            repo_root,
+            &orrery_dir,
+            &custom_plan,
+            "### STEP ",
+            &restage_runner,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            staged_err,
+            Error::Validation { ref field, .. } if field == "lifecycle.stage"
+        ));
+        assert!(restage_runner.recorded_calls().is_empty());
+
+        let complete_state = LifecycleState {
+            stage: LifecycleStage::Complete,
+            gate1_approved: true,
+            ..LifecycleState::default()
+        };
+        save_lifecycle_state(&orrery_dir, &complete_state).unwrap();
+        let complete_err = stage_phase(
+            repo_root,
+            &orrery_dir,
+            &custom_plan,
+            "### STEP ",
+            &restage_runner,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            complete_err,
+            Error::Validation { ref field, .. } if field == "lifecycle.stage"
+        ));
+        assert!(restage_runner.recorded_calls().is_empty());
+
+        // (d) Legacy TOML without gate1_plan_sha256 deserializes cleanly with None.
+        let legacy_toml = r#"
+phase_id = "AK"
+stage = "Gate1AwaitingApproval"
+gate1_approved = true
+updated_at = "2026-01-01T00:00:00Z"
+"#;
+        let legacy: LifecycleState = toml::from_str(legacy_toml).unwrap();
+        assert_eq!(legacy.phase_id, "AK");
+        assert_eq!(legacy.stage, LifecycleStage::Gate1AwaitingApproval);
+        assert!(legacy.gate1_approved);
+        assert!(legacy.gate1_plan_sha256.is_none());
+    }
+
+    #[test]
+    fn apply_gate2_triage_uses_neb_bug_json_plus_status_and_is_idempotent_on_retry() {
+        let dir = TempDir::new().unwrap();
+        let repo_root = dir.path();
+        let orrery_dir = repo_root.join(".orrery");
+
+        let state = LifecycleState {
+            phase_id: "AK2".into(),
+            stage: LifecycleStage::Gate2AwaitingTriage,
+            gate1_approved: true,
+            gate1_plan_sha256: Some("abc123".into()),
+            triage_findings: vec![
+                TriageFinding {
+                    card_id: "card-1".into(),
+                    title: "-m flag ignored".into(),
+                    class: "bug".into(),
+                    location: "src/cli.rs:12".into(),
+                    recommended: FindingDisposition::NextPhase,
+                    decision: None,
+                },
+                TriageFinding {
+                    card_id: "card-2".into(),
+                    title: "Clean up helper".into(),
+                    class: "refactor".into(),
+                    location: "src/lib.rs:44".into(),
+                    recommended: FindingDisposition::Backlog,
+                    decision: None,
+                },
+            ],
+            ..LifecycleState::default()
+        };
+        save_lifecycle_state(&orrery_dir, &state).unwrap();
+
+        let decisions = vec![
+            FindingDecision {
+                card_id: "card-1".into(),
+                disposition: FindingDisposition::NextPhase,
+            },
+            FindingDecision {
+                card_id: "card-2".into(),
+                disposition: FindingDisposition::Backlog,
+            },
+        ];
+
+        // (a) & (b) First attempt succeeds on card-1 (flat {"id": ...}) and fails on card-2.
+        let attempt1_runner = FnRunner::new(move |prog, args, _cwd| {
+            if prog == "neb" && args.iter().any(|a| a == "bug") {
+                if args.iter().any(|a| a == "-m flag ignored") {
+                    return Ok(CommandOutput {
+                        status_code: 0,
+                        stdout: r#"{"id":"BUG-0101"}"#.into(),
+                        stderr: String::new(),
+                    });
+                }
+                return Ok(CommandOutput {
+                    status_code: 1,
+                    stdout: String::new(),
+                    stderr: "transient tracker lock".into(),
+                });
+            }
+            Ok(CommandOutput {
+                status_code: 0,
+                stdout: "ok".into(),
+                stderr: String::new(),
+            })
+        });
+
+        let partial_err =
+            apply_gate2_triage(repo_root, &orrery_dir, &decisions, &attempt1_runner).unwrap_err();
+        assert!(matches!(partial_err, Error::Engine { .. }));
+
+        let root_str = repo_root.to_string_lossy().into_owned();
+        let calls1 = attempt1_runner.recorded_calls();
+        assert_eq!(calls1.len(), 3);
+        assert_eq!(calls1[0].0, "neb");
+        assert_eq!(
+            calls1[0].1,
+            vec![
+                "--root".to_string(),
+                root_str.clone(),
+                "bug".to_string(),
+                "--json".to_string(),
+                "--".to_string(),
+                "-m flag ignored".to_string(),
+            ]
+        );
+        assert!(!calls1[0].1.iter().any(|a| a == "--status"));
+        assert_eq!(calls1[1].0, "neb");
+        assert_eq!(
+            calls1[1].1,
+            vec![
+                "--root".to_string(),
+                root_str.clone(),
+                "status".to_string(),
+                "BUG-0101".to_string(),
+                "pending".to_string(),
+            ]
+        );
+
+        // Card 1 is persisted as Some(NextPhase), card 2 is still None, stage remains Gate2AwaitingTriage.
+        let mid_state = load_lifecycle_state(&orrery_dir).unwrap();
+        assert_eq!(mid_state.stage, LifecycleStage::Gate2AwaitingTriage);
+        assert_eq!(
+            mid_state.triage_findings[0].decision,
+            Some(FindingDisposition::NextPhase)
+        );
+        assert_eq!(mid_state.triage_findings[1].decision, None);
+
+        // Changing card-1's already-applied disposition on retry fails with Error::Validation and zero commands.
+        let conflicting = vec![
+            FindingDecision {
+                card_id: "card-1".into(),
+                disposition: FindingDisposition::Drop,
+            },
+            FindingDecision {
+                card_id: "card-2".into(),
+                disposition: FindingDisposition::Backlog,
+            },
+        ];
+        let conflict_runner = MockRunner::new(0, "ok", "");
+        let conflict_err =
+            apply_gate2_triage(repo_root, &orrery_dir, &conflicting, &conflict_runner).unwrap_err();
+        assert!(matches!(
+            conflict_err,
+            Error::Validation { ref field, .. } if field == "lifecycle.triage_decisions"
+        ));
+        assert!(conflict_runner.recorded_calls().is_empty());
+
+        // Retry with same decisions executes only card-2 (nested {"item": {"id": ...}}) without duplicating card-1.
+        let attempt2_runner = FnRunner::new(move |prog, args, _cwd| {
+            if prog == "neb" && args.iter().any(|a| a == "bug") {
+                return Ok(CommandOutput {
+                    status_code: 0,
+                    stdout: r#"{"item":{"id":"BUG-0102"}}"#.into(),
+                    stderr: String::new(),
+                });
+            }
+            Ok(CommandOutput {
+                status_code: 0,
+                stdout: "ok".into(),
+                stderr: String::new(),
+            })
+        });
+
+        let report =
+            apply_gate2_triage(repo_root, &orrery_dir, &decisions, &attempt2_runner).unwrap();
+        assert_eq!(report.next_phase_count, 1);
+        assert_eq!(report.backlog_count, 1);
+        assert_eq!(report.dropped_count, 0);
+        assert_eq!(report.commands_run.len(), 2);
+
+        let calls2 = attempt2_runner.recorded_calls();
+        assert_eq!(calls2.len(), 2);
+        assert_eq!(calls2[0].0, "neb");
+        assert_eq!(
+            calls2[0].1,
+            vec![
+                "--root".to_string(),
+                root_str.clone(),
+                "bug".to_string(),
+                "--phase".to_string(),
+                "backlog".to_string(),
+                "--json".to_string(),
+                "--".to_string(),
+                "Clean up helper".to_string(),
+            ]
+        );
+        assert!(!calls2[0].1.iter().any(|a| a == "--status"));
+        assert_eq!(calls2[1].0, "neb");
+        assert_eq!(
+            calls2[1].1,
+            vec![
+                "--root".to_string(),
+                root_str,
+                "status".to_string(),
+                "BUG-0102".to_string(),
+                "pending".to_string(),
+            ]
+        );
+
+        // (c) Completion resets gate1_approved == false and gate1_plan_sha256 == None.
+        let final_state = load_lifecycle_state(&orrery_dir).unwrap();
+        assert_eq!(final_state.stage, LifecycleStage::Complete);
+        assert!(!final_state.gate1_approved);
+        assert!(final_state.gate1_plan_sha256.is_none());
+        assert_eq!(
+            final_state.triage_findings[0].decision,
+            Some(FindingDisposition::NextPhase)
+        );
+        assert_eq!(
+            final_state.triage_findings[1].decision,
+            Some(FindingDisposition::Backlog)
         );
     }
 }

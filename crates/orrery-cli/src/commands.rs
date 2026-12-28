@@ -1698,6 +1698,7 @@ fn resolve_lifecycle_marker(store: &ConfigStore, marker: Option<String>) -> Stri
             .load_project()
             .ok()
             .map(|cfg| cfg.step_marker)
+            .filter(|m| !m.is_empty() && m != "## Step ")
             .unwrap_or_else(|| "### STEP ".to_string()),
     }
 }
@@ -8417,6 +8418,12 @@ Halt after POST_GATE exits 0.
                     stdout: "audit ok\n".to_string(),
                     stderr: String::new(),
                 });
+            } else if program == "neb" && args.iter().any(|a| a == "bug") {
+                return Ok(CommandOutput {
+                    status_code: 0,
+                    stdout: r#"{"id":"BUG-0001"}"#.to_string(),
+                    stderr: String::new(),
+                });
             }
             Ok(CommandOutput {
                 status_code: 0,
@@ -8537,7 +8544,7 @@ Halt after POST_GATE exits 0.
             serde_json::from_str(&out.as_string()).expect("parse lifecycle status json");
         assert_eq!(status.stage, LifecycleStage::Complete);
         assert_eq!(status.phase_id, "AK");
-        assert!(status.gate1_approved);
+        assert!(!status.gate1_approved);
         let seal = status.blind_seal.expect("blind seal recorded");
         assert!(seal.verified);
         assert_eq!(seal.seal_sha256.len(), 64);
@@ -8549,11 +8556,13 @@ Halt after POST_GATE exits 0.
             .expect("neb plan import ran");
         let new_phase_idx = commands
             .iter()
-            .position(|c| c == "scripts/phased-step.sh new-phase")
-            .expect("new-phase ran");
+            .position(|c| {
+                c == "scripts/phased-step.sh new-phase --plan STEPPED_IMPLEMENTATION_PLAN.md"
+            })
+            .expect("new-phase ran with --plan <rel>");
         let ingest_idx = commands
             .iter()
-            .position(|c| c.starts_with("orrery ingest "))
+            .position(|c| c.starts_with("orrery ingest STEPPED_IMPLEMENTATION_PLAN.md"))
             .expect("orrery ingest ran");
         let config_idx = commands
             .iter()
@@ -8573,6 +8582,10 @@ Halt after POST_GATE exits 0.
                 c.starts_with("neb ") && c.contains("bug ") && c.contains("--phase backlog")
             })
             .expect("neb bug --phase backlog ran");
+        let triage_status_idx = commands
+            .iter()
+            .position(|c| c.starts_with("neb ") && c.contains("status BUG-0001 pending"))
+            .expect("neb status BUG-0001 pending ran");
         let rktb_pull_idx = commands
             .iter()
             .position(|c| c.starts_with("rktb ") && c.ends_with("pull"))
@@ -8584,7 +8597,8 @@ Halt after POST_GATE exits 0.
         assert!(config_idx < blind_idx);
         assert!(blind_idx < contract_idx);
         assert!(contract_idx < triage_bug_idx);
-        assert!(triage_bug_idx < rktb_pull_idx);
+        assert!(triage_bug_idx < triage_status_idx);
+        assert!(triage_status_idx < rktb_pull_idx);
     }
 
     #[test]
@@ -8827,5 +8841,38 @@ Halt after POST_GATE exits 0.
         let updated = load_lifecycle_state(&store.orrery_dir()).expect("reload lifecycle");
         assert_eq!(updated.stage, LifecycleStage::Staged);
         assert_eq!(updated.last_issue_reason, None);
+    }
+
+    #[test]
+    fn resolve_lifecycle_marker_defaults_phased_marker_over_template_default() {
+        let dir = TempDir::new().expect("tempdir");
+        let (ctx, _out, _err) = test_ctx();
+        let store = ConfigStore::new(dir.path(), ctx.config_home.clone()).expect("store");
+        store.init_project("demo").expect("init project");
+
+        // Freshly initialized repo has default template step_marker "## Step " -> defaults to "### STEP ".
+        let cfg = store.load_project().expect("load default project");
+        assert_eq!(cfg.step_marker, "## Step ");
+        assert_eq!(resolve_lifecycle_marker(&store, None), "### STEP ");
+
+        // Explicit --marker override wins over default template.
+        assert_eq!(
+            resolve_lifecycle_marker(&store, Some("## CUSTOM ".to_string())),
+            "## CUSTOM "
+        );
+
+        // Non-default custom cfg.step_marker is preserved when --marker is omitted.
+        let mut custom_cfg = cfg;
+        custom_cfg.step_marker = "#### TASK ".to_string();
+        store
+            .save_project(&custom_cfg)
+            .expect("save custom project");
+        assert_eq!(resolve_lifecycle_marker(&store, None), "#### TASK ");
+
+        // Explicit --marker still overrides custom cfg.step_marker.
+        assert_eq!(
+            resolve_lifecycle_marker(&store, Some("### OVERRIDE ".to_string())),
+            "### OVERRIDE "
+        );
     }
 }
