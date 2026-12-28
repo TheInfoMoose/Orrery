@@ -78,6 +78,6 @@ created_at = "2026-12-28T05:16:16Z"
 [[items.tasks]]
 id = "TASK-0186"
 title = "Expand docs_use_plain_technical_wording to docs/*.md + word-boundary guard (TASK-0177), and sync CLAUDE.md and .rocket/ docs metadata (FEAT-0007)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-28T05:16:16Z"
