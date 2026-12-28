@@ -1,10 +1,7 @@
 [advisories]
 unmaintained = "all"
 yanked = "deny"
-ignore = [
-    # chrono is unmaintained (all versions; no safe upgrade). orrery-core no longer uses it (Step 84), but rmcp 3.9 still depends on it, so it stays in the tree. Revisit when rmcp drops chrono. Accepted 2026-11-17, narrowed 2026-11-18.
-    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; transitive via rmcp 3.9 only, no safe upgrade" },
-]
+ignore = []
 
 [bans]
 multiple-versions = "warn"

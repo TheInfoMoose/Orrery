@@ -1305,6 +1305,7 @@ impl ContainerBackend for BollardContainerBackend {
                 self.docker
                     .start_container(name, Some(options))
                     .await
+                    .map(|_| ())
                     .map_err(Error::Docker)
             }
         }
@@ -1313,7 +1314,7 @@ impl ContainerBackend for BollardContainerBackend {
     async fn stop(&self, name: &str) -> Result<()> {
         let options = StopContainerOptionsBuilder::default().build();
         match self.docker.stop_container(name, Some(options)).await {
-            Ok(()) => Ok(()),
+            Ok(_) => Ok(()),
             Err(err) if is_not_found(&err) => Ok(()),
             Err(err) => Err(Error::Docker(err)),
         }
@@ -3209,6 +3210,18 @@ mod tests {
                             // Keep upgraded connection open until the client drops it.
                             let _ = stream.read(&mut tmp).await;
                             return;
+                        } else if method == "GET"
+                            && path.contains("/containers/")
+                            && path.ends_with("/json")
+                        {
+                            let body = r#"{"Config":{"Tty":false}}"#;
+                            let resp = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                                body.len()
+                            );
+                            if stream.write_all(resp.as_bytes()).await.is_err() {
+                                return;
+                            }
                         } else if method == "POST" && path.contains("/start") {
                             let body = r#"{"message":"start failed"}"#;
                             let resp = format!(
