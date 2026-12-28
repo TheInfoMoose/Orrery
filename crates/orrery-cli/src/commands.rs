@@ -8875,4 +8875,438 @@ Halt after POST_GATE exits 0.
             "### OVERRIDE "
         );
     }
+
+    #[test]
+    fn lifecycle_stage_executes_real_orrery_ingest_and_config_set() {
+        use clap::Parser;
+        use orrery_core::lifecycle::{CommandOutput, LifecycleStage};
+
+        use crate::args::Cli;
+
+        let dir = TempDir::new().expect("tempdir");
+        let (mut ctx, _out, _err) = test_ctx();
+
+        let init_rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+        let init_code = init_rt
+            .block_on(dispatch(
+                Command::Init {
+                    path: None,
+                    name: Some("stage-real".to_string()),
+                    profile: None,
+                },
+                dir.path(),
+                &mut ctx,
+            ))
+            .expect("init project");
+        assert_eq!(init_code, 0);
+
+        let store = ConfigStore::new(dir.path(), ctx.config_home.clone()).expect("store");
+        let initial_cfg = store.load_project().expect("load initial project");
+        assert_eq!(initial_cfg.step_marker, "## Step ");
+
+        std::fs::create_dir_all(dir.path().join("src")).expect("create src");
+        std::fs::write(dir.path().join("src/lib.rs"), "pub fn ok() {}\n")
+            .expect("write src/lib.rs");
+        std::fs::create_dir_all(dir.path().join("docs")).expect("create docs");
+        let custom_plan_rel = PathBuf::from("docs/custom-plan.md");
+        let custom_plan_content = "\
+# Custom Plan
+
+**Workflow:** phased
+**Phase goal (Phase AK2):** Real staging integration test
+**Base gate:** `cargo test --workspace`
+**Forbidden paths:** `Cargo.lock`
+
+### Up Next
+
+| # | Step | Summary |
+| :--- | :--- | :--- |
+| 1 | **STEP 1** | First step |
+| 2 | **STEP 2** | Second step |
+
+### STEP 1: First step
+
+```text
+[STEP_ID]
+STEP 1: First step
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - src/lib.rs
+
+[PRE_GATE]
+test -f src/lib.rs
+
+[MUTATION_SPEC]
+Goal: Update lib.rs
+Contract & Behavior:
+  1. Keep ok()
+Must still work:
+  - existing callers
+Drops: none
+Tests:
+  - unit_ok
+
+[POST_GATE]
+cargo test --workspace && test -f src/lib.rs
+
+[HALT_INVARIANT]
+Halt after POST_GATE exits 0.
+```
+
+### STEP 2: Second step
+
+```text
+[STEP_ID]
+STEP 2: Second step
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - src/lib.rs
+
+[PRE_GATE]
+test -f src/lib.rs
+
+[MUTATION_SPEC]
+Goal: Verify second step
+Contract & Behavior:
+  1. Keep ok()
+Must still work:
+  - existing callers
+Drops: none
+Tests:
+  - unit_ok_2
+
+[POST_GATE]
+cargo test --workspace && test -f src/lib.rs
+
+[HALT_INVARIANT]
+Halt after POST_GATE exits 0.
+```
+";
+        std::fs::write(dir.path().join(&custom_plan_rel), custom_plan_content)
+            .expect("write custom plan");
+
+        type RecordedCall = (String, Vec<String>);
+        let recorded: Arc<Mutex<Vec<RecordedCall>>> = Arc::new(Mutex::new(Vec::new()));
+        let recorded_for_hook = Arc::clone(&recorded);
+        let (runner, _trace) = ScriptedCommandRunner::new(move |program, args, cwd| {
+            recorded_for_hook
+                .lock()
+                .expect("lock recorded")
+                .push((program.to_string(), args.to_vec()));
+
+            match program {
+                "neb" | "scripts/phased-step.sh" => Ok(CommandOutput {
+                    status_code: 0,
+                    stdout: String::new(),
+                    stderr: String::new(),
+                }),
+                "orrery" => {
+                    let argv: Vec<String> = std::iter::once("orrery".to_string())
+                        .chain(args.iter().cloned())
+                        .collect();
+                    let cli = Cli::try_parse_from(&argv)
+                        .expect("stage_phase orrery invocation must parse");
+                    cli.validate()
+                        .expect("stage_phase orrery invocation must validate");
+                    let subcmd = cli.command.expect("orrery subcommand required");
+                    assert!(
+                        matches!(
+                            subcmd,
+                            Command::Ingest { .. }
+                                | Command::Config {
+                                    command: ConfigCmd::Set { .. }
+                                }
+                        ),
+                        "unexpected orrery subcommand during stage_phase: {argv:?}"
+                    );
+                    let rt = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .expect("runner tokio runtime");
+                    let (mut sub_ctx, sub_out, sub_err) = test_ctx();
+                    let exit_code = rt.block_on(dispatch(subcmd, cwd, &mut sub_ctx))?;
+                    Ok(CommandOutput {
+                        status_code: i32::from(exit_code),
+                        stdout: sub_out.as_string(),
+                        stderr: sub_err.as_string(),
+                    })
+                }
+                other => panic!("unexpected external program during stage_phase: {other}"),
+            }
+        });
+
+        assert_eq!(
+            dispatch_lifecycle_with_runner(
+                LifecycleCmd::Gate1Prepare {
+                    plan: Some(custom_plan_rel.clone()),
+                },
+                dir.path(),
+                &mut ctx,
+                &runner,
+            )
+            .expect("gate1-prepare"),
+            0
+        );
+
+        assert_eq!(
+            dispatch_lifecycle_with_runner(
+                LifecycleCmd::Gate1Approve,
+                dir.path(),
+                &mut ctx,
+                &runner,
+            )
+            .expect("gate1-approve"),
+            0
+        );
+
+        assert_eq!(
+            dispatch_lifecycle_with_runner(
+                LifecycleCmd::Stage {
+                    plan: Some(custom_plan_rel.clone()),
+                    marker: None,
+                },
+                dir.path(),
+                &mut ctx,
+                &runner,
+            )
+            .expect("stage must succeed without PathTraversal"),
+            0
+        );
+
+        let root_str = dir.path().to_string_lossy().into_owned();
+        let calls = recorded.lock().expect("lock recorded").clone();
+        assert_eq!(
+            calls,
+            vec![
+                (
+                    "neb".to_string(),
+                    vec![
+                        "--root".to_string(),
+                        root_str,
+                        "plan".to_string(),
+                        "import".to_string(),
+                        "docs/custom-plan.md".to_string(),
+                        "--write".to_string(),
+                    ],
+                ),
+                (
+                    "scripts/phased-step.sh".to_string(),
+                    vec![
+                        "new-phase".to_string(),
+                        "--plan".to_string(),
+                        "docs/custom-plan.md".to_string(),
+                    ],
+                ),
+                (
+                    "orrery".to_string(),
+                    vec![
+                        "ingest".to_string(),
+                        "docs/custom-plan.md".to_string(),
+                        "--marker".to_string(),
+                        "### STEP ".to_string(),
+                    ],
+                ),
+                (
+                    "orrery".to_string(),
+                    vec![
+                        "config".to_string(),
+                        "set".to_string(),
+                        "limits.max_deferred_steps".to_string(),
+                        "2".to_string(),
+                    ],
+                ),
+            ]
+        );
+
+        let updated_cfg = store.load_project().expect("reload project.toml");
+        assert_eq!(updated_cfg.plan_path, custom_plan_rel);
+        assert_eq!(updated_cfg.step_marker, "### STEP ");
+        assert_eq!(updated_cfg.limits.max_deferred_steps, 2);
+
+        let state = load_lifecycle_state(&store.orrery_dir()).expect("reload lifecycle state");
+        assert_eq!(state.stage, LifecycleStage::Staged);
+        assert!(!state.gate1_approved);
+        assert_eq!(state.gate1_plan_sha256, None);
+    }
+
+    #[test]
+    fn lifecycle_triage_verifies_neb_bug_json_and_status_arg_contract() {
+        use orrery_core::lifecycle::{
+            CommandOutput, FindingDisposition, LifecycleStage, LifecycleState, TriageFinding,
+            save_lifecycle_state,
+        };
+
+        let dir = TempDir::new().expect("tempdir");
+        let (mut ctx, _out, _err) = test_ctx();
+        let store = ConfigStore::new(dir.path(), ctx.config_home.clone()).expect("store");
+        std::fs::create_dir_all(store.orrery_dir()).expect("mkdir .orrery");
+
+        let seeded = LifecycleState {
+            phase_id: "AK2".to_string(),
+            stage: LifecycleStage::Gate2AwaitingTriage,
+            triage_findings: vec![
+                TriageFinding {
+                    card_id: "card-1".to_string(),
+                    title: "-m option parsed as flag".to_string(),
+                    class: "bug".to_string(),
+                    location: "crates/orrery-cli/src/args.rs:10".to_string(),
+                    recommended: FindingDisposition::NextPhase,
+                    decision: None,
+                },
+                TriageFinding {
+                    card_id: "card-2".to_string(),
+                    title: "-v verbose flag leaks token".to_string(),
+                    class: "bug".to_string(),
+                    location: "crates/orrery-cli/src/commands.rs:20".to_string(),
+                    recommended: FindingDisposition::Backlog,
+                    decision: None,
+                },
+                TriageFinding {
+                    card_id: "card-3".to_string(),
+                    title: "Cosmetic spacing nit".to_string(),
+                    class: "nit".to_string(),
+                    location: "src/lib.rs:1".to_string(),
+                    recommended: FindingDisposition::Drop,
+                    decision: None,
+                },
+            ],
+            ..LifecycleState::default()
+        };
+        save_lifecycle_state(&store.orrery_dir(), &seeded).expect("save seeded lifecycle");
+
+        type RecordedCall = (String, Vec<String>);
+        let recorded: Arc<Mutex<Vec<RecordedCall>>> = Arc::new(Mutex::new(Vec::new()));
+        let recorded_for_hook = Arc::clone(&recorded);
+        let next_bug_num = Arc::new(AtomicUsize::new(101));
+        let (runner, _trace) = ScriptedCommandRunner::new(move |program, args, _cwd| {
+            recorded_for_hook
+                .lock()
+                .expect("lock recorded")
+                .push((program.to_string(), args.to_vec()));
+
+            if program == "neb" && args.iter().any(|a| a == "bug") {
+                let id_num = next_bug_num.fetch_add(1, Ordering::SeqCst);
+                return Ok(CommandOutput {
+                    status_code: 0,
+                    stdout: format!(r#"{{"id":"BUG-{id_num:04}"}}"#),
+                    stderr: String::new(),
+                });
+            }
+            Ok(CommandOutput {
+                status_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        });
+
+        let code = dispatch_lifecycle_with_runner(
+            LifecycleCmd::Triage {
+                decision: vec![
+                    "card-1=next-phase".to_string(),
+                    "card-2=backlog".to_string(),
+                    "card-3=drop".to_string(),
+                ],
+            },
+            dir.path(),
+            &mut ctx,
+            &runner,
+        )
+        .expect("triage succeeds");
+        assert_eq!(code, 0);
+
+        let root_str = dir.path().to_string_lossy().into_owned();
+        let calls = recorded.lock().expect("lock recorded").clone();
+        assert_eq!(
+            calls.len(),
+            4,
+            "Drop must invoke zero neb commands; expected 2 bug + 2 status calls, got {calls:?}"
+        );
+
+        for (prog, args) in &calls {
+            assert_eq!(prog, "neb");
+            if args.iter().any(|a| a == "bug") {
+                assert!(
+                    !args.iter().any(|a| a == "--status"),
+                    "neb bug must never receive --status: {args:?}"
+                );
+            }
+        }
+
+        assert_eq!(
+            calls[0],
+            (
+                "neb".to_string(),
+                vec![
+                    "--root".to_string(),
+                    root_str.clone(),
+                    "bug".to_string(),
+                    "--json".to_string(),
+                    "--".to_string(),
+                    "-m option parsed as flag".to_string(),
+                ],
+            )
+        );
+        assert_eq!(
+            calls[1],
+            (
+                "neb".to_string(),
+                vec![
+                    "--root".to_string(),
+                    root_str.clone(),
+                    "status".to_string(),
+                    "BUG-0101".to_string(),
+                    "pending".to_string(),
+                ],
+            )
+        );
+        assert_eq!(
+            calls[2],
+            (
+                "neb".to_string(),
+                vec![
+                    "--root".to_string(),
+                    root_str.clone(),
+                    "bug".to_string(),
+                    "--phase".to_string(),
+                    "backlog".to_string(),
+                    "--json".to_string(),
+                    "--".to_string(),
+                    "-v verbose flag leaks token".to_string(),
+                ],
+            )
+        );
+        assert_eq!(
+            calls[3],
+            (
+                "neb".to_string(),
+                vec![
+                    "--root".to_string(),
+                    root_str,
+                    "status".to_string(),
+                    "BUG-0102".to_string(),
+                    "pending".to_string(),
+                ],
+            )
+        );
+
+        let updated = load_lifecycle_state(&store.orrery_dir()).expect("reload lifecycle state");
+        assert_eq!(updated.stage, LifecycleStage::Complete);
+        assert_eq!(
+            updated.triage_findings[0].decision,
+            Some(FindingDisposition::NextPhase)
+        );
+        assert_eq!(
+            updated.triage_findings[1].decision,
+            Some(FindingDisposition::Backlog)
+        );
+        assert_eq!(
+            updated.triage_findings[2].decision,
+            Some(FindingDisposition::Drop)
+        );
+    }
 }

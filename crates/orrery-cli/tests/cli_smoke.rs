@@ -292,3 +292,189 @@ Halt after POST_GATE exits 0.
         String::from_utf8_lossy(&bad_out.stderr)
     );
 }
+
+#[test]
+fn smoke_lifecycle_stage_executes_real_orrery_ingest_and_config_set() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+
+    use orrery_core::config::ProjectConfig;
+    use orrery_core::lifecycle::{LifecycleStage, LifecycleState};
+
+    let bin = env!("CARGO_BIN_EXE_orrery");
+    let dir = TempDir::new().expect("create tempdir");
+    let config_home = TempDir::new().expect("create config_home");
+    let home_dir = TempDir::new().expect("create home_dir");
+
+    let stub_bin = dir.path().join("bin");
+    let scripts_dir = dir.path().join("scripts");
+    fs::create_dir_all(&stub_bin).expect("create bin dir");
+    fs::create_dir_all(&scripts_dir).expect("create scripts dir");
+    fs::create_dir_all(dir.path().join("src")).expect("create src dir");
+    fs::write(dir.path().join("src/lib.rs"), "pub fn smoke() {}\n").expect("write src/lib.rs");
+
+    let stub_log = home_dir.path().join("stub-invocations.log");
+
+    let neb_stub = stub_bin.join("neb");
+    fs::write(
+        &neb_stub,
+        "#!/bin/sh\nprintf 'neb' >> \"$ORRERY_STUB_LOG\"\nfor arg in \"$@\"; do\n  printf ' %s' \"$arg\" >> \"$ORRERY_STUB_LOG\"\ndone\nprintf '\\n' >> \"$ORRERY_STUB_LOG\"\nexit 0\n",
+    )
+    .expect("write neb stub");
+    fs::set_permissions(&neb_stub, fs::Permissions::from_mode(0o755)).expect("chmod neb stub");
+
+    let phased_step_stub = scripts_dir.join("phased-step.sh");
+    fs::write(
+        &phased_step_stub,
+        "#!/bin/sh\nprintf 'scripts/phased-step.sh' >> \"$ORRERY_STUB_LOG\"\nfor arg in \"$@\"; do\n  printf ' %s' \"$arg\" >> \"$ORRERY_STUB_LOG\"\ndone\nprintf '\\n' >> \"$ORRERY_STUB_LOG\"\nexit 0\n",
+    )
+    .expect("write phased-step.sh stub");
+    fs::set_permissions(&phased_step_stub, fs::Permissions::from_mode(0o755))
+        .expect("chmod phased-step.sh stub");
+
+    let valid_plan = "\
+# Plan
+
+**Workflow:** phased
+**Phase goal (Phase S2):** Compiled binary staging smoke test
+**Base gate:** `cargo test --workspace`
+**Forbidden paths:** `Cargo.lock`
+
+### Up Next
+
+| # | Step | Summary |
+| :--- | :--- | :--- |
+| 1 | **STEP 1** | First smoke step |
+| 2 | **STEP 2** | Second smoke step |
+
+### STEP 1: First smoke step
+
+```text
+[STEP_ID]
+STEP 1: First smoke step
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - src/lib.rs
+
+[PRE_GATE]
+test -f src/lib.rs
+
+[MUTATION_SPEC]
+Goal: Smoke test step 1
+Contract & Behavior:
+  1. Keep smoke()
+Must still work:
+  - existing callers
+Drops: none
+Tests:
+  - smoke_1
+
+[POST_GATE]
+cargo test --workspace
+
+[HALT_INVARIANT]
+Halt after POST_GATE exits 0.
+```
+
+### STEP 2: Second smoke step
+
+```text
+[STEP_ID]
+STEP 2: Second smoke step
+
+[SCOPE_LOCK]
+ALLOWED_FILES:
+  - src/lib.rs
+
+[PRE_GATE]
+test -f src/lib.rs
+
+[MUTATION_SPEC]
+Goal: Smoke test step 2
+Contract & Behavior:
+  1. Keep smoke()
+Must still work:
+  - existing callers
+Drops: none
+Tests:
+  - smoke_2
+
+[POST_GATE]
+cargo test --workspace
+
+[HALT_INVARIANT]
+Halt after POST_GATE exits 0.
+```
+";
+    fs::write(
+        dir.path().join("STEPPED_IMPLEMENTATION_PLAN.md"),
+        valid_plan,
+    )
+    .expect("write STEPPED_IMPLEMENTATION_PLAN.md");
+
+    let bin_parent = Path::new(bin).parent().expect("orrery binary parent dir");
+    let mut path_entries = vec![stub_bin, bin_parent.to_path_buf()];
+    if let Some(existing) = std::env::var_os("PATH") {
+        path_entries.extend(std::env::split_paths(&existing));
+    }
+    let test_path = std::env::join_paths(path_entries).expect("join PATH");
+
+    let run_orrery = |args: &[&str]| {
+        let out = Command::new(bin)
+            .current_dir(dir.path())
+            .env("PATH", &test_path)
+            .env("XDG_CONFIG_HOME", config_home.path())
+            .env("HOME", home_dir.path())
+            .env("ORRERY_STUB_LOG", &stub_log)
+            .args(args)
+            .output()
+            .unwrap_or_else(|e| panic!("failed to run orrery {args:?}: {e}"));
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "orrery {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out
+    };
+
+    run_orrery(&["init", "--name", "smoke-stage"]);
+    run_orrery(&["lifecycle", "gate1-prepare"]);
+    run_orrery(&["lifecycle", "gate1-approve"]);
+    run_orrery(&["lifecycle", "stage"]);
+
+    let log_text = fs::read_to_string(&stub_log).expect("read stub invocation log");
+    let log_lines: Vec<&str> = log_text.lines().collect();
+    let expected_neb = format!(
+        "neb --root {} plan import STEPPED_IMPLEMENTATION_PLAN.md --write",
+        dir.path().display()
+    );
+    assert_eq!(
+        log_lines,
+        vec![
+            expected_neb.as_str(),
+            "scripts/phased-step.sh new-phase --plan STEPPED_IMPLEMENTATION_PLAN.md",
+        ]
+    );
+
+    let project_toml =
+        fs::read_to_string(dir.path().join(".orrery/project.toml")).expect("read project.toml");
+    let project_cfg: ProjectConfig =
+        toml::from_str(&project_toml).expect("parse updated project.toml");
+    assert_eq!(
+        project_cfg.plan_path,
+        Path::new("STEPPED_IMPLEMENTATION_PLAN.md")
+    );
+    assert_eq!(project_cfg.step_marker, "### STEP ");
+    assert_eq!(project_cfg.limits.max_deferred_steps, 2);
+
+    let state_toml = fs::read_to_string(dir.path().join(".orrery/lifecycle_state.toml"))
+        .expect("read lifecycle_state.toml");
+    let state: LifecycleState =
+        toml::from_str(&state_toml).expect("parse updated lifecycle_state.toml");
+    assert_eq!(state.stage, LifecycleStage::Staged);
+    assert!(!state.gate1_approved);
+    assert_eq!(state.gate1_plan_sha256, None);
+}
