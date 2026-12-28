@@ -1,7 +1,7 @@
 id = "docs"
 name = "docs"
 kind = "concept"
-description = "User and technical documentation (`README.md`, `CLAUDE.md`, `Orrery_Initial.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`), codebase audit report (`docs/codebase-audit-report.md`), and CI configuration."
+description = "User and technical documentation (`README.md`, `CLAUDE.md`, `Orrery_Initial.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`), categorized `docs/` guides (`cli-and-config.md`, `tui.md`, `themes.md`, `security-and-testing.md`), and CI workflow with weekly security audits."
 relative_path = "docs"
 tags = [
     "docs",
@@ -17,7 +17,10 @@ files = [
     "CLAUDE.md",
     "Orrery_Initial.md",
     "ORRERY_TECHNICAL_SPECIFICATION.md",
-    "docs/codebase-audit-report.md",
+    "docs/cli-and-config.md",
+    "docs/tui.md",
+    "docs/themes.md",
+    "docs/security-and-testing.md",
     ".github/workflows/ci.yml",
     "deny.toml",
 ]

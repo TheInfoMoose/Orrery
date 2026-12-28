@@ -41,13 +41,13 @@ label = "technical spec, plan parser & doc-wording rules"
 from = "docs"
 to = "orrery_cli"
 kind = "custom"
-label = "README CLI quickstart & CI gates"
+label = "README & docs/ CLI, config, security & CI guides"
 
 [[connections]]
 from = "docs"
 to = "orrery_tui"
 kind = "custom"
-label = "README TUI & RON theme documentation"
+label = "README & docs/ TUI & RON theme guides"
 
 [[connections]]
 from = "audit"

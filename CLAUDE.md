@@ -1,10 +1,12 @@
 # Orrery — agent notes
 
 - **Workflow:** phased (since 2026-11-20). Use the `phased-workflow` skill. Steps 1–124 ran under the hybrid workflow.
-  - Claude plans phases and reviews them; it never builds or tests code here. A PreToolUse hook enforces this. Override: `touch .git/phased-unlock`.
-  - Gemini Hydrogen orchestrates and commits; Gemini Neon codes.
-- **neb tracking:** yes (`.tracker/`, `neb-tracking` skill).
-- **Orrery orchestration:** yes. `.orrery/` uses the `gemini-phased` profile (since 2026-11-21: Loop mode, defer hooks; `orrery-setup` → `references/phased-profile.md`). Phases run with `orrery run` or the desktop Hydrogen path; use desktop for phases likely to need amendments.
-- **Gates:** every cargo command except `cargo fmt` takes `--locked` (plan → "Rules for every step").
-- **Step headings are permanent:** Step 6's acceptance test counts the `### STEP ` headings in the plan.
-- **Forbidden to Gemini:** `ORRERY_TECHNICAL_SPECIFICATION.md` and `STEPPED_IMPLEMENTATION_PLAN.pre-2026-11-13.md`.
+  - **`Neon High` baseline** (`project-plan`, `phase-plan`, blind `phase-review`, `phase-issue`, fresh session per role): plans the roadmap, authors one contract phase at a time, unblocks stopped/deferred steps mid-phase, and reviews finished phases blind. Flag **`Carbon`** only for complex steps, architectural escalations, or `--profile high-assurance`.
+  - **`Hydrogen` (`hydrogen-orchestrator`) / Orrery** (`gemini-phased` profile): mechanical intra-phase step dispatch and checklist validation only. Runs `scripts/phased-step.sh start|check|commit|defer`, and applies bounded spec fixes via `scripts/phased-step.sh amend <ID>`.
+  - **`Neon Medium` (`/goal`) → `Neon High` (`/boost` or Strike-1 retry) (`neon-coder`)**: executes one contract step inside `ALLOWED_FILES`, runs `[POST_GATE]`, files bugs/scope lapses as pending `neb` items, and never commits.
+- **Nebulous tracking:** `.tracker/` with the per-project CLI (`neb --root <repo>`). Lifecycle stage is `post_production` (`v0.1.0` tagged). See the `nebulous` skill and `rules/neb-tracking.md`.
+- **Orrery orchestration:** `.orrery/` uses the `gemini-phased` profile (Loop mode, defer hooks; `orrery-setup` → `references/phased-profile.md`). Phases run with `orrery run` or the desktop Hydrogen path; use desktop for phases likely to need `scripts/phased-step.sh amend <ID>`.
+- **Gates:** Rust `1.101.0` toolchain (`rust-toolchain.toml`, `Cargo.toml`). Every `cargo` command except `cargo fmt` takes `--locked` (`cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, `cargo deny --locked check`).
+- **Documentation layout:** `README.md` is the concise entry point (overview, requirements, build, quickstart, and index) linking to `docs/cli-and-config.md`, `docs/tui.md`, `docs/themes.md`, and `docs/security-and-testing.md`. `docs_use_plain_technical_wording` guards `README.md`, `CLAUDE.md`, `ORRERY_TECHNICAL_SPECIFICATION.md`, `Orrery_Initial.md`, and all `docs/*.md` files.
+- **Step headings are permanent:** `acceptance_fixture_counts_plan_steps` validates the `### STEP ` headings in `STEPPED_IMPLEMENTATION_PLAN.md`.
+- **Forbidden to `neon-coder`:** `ORRERY_TECHNICAL_SPECIFICATION.md`, `STEPPED_IMPLEMENTATION_PLAN.pre-2026-11-13.md`, and `Orrery_Initial.md` (matching `**Forbidden paths:**`).

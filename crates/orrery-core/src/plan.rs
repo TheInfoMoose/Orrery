@@ -645,9 +645,13 @@ mod tests {
             Some("world-class")
         );
         assert_eq!(find_banned_doc_term("unlocked_slots and secret"), None);
+        assert_eq!(find_banned_doc_term("retrospective"), None);
+        assert_eq!(find_banned_doc_term("my_retro"), None);
+        assert_eq!(find_banned_doc_term("my_phosphor_id"), None);
 
-        let docs = [
+        let root_docs = [
             ("README.md", include_str!("../../../README.md")),
+            ("CLAUDE.md", include_str!("../../../CLAUDE.md")),
             (
                 "ORRERY_TECHNICAL_SPECIFICATION.md",
                 include_str!("../../../ORRERY_TECHNICAL_SPECIFICATION.md"),
@@ -658,9 +662,45 @@ mod tests {
             ),
         ];
 
-        for (doc_name, content) in docs {
+        for (doc_name, content) in root_docs {
             if let Some(term) = find_banned_doc_term(content) {
                 panic!("{doc_name} contains banned wording or stylistic theme label: '{term}'");
+            }
+        }
+
+        let docs_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+        let mut doc_entries: Vec<(String, std::path::PathBuf)> = std::fs::read_dir(&docs_dir)
+            .unwrap_or_else(|err| panic!("failed to read {}: {err}", docs_dir.display()))
+            .map(|entry| {
+                let entry = entry.expect("failed to read docs/ directory entry");
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().into_owned();
+                (name, path)
+            })
+            .filter(|(_, path)| {
+                path.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some("md")
+            })
+            .collect();
+        doc_entries.sort_by(|a, b| a.0.cmp(&b.0));
+
+        let discovered_names: Vec<&str> = doc_entries.iter().map(|(n, _)| n.as_str()).collect();
+        for expected in [
+            "cli-and-config.md",
+            "tui.md",
+            "themes.md",
+            "security-and-testing.md",
+        ] {
+            assert!(
+                discovered_names.contains(&expected),
+                "expected docs/{expected} to be discovered in {discovered_names:?}"
+            );
+        }
+
+        for (name, path) in &doc_entries {
+            let content = std::fs::read_to_string(path)
+                .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
+            if let Some(term) = find_banned_doc_term(&content) {
+                panic!("docs/{name} contains banned wording or stylistic theme label: '{term}'");
             }
         }
     }
