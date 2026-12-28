@@ -103,6 +103,40 @@ fn truncate_to_display_width(s: &str, max_width: usize) -> &str {
     &s[..end]
 }
 
+fn tail_to_display_width(s: &str, max_width: usize) -> &str {
+    if max_width == 0 {
+        return "";
+    }
+    if display_width(s) <= max_width {
+        return s;
+    }
+    let mut start = s.len();
+    for (idx, _) in s.char_indices().rev() {
+        if display_width(&s[idx..]) > max_width {
+            break;
+        }
+        start = idx;
+    }
+    &s[start..]
+}
+
+fn fit_styled_spans(spans: Vec<(String, Style)>, max_width: usize) -> Line<'static> {
+    let mut remaining = max_width;
+    let mut out = Vec::with_capacity(spans.len());
+    for (text, style) in spans {
+        if remaining == 0 {
+            break;
+        }
+        let fit = truncate_to_display_width(&text, remaining);
+        if fit.is_empty() {
+            break;
+        }
+        remaining = remaining.saturating_sub(display_width(fit));
+        out.push(Span::styled(fit.to_string(), style));
+    }
+    Line::from(out)
+}
+
 pub fn render(frame: &mut Frame, app: &App, regions: &UiLayoutRegions) {
     let area = frame.area();
     let theme = &app.theme;
@@ -944,17 +978,13 @@ pub(crate) fn modal_scroll_max(app: &App, area: Rect) -> u16 {
             let rows = paragraph.line_count(inner.width);
             u16::try_from(rows.saturating_sub(usize::from(body_h))).unwrap_or(u16::MAX)
         }
-        Modal::Gate1Approval {
-            reject_input,
-            rejecting,
-            ..
-        } => {
+        Modal::Gate1Approval { rejecting, .. } => {
             let inner = inner_rect(catalog_modal_rect(area));
-            let body_h = inner.height.saturating_sub(1);
+            let body_h = gate1_body_height(inner, *rejecting);
             if inner.width == 0 || body_h == 0 {
                 return 0;
             }
-            let paragraph = gate1_paragraph(app, reject_input, *rejecting);
+            let paragraph = gate1_paragraph(app);
             let rows = paragraph.line_count(inner.width);
             u16::try_from(rows.saturating_sub(usize::from(body_h))).unwrap_or(u16::MAX)
         }
@@ -2224,7 +2254,15 @@ pub(crate) fn gate1_geometry(area: Rect) -> Gate1Geometry {
     }
 }
 
-fn gate1_paragraph(app: &App, reject_input: &str, rejecting: bool) -> Paragraph<'static> {
+fn gate1_body_height(inner: Rect, rejecting: bool) -> u16 {
+    if rejecting && inner.height >= 4 {
+        inner.height.saturating_sub(3)
+    } else {
+        inner.height.saturating_sub(1)
+    }
+}
+
+fn gate1_paragraph(app: &App) -> Paragraph<'static> {
     let theme = &app.theme;
     let primary = Style::default().fg(theme.primary()).bg(theme.panel_bg());
     let bright = Style::default()
@@ -2299,18 +2337,6 @@ fn gate1_paragraph(app: &App, reject_input: &str, rejecting: bool) -> Paragraph<
         }
     }
 
-    if rejecting {
-        lines.push(Line::from(Span::styled("", primary)));
-        lines.push(Line::from(Span::styled(
-            "Reject reason (Enter to submit, Esc to close):",
-            alert,
-        )));
-        lines.push(Line::from(Span::styled(
-            format!("> {}_", sanitize_single_line(reject_input)),
-            bright,
-        )));
-    }
-
     lines.push(Line::from(Span::styled(
         "a/Enter: approve | x: reject | l: lint | Up/Down: scroll | Esc: close",
         dim,
@@ -2338,12 +2364,42 @@ fn render_gate1_modal(
         return;
     }
 
+    let primary = Style::default().fg(theme.primary()).bg(theme.panel_bg());
+    let bright = Style::default()
+        .fg(theme.bright())
+        .bg(theme.panel_bg())
+        .add_modifier(Modifier::BOLD);
     let dim = Style::default().fg(theme.dim()).bg(theme.panel_bg());
-    let body_h = inner.height.saturating_sub(1);
+    let alert = Style::default()
+        .fg(theme.alert())
+        .bg(theme.panel_bg())
+        .add_modifier(Modifier::BOLD);
+
+    let body_h = gate1_body_height(inner, rejecting);
     if body_h > 0 {
         let body_rect = Rect::new(inner.x, inner.y, inner.width, body_h);
-        let widget = gate1_paragraph(app, reject_input, rejecting).scroll((scroll, 0));
+        let widget = gate1_paragraph(app).scroll((scroll, 0));
         frame.render_widget(widget, body_rect);
+    }
+
+    if rejecting && inner.height >= 4 {
+        let reject_rect = Rect::new(inner.x, inner.y + inner.height - 3, inner.width, 2);
+        let width = usize::from(inner.width);
+        let prompt_text =
+            truncate_to_display_width("Reject reason (Enter to submit, Esc to close):", width)
+                .to_string();
+        let clean_input = sanitize_single_line(reject_input);
+        let input_text = if width >= 3 {
+            let tail = tail_to_display_width(&clean_input, width - 3);
+            format!("> {tail}_")
+        } else {
+            tail_to_display_width(&format!("> {clean_input}_"), width).to_string()
+        };
+        let reject_lines = vec![
+            Line::from(Span::styled(prompt_text, alert)),
+            Line::from(Span::styled(input_text, bright)),
+        ];
+        frame.render_widget(Paragraph::new(reject_lines).style(primary), reject_rect);
     }
 
     let footer_rect = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
@@ -2527,6 +2583,7 @@ fn render_gate2_modal(
         if inner.height >= 6 {
             let detail_y = inner.y + 1 + u16::try_from(list_h).unwrap_or(0);
             let detail_rect = Rect::new(inner.x, detail_y, inner.width, 3);
+            let max_w = usize::from(inner.width);
             let detail_lines = if let Some(decision) = decisions.get(sel_idx) {
                 let finding = app
                     .lifecycle
@@ -2544,29 +2601,39 @@ fn render_gate2_modal(
                 let title = finding
                     .map(|f| sanitize_single_line(&f.title))
                     .unwrap_or_else(|| card_id.clone());
-                vec![
-                    Line::from(vec![
-                        Span::styled("Selected: ", dim),
-                        Span::styled(card_id, bright),
-                        Span::styled(" ", primary),
-                        Span::styled(badge, disposition_style(theme, decision.disposition)),
-                        Span::styled(format!(" ({class})"), dim),
-                    ]),
-                    Line::from(Span::styled(format!("Location: {location}"), dim)),
-                    Line::from(Span::styled(format!("Title: {title}"), primary)),
-                ]
+                let selected_line = fit_styled_spans(
+                    vec![
+                        ("Selected: ".to_string(), dim),
+                        (card_id, bright),
+                        (" ".to_string(), primary),
+                        (
+                            badge.to_string(),
+                            disposition_style(theme, decision.disposition),
+                        ),
+                        (format!(" ({class})"), dim),
+                    ],
+                    max_w,
+                );
+                let location_line = Line::from(Span::styled(
+                    truncate_to_display_width(&format!("Location: {location}"), max_w).to_string(),
+                    dim,
+                ));
+                let title_line = Line::from(Span::styled(
+                    truncate_to_display_width(&format!("Title: {title}"), max_w).to_string(),
+                    primary,
+                ));
+                vec![selected_line, location_line, title_line]
             } else {
                 vec![Line::from(Span::styled(
-                    "Press Enter to apply empty triage or Esc to close.",
+                    truncate_to_display_width(
+                        "Press Enter to apply empty triage or Esc to close.",
+                        max_w,
+                    )
+                    .to_string(),
                     dim,
                 ))]
             };
-            frame.render_widget(
-                Paragraph::new(detail_lines)
-                    .style(primary)
-                    .wrap(Wrap { trim: false }),
-                detail_rect,
-            );
+            frame.render_widget(Paragraph::new(detail_lines).style(primary), detail_rect);
         }
     }
 
@@ -4723,6 +4790,141 @@ mod tests {
         assert!(
             text4.contains("[UNVERIFIED]"),
             "missing [UNVERIFIED]:\n{text4}"
+        );
+    }
+
+    #[test]
+    fn gate1_modal_keeps_reject_input_visible_with_long_drops_at_80x24() {
+        use orrery_core::lifecycle::{LifecycleStage, StepDrops};
+
+        let mut app = test_app();
+        app.lifecycle.phase_id = "AK2".into();
+        app.lifecycle.stage = LifecycleStage::Gate1AwaitingApproval;
+        app.lifecycle.drops = vec![StepDrops {
+            step_id: "256".into(),
+            drops: (1..=16)
+                .map(|i| format!("dropped legacy item {i}"))
+                .collect(),
+        }];
+
+        let area = Rect::new(0, 0, 80, 24);
+        let modal_rect = catalog_modal_rect(area);
+        let inner = inner_rect(modal_rect);
+
+        app.modal = Modal::Gate1Approval {
+            reject_input: String::new(),
+            rejecting: false,
+            scroll: 0,
+        };
+        let scroll_max_normal = modal_scroll_max(&app, area);
+
+        let reason = "needs clearer drop justification for step 256";
+        app.modal = Modal::Gate1Approval {
+            reject_input: reason.into(),
+            rejecting: true,
+            scroll: 0,
+        };
+        let scroll_max_rejecting = modal_scroll_max(&app, area);
+        assert_eq!(
+            scroll_max_rejecting,
+            scroll_max_normal + 2,
+            "rejecting mode must reduce body height by 2 rows and increase modal_scroll_max"
+        );
+
+        let (buf, _) = draw_app(&app, area.width, area.height);
+        let reject_row0 = rect_text(
+            &buf,
+            Rect::new(inner.x, inner.y + inner.height - 3, inner.width, 1),
+        );
+        let reject_row1 = rect_text(
+            &buf,
+            Rect::new(inner.x, inner.y + inner.height - 2, inner.width, 1),
+        );
+        let footer_row = rect_text(
+            &buf,
+            Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1),
+        );
+
+        assert!(
+            reject_row0.contains("Reject reason"),
+            "missing reject prompt above footer:\n{reject_row0}"
+        );
+        assert!(
+            reject_row1.contains(&format!("> {reason}_")),
+            "missing reject input and cursor above footer:\n{reject_row1}"
+        );
+        assert!(
+            footer_row.contains("[Approve]"),
+            "missing [Approve] on footer row:\n{footer_row}"
+        );
+
+        // Long input (> inner.width) must tail-fit so newest characters and `_` stay visible.
+        let long_tail = "newest-typed-tail-259";
+        let long_reason = format!("{}{long_tail}", "prefix-padding-".repeat(6));
+        app.modal = Modal::Gate1Approval {
+            reject_input: long_reason,
+            rejecting: true,
+            scroll: 0,
+        };
+        let (buf_long, _) = draw_app(&app, area.width, area.height);
+        let long_row1 = rect_text(
+            &buf_long,
+            Rect::new(inner.x, inner.y + inner.height - 2, inner.width, 1),
+        );
+        assert!(
+            long_row1.contains(&format!("{long_tail}_")),
+            "tail of long reject input and cursor must stay visible:\n{long_row1}"
+        );
+    }
+
+    #[test]
+    fn gate2_modal_keeps_title_visible_when_location_exceeds_width_at_80x24() {
+        use orrery_core::lifecycle::{LifecycleStage, TriageFinding};
+
+        let mut app = test_app();
+        app.lifecycle.phase_id = "AK2".into();
+        app.lifecycle.stage = LifecycleStage::Gate2AwaitingTriage;
+        let long_location = "crates/orrery-core/src/very/deep/module/path/for/testing/example_long_location.rs:1234-5678";
+        assert!(long_location.len() >= 90);
+        app.lifecycle.triage_findings = vec![TriageFinding {
+            card_id: "card-1".into(),
+            title: "Visible defect title".into(),
+            class: "bug".into(),
+            location: long_location.into(),
+            recommended: FindingDisposition::NextPhase,
+            decision: None,
+        }];
+        app.modal = Modal::Gate2Triage {
+            selected: 0,
+            decisions: vec![FindingDecision {
+                card_id: "card-1".into(),
+                disposition: FindingDisposition::NextPhase,
+            }],
+            scroll: 0,
+        };
+
+        let area = Rect::new(0, 0, 80, 24);
+        let modal_rect = catalog_modal_rect(area);
+        let inner = inner_rect(modal_rect);
+        let list_h = gate2_list_height(inner);
+        let detail_y = inner.y + 1 + u16::try_from(list_h).unwrap_or(0);
+
+        let (buf, _) = draw_app(&app, area.width, area.height);
+        let row0 = rect_text(&buf, Rect::new(inner.x, detail_y, inner.width, 1));
+        let row1 = rect_text(&buf, Rect::new(inner.x, detail_y + 1, inner.width, 1));
+        let row2 = rect_text(&buf, Rect::new(inner.x, detail_y + 2, inner.width, 1));
+
+        assert!(
+            row0.contains("Selected: card-1"),
+            "detail row 0 missing Selected:\n{row0}"
+        );
+        assert!(
+            row1.contains("Location: crates/orrery-core/src/"),
+            "detail row 1 missing truncated Location:\n{row1}"
+        );
+        assert!(
+            row2.contains("Title: Visible defect title"),
+            "detail row 2 missing Title:\n{row2}"
         );
     }
 }
