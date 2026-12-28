@@ -4,17 +4,22 @@ schema_version = 2
 id = "TASK-0197"
 type = "task"
 title = "Add non-mock CLI staging integration tests executing real orrery ingest / orrery config set and triage arg-contract tests verifying neb bug --json -- + neb status (TASK-0193)"
-status = "open"
+status = "closed"
 severity = "medium"
 scope_ref = "orrery_cli"
 created_at = "2026-12-28T21:15:20Z"
-updated_at = "2026-12-28T21:15:20Z"
+updated_at = "2026-12-28T21:37:15Z"
 source_ref = "STEP 258"
 
 [effort]
-logged_time_minutes = 0
+logged_time_minutes = 4
 iteration_count = 1
+last_timer_session = "TASK-0197@2026-12-28T21:33:10Z"
 
 [history]
 recurrence_count = 0
-previous_fixes = []
+
+[[history.previous_fixes]]
+date = "2026-12-28"
+commit = "2a4552b"
+summary = "STEP 258: Add Non-Mock CLI Staging & Triage Arg-Contract Integration Tests (`TASK-0193`) (phased check PASS)"
