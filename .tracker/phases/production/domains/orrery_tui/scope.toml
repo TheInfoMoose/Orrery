@@ -59,6 +59,6 @@ created_at = "2026-12-28T21:15:20Z"
 [[items.tasks]]
 id = "TASK-0199"
 title = "Enforce resolve_safe_path symlink containment on ReviewBlind and offload TUI lifecycle subprocesses onto a tracked non-blocking background task (BUG-0112)"
-status = "open"
+status = "closed"
 severity = "medium"
 created_at = "2026-12-28T21:15:20Z"
